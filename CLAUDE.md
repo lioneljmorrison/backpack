@@ -171,18 +171,26 @@ the code. For each story:
    pass; if the change alters how Backpack is built, run, configured or used,
    or adds a known limitation, update README.md, CLAUDE.md or `docs/` to match
    and list the doc changes in the report; commit on the branch (don't push); log
-   decisions and add found work on the board; report what changed, any
-   deviation from the plan and why, any gap, and the ids it added. Keep the
+   decisions and add found work on the board; hand back as soon as the work is
+   committed and the gates pass, without running or watching anything longer;
+   report what changed, any deviation from the plan and why, any gap, the ids it
+   added, and the command for each longer test run still to do. Keep the
    story's activity current with `update_story` as it moves.
-5. Review the diff against the goal (`git diff origin/dev...`) and check the
+5. On hand-back, start those longer runs in the background and, while they run,
+   review the diff against the goal (`git diff origin/dev...`) and check the
    docs match. Send it back to the same sub-agent (`SendMessage`) for fixes.
-6. Push, open the pull request into `dev` (`in_review`), merge it once the
-   gates pass (`merged`, with the merge commit). Log decisions and deviations.
+6. Push, open the pull request into `dev` (`in_review`) without waiting for the
+   longer runs; merge it once they and the gates pass (`merged`, with the merge
+   commit). Log decisions and deviations.
 7. New work the sub-agent found: check what it added and its found-in link,
    rather than adding it again. Don't wait for approval; continue with the
    next ready story.
 8. If the build fails twice or the plan doesn't hold, `on_hold` with the
    reason and move on.
+
+Never sit idle: before waiting on anything, do every step that doesn't depend
+on it. When only waiting is left, tell the person what it is, where it runs and
+about how long it will take.
 
 When a story needs a decision from the person, ask them then, log the question
 on the story, and only then set it waiting.

@@ -43,5 +43,11 @@ Use the board for context. The workspace is in `.backpack.json`.
 - If a board call is unavailable or refused, carry on and list in your report
   what you couldn't record, so the main session can do it.
 
+Hand back as soon as the work is committed (when asked to commit) and the gates
+pass: the main session can't start its review until you do. Don't run or watch
+anything longer than the gates, such as a trial on another host or a soak test.
+List the command for each in your report, and the main session runs it while it
+reviews.
+
 When done, report: files changed, tests added, gate commands run, and results.
 Include the ids of any stories you added.
