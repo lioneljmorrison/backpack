@@ -1628,24 +1628,26 @@ paths:
         `application/json`); every other event, and `ping`, is answered 2xx
         and changes nothing.
 
-        - `pull_request`, action `closed` with `merged` true: the story of
+        - `pull_request`, action `closed` with `merged` true: every story of
           this workspace that is in review with a pull request link equal to
-          `pull_request.html_url` moves to Merged, with `merge_commit_sha` as
+          `pull_request.html_url` (a pull request can carry several) moves
+          to Merged, one by one, with `merge_commit_sha` as
           the commit and `base.ref` as the branch, exactly as `set_status`
           would, logged by the actor `backpack`.
         - `workflow_run`, action `completed` with conclusion `failure` or
-          `timed_out`: one note is added to the log of the story of this
+          `timed_out`: one note is added to the log of every story of this
           workspace that is in review on `head_branch`, when its repository's
           URL equals `repository.html_url` (ignoring case and a trailing
           slash) or its pull request is one of that repository's. The note
           gives the workflow's name and the link to the run. The same note is
-          never added twice, so a redelivery adds nothing. The status does not
+          never added twice to a story, so a redelivery adds nothing. The status does not
           change.
 
         A delivery that can never succeed is answered 2xx, changes nothing
         and is logged by the server with the reason: a closed but unmerged
         pull request, a pull request no story in this workspace has, a story
-        not in review (a repeated delivery), a base branch the story's
+        not in review (a repeated delivery; the others on the same pull request
+        still merge, and a story the rules refuse does not stop them), a base branch the story's
         repository does not have, a run that is not a failure. Text from
         GitHub is stored by the same plain-text rules as any other log text
         (a workflow name's control characters are written escaped). Each change

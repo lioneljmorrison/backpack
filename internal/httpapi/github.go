@@ -94,14 +94,19 @@ func githubHandler(secret string, b *board.Board) http.HandlerFunc {
 				ignore("pull request %q is %q, not merged", pr.HTMLURL, p.Action)
 				return
 			}
-			id, skipped, err := b.MergePullRequest(ws, pr.HTMLURL, pr.MergeCommitSHA, pr.Base.Ref)
+			ids, skipped, err := b.MergePullRequest(ws, pr.HTMLURL, pr.MergeCommitSHA, pr.Base.Ref)
+			if len(ids) > 0 {
+				log.Printf("github %s: pull request %q merged into %q: merged %s", ws, pr.HTMLURL, pr.Base.Ref, strings.Join(ids, ", "))
+			}
 			switch {
 			case err != nil:
 				fail(err)
-			case skipped != "":
-				ignore("%s", skipped)
+			case len(ids) == 0:
+				ignore("%s", strings.Join(skipped, "; "))
 			default:
-				log.Printf("github %s: pull request %q merged into %q: %s is merged", ws, pr.HTMLURL, pr.Base.Ref, id)
+				if len(skipped) > 0 {
+					log.Printf("github %s: pull request %q: left alone: %s", ws, pr.HTMLURL, strings.Join(skipped, "; "))
+				}
 				w.WriteHeader(http.StatusNoContent)
 			}
 		case "workflow_run":
@@ -128,14 +133,14 @@ func githubHandler(secret string, b *board.Board) http.HandlerFunc {
 				return
 			}
 			text := fmt.Sprintf("Workflow %q ended with %s (attempt %d): %s", run.Name, run.Conclusion, run.RunAttempt, run.HTMLURL)
-			id, skipped, err := b.NoteFailedRun(ws, run.HeadBranch, p.Repository.HTMLURL, text)
+			ids, skipped, err := b.NoteFailedRun(ws, run.HeadBranch, p.Repository.HTMLURL, text)
 			switch {
 			case err != nil:
 				fail(err)
-			case skipped != "":
+			case len(ids) == 0:
 				ignore("%s", skipped)
 			default:
-				log.Printf("github %s: failed run noted on %s", ws, id)
+				log.Printf("github %s: failed run noted on %s", ws, strings.Join(ids, ", "))
 				w.WriteHeader(http.StatusNoContent)
 			}
 		default:
