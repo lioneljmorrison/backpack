@@ -341,3 +341,12 @@ func TestFilesDirectoryDefaultsToTheVolumeAndTakesTheEnvironment(t *testing.T) {
 		t.Fatalf("files dir %q", c.FilesDir)
 	}
 }
+
+func TestTheGitHubSecretIsOffUnlessSet(t *testing.T) {
+	if c := loadConfig(env(nil)); c.GitHubSecret != "" {
+		t.Fatalf("default secret %q", c.GitHubSecret)
+	}
+	if c := loadConfig(env(map[string]string{"BACKPACK_GITHUB_SECRET": "invented-secret"})); c.GitHubSecret != "invented-secret" {
+		t.Fatal("the secret was not read")
+	}
+}

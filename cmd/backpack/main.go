@@ -53,6 +53,9 @@ type config struct {
 	SystemGraph  string
 	// FilesDir holds the bytes of attachments.
 	FilesDir string
+	// GitHubSecret signs GitHub's webhook deliveries; with none the webhook
+	// route is off. It is never printed or logged.
+	GitHubSecret string
 	// WorkspacePrefix names each workspace's graph, ws:<slug>, and
 	// CollectionPrefix its search collection, ws_<slug>. They are fixed;
 	// only tests change them.
@@ -74,6 +77,7 @@ func loadConfig(getenv func(string) string) config {
 		TypesenseKey:     getenv("BACKPACK_TYPESENSE_API_KEY"),
 		SystemGraph:      or("BACKPACK_SYSTEM_GRAPH", "backpack"),
 		FilesDir:         or("BACKPACK_FILES_DIR", "/data/files"),
+		GitHubSecret:     getenv("BACKPACK_GITHUB_SECRET"),
 		WorkspacePrefix:  "ws:",
 		CollectionPrefix: "ws_",
 	}
@@ -328,7 +332,7 @@ func serve(cfg config) error {
 	}
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           httpapi.New(checks, store.ActorFor, b, x, hub, programs),
+		Handler:           httpapi.New(checks, store.ActorFor, b, x, hub, programs, httpapi.WithGitHubSecret(cfg.GitHubSecret)),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,

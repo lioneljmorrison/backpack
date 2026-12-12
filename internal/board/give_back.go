@@ -7,9 +7,10 @@ import (
 
 // BackpackActor is the name in the log when Backpack itself, not a person or
 // a program, changes a story: it returns a vanished program's story to the
-// backlog. It is the one change with no caller to name (docs/ENGINEERING-
-// STANDARD.md, "Every change names its actor"). It is a name in one place
-// because the owner may still change it.
+// backlog, and records what GitHub's webhook reports (a merged pull request,
+// a failed run). These are the changes with no caller to name
+// (docs/ENGINEERING-STANDARD.md, "Every change names its actor"). The owner
+// has agreed to the name.
 const BackpackActor = "backpack"
 
 // GiveBack returns every story program holds in workspace ws to the backlog,

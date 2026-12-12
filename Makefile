@@ -14,6 +14,8 @@ ifdef BACKPACK_DOCKER_CONTEXT
 export DOCKER_CONTEXT := $(BACKPACK_DOCKER_CONTEXT)
 endif
 export TYPESENSE_API_KEY ?= local-dev-only
+# Optional, passed through to the stack when set in the environment (never
+# defaulted, never echoed): BACKPACK_GITHUB_SECRET turns on GitHub's webhook.
 
 # The lowest total test coverage, in percent, the gates accept.
 COVERAGE_MIN := 70
