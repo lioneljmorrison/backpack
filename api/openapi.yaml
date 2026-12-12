@@ -183,6 +183,35 @@ paths:
         being joined a 409, both sent before the stream starts. `make join`
         runs in another process, so a program connected to a workspace that
         gets joined is not told: point it at the new workspace and restart it.
+
+        **Rules for a connecting program.** Backpack returns the stories of a
+        program that has gone, so a program must keep to these:
+
+        - Use its own token, with its own name (the token's actor is the name
+          stories are held under), and run one copy per name. Two copies under
+          one name share a name, so each would believe the other's stories
+          are its own.
+        - Keep this connection open for as long as it holds a story. Backpack
+          counts the program as present while at least one jobs connection of
+          its name is open on the workspace.
+        - After every reconnect, read `taken` first. If a story you were
+          building is not in it, Backpack gave the story back while you were
+          away: do not report it (a move to review is refused while someone
+          else holds the story, or nobody does). Take it again, then carry on
+          from the branch and work already kept on it; if the take is refused
+          because another program now holds it, leave it alone.
+        - If no bytes at all (pings included) arrive for 10 minutes, stop
+          building, but keep the work (the branch, the commits), and keep
+          trying to reconnect. This is shorter than the 15 minutes below, so
+          a program that cannot hear Backpack stops before its story can be
+          handed to another.
+        - 15 minutes after a program's last jobs connection on a workspace
+          closes, or 15 minutes after it takes a story while it has none
+          open, its stories in that workspace go back to the backlog, still
+          marked for automatic building and with their branch, each with a
+          status entry in the log made by `backpack` that names the program.
+          Reconnecting before then cancels it. After Backpack restarts, each
+          program holding a story is given a fresh 15 minutes to connect.
       responses:
         "200":
           description: |

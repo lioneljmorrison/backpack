@@ -22,7 +22,7 @@ var jobsPingEvery = 25 * time.Second
 // state, never an event to act on: the program still has to take a story.
 // Any board change makes it look again, so no way for a story to become
 // ready can be missed, and a dropped stream is mended by reconnecting.
-func jobs(b *board.Board, hub *live.Hub, lookup auth.LookupFunc) http.HandlerFunc {
+func jobs(b *board.Board, hub *live.Hub, programs *live.Programs, lookup auth.LookupFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ws := r.PathValue("ws")
 		program, _ := auth.ActorFrom(r.Context())
@@ -43,6 +43,12 @@ func jobs(b *board.Board, hub *live.Hub, lookup auth.LookupFunc) http.HandlerFun
 		if err != nil {
 			fail(w, err) // an ordinary error, before any stream headers
 			return
+		}
+
+		// The workspace is good: this program is connected until the stream
+		// ends, and 15 minutes after its last one ends its stories go back.
+		if programs != nil {
+			defer programs.Connect(ws, program)()
 		}
 
 		rc := http.NewResponseController(w)

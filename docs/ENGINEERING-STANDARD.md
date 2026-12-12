@@ -47,6 +47,9 @@ board that can be silently rewritten or left half-changed is worse than none.
   mistake is fixed by a correction entry that points to the one it corrects.
   Every status change writes a log entry.
 - **Every change names its actor:** the person or agent whose token made it.
+  The one exception is Backpack itself returning a vanished program's story to
+  the backlog: that entry is logged as `backpack` (one constant in the code),
+  and its reason names the program.
 - **Every request is authenticated.** The service is reachable from the
   internet through the tunnel; there is no unauthenticated route except health.
 - **Secrets come from the environment.** Never in code, tests, fixtures or any

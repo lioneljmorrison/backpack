@@ -11,13 +11,14 @@ import (
 
 	"github.com/lioneljmorrison/backpack/internal/auth"
 	"github.com/lioneljmorrison/backpack/internal/board"
+	"github.com/lioneljmorrison/backpack/internal/live"
 	"github.com/lioneljmorrison/backpack/internal/search"
 )
 
 const maxBody = 1 << 20
 
-func routeBoard(mux *http.ServeMux, b *board.Board) {
-	a := boardAPI{b}
+func routeBoard(mux *http.ServeMux, b *board.Board, programs *live.Programs) {
+	a := boardAPI{b, programs}
 	routeAttachments(mux, a)
 	mux.HandleFunc("GET /v1/workspaces", a.listWorkspaces)
 	mux.HandleFunc("POST /v1/workspaces", a.createWorkspace)
@@ -64,7 +65,10 @@ func routeBoard(mux *http.ServeMux, b *board.Board) {
 	mux.HandleFunc("POST /v1/workspaces/{ws}/ideas/{id}/drop", a.dropIdea)
 }
 
-type boardAPI struct{ b *board.Board }
+type boardAPI struct {
+	b        *board.Board
+	programs *live.Programs // may be nil
+}
 
 func (a boardAPI) listWorkspaces(w http.ResponseWriter, r *http.Request) {
 	ws, err := a.b.Workspaces()
@@ -330,6 +334,11 @@ func (a boardAPI) setStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s, err := a.b.SetStatus(r.PathValue("ws"), actor(r), r.PathValue("id"), in)
+	if err == nil && in.Take && a.programs != nil {
+		// A program that takes a story while it has no jobs connection is
+		// given its 15 minutes from now.
+		a.programs.Watch(r.PathValue("ws"), actor(r))
+	}
 	respond(w, http.StatusOK, s, err)
 }
 

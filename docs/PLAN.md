@@ -347,8 +347,31 @@ seconds, whatever else is sent), as a dead connection. `make join` runs in
 another process, so a program connected to a workspace that gets joined is not
 told: it points at the new workspace and restarts.
 
-Not built yet: review and planning jobs, a lease on a taken story, or
-releasing a holder that has gone away (a person takes it back).
+**A program that vanishes.** Backpack counts a program as present while it has
+a jobs connection open on the workspace (one name may have several). When its
+last one closes, one 15-minute timer starts (no polling: the timer is the only
+mechanism); connecting again cancels it. Taking a story while the program has
+no connection open starts the same timer, if none is running, and after a
+Backpack restart each program holding a story gets a fresh 15 minutes, because
+no stream is open yet. When a timer fires, every story the program holds in
+that workspace goes back to the backlog in one query: still marked for
+automatic building, branch and pull request kept, holder, activity and
+workaround cleared as for any move back to the backlog, ranks untouched, and
+one status entry each. The entry's actor is `backpack`, the one time Backpack
+itself is the actor, and its reason names the program ("prog-a has been gone
+for 15 minutes"). Blocked or not makes no difference. If giving back fails, it
+is tried again after another 15 minutes, and a stopping server gives nothing
+back, because its streams ending is not a program leaving.
+
+The program does its part: it stops building after 10 minutes without hearing
+anything (pings included) but keeps its work, and after reconnecting it reads
+`taken` first. A story it was building that is not there was given back; it
+takes the story again and carries on from the kept branch, or leaves it if
+another program holds it. A late holder cannot report the story to review,
+because only the current holder may. These rules are in the API contract
+(`stream_jobs`). The 15 minutes is fixed, not configurable.
+
+Not built yet: review and planning jobs.
 
 ## How it will be built
 

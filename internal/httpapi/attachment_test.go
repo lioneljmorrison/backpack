@@ -38,7 +38,7 @@ func withFilesDemo(t *testing.T) http.Handler {
 	}
 	b.SetFiles(s)
 	tester := func(tok string) (string, bool, error) { return "tester", tok == "bp_good", nil }
-	h := New(map[string]health.Check{}, tester, b, nil, nil)
+	h := New(map[string]health.Check{}, tester, b, nil, nil, nil)
 	want(t, call(t, h, "POST", "/v1/workspaces", `{"slug": "demo", "name": "Demo"}`), http.StatusCreated)
 	want(t, call(t, h, "POST", "/v1/workspaces/demo/stories", `{"title": "S"}`), http.StatusCreated)
 	want(t, call(t, h, "POST", "/v1/workspaces/demo/ideas", `{"title": "I"}`), http.StatusCreated)

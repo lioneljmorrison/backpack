@@ -23,13 +23,14 @@ const healthTimeout = 2 * time.Second
 // token; everything under /v1/, and the MCP server at /mcp, requires one.
 // Every other path is the pages for people, which sign in with a cookie.
 // Searches go to x, the index of b, and the pages hear of b's changes from
-// hub.
-func New(checks map[string]health.Check, lookup auth.LookupFunc, b *board.Board, x *search.Index, hub *live.Hub) http.Handler {
+// hub. programs, when given, tracks the programs connected to the jobs
+// stream, to give back the stories of one that has gone.
+func New(checks map[string]health.Check, lookup auth.LookupFunc, b *board.Board, x *search.Index, hub *live.Hub, programs *live.Programs) http.Handler {
 	v1 := http.NewServeMux()
 	v1.HandleFunc("GET /v1/whoami", whoami)
-	routeBoard(v1, b)
+	routeBoard(v1, b, programs)
 	v1.HandleFunc("GET /v1/workspaces/{ws}/search", searchHandler(x))
-	v1.HandleFunc("GET /v1/workspaces/{ws}/jobs", jobs(b, hub, lookup))
+	v1.HandleFunc("GET /v1/workspaces/{ws}/jobs", jobs(b, hub, programs, lookup))
 	v1.HandleFunc("POST /v1/workspaces/{ws}/batch", batchHandler(v1))
 
 	mux := http.NewServeMux()

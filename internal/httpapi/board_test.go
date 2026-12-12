@@ -28,7 +28,7 @@ func newAPIWithBoard(t *testing.T) (http.Handler, *board.Board) {
 		t.Fatal(err)
 	}
 	tester := func(string) (string, bool, error) { return "tester", true, nil }
-	return New(map[string]health.Check{}, tester, b, nil, nil), b
+	return New(map[string]health.Check{}, tester, b, nil, nil, nil), b
 }
 
 func call(t *testing.T, h http.Handler, method, path, body string) *httptest.ResponseRecorder {
