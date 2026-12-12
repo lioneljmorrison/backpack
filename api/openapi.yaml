@@ -1047,6 +1047,7 @@ paths:
                 branch: { type: string }
                 pr_url: { type: string }
                 kind: { type: string, enum: [bug, ""], description: "bug marks the story as a bug; an empty string clears the mark" }
+                auto_build: { type: boolean, description: "true marks the story for a program to build; false clears the mark; omit to leave it" }
                 phase: { type: integer, minimum: 0, description: "The phase to move the story into; 0 takes it out of its phase" }
       responses:
         "200":
@@ -1758,6 +1759,7 @@ components:
         goal: { type: string }
         plan: { type: string }
         kind: { type: string, enum: [bug], description: "Absent unless the story is a bug" }
+        auto_build: { type: boolean, description: "Present (true) only when a person marked the story for a program to build" }
         phase: { type: integer, description: "Absent for a story with no phase" }
         status: { $ref: "#/components/schemas/Status" }
         blocked: { type: boolean, description: "A story it depends on is not yet complete" }

@@ -19,6 +19,9 @@ type Story struct {
 	Plan        string `json:"plan"`
 	// Kind is "bug" for a bug; none for any other story.
 	Kind string `json:"kind,omitempty"`
+	// AutoBuild marks a story a program may take and build by itself; set by
+	// a person, never by adding a story.
+	AutoBuild bool `json:"auto_build,omitempty"`
 	// FoundIn is the story this one turned up while building; none if it
 	// was not found that way. Found is the reverse: the stories found
 	// while building this one.
@@ -180,6 +183,8 @@ type StoryPatch struct {
 	PRURL       *string `json:"pr_url"`
 	// Kind "bug" marks the story as a bug; "" clears the mark.
 	Kind *string `json:"kind"`
+	// AutoBuild marks the story for automatic building, or clears the mark.
+	AutoBuild *bool `json:"auto_build"`
 	// Phase is the number of the phase to move the story into; 0 takes it out of
 	// its phase.
 	Phase *int `json:"phase"`
@@ -533,6 +538,7 @@ func (b *Board) UpdateStoryDetail(ws, actor, id string, patch StoryPatch) (_ Sto
 				s.branch = coalesce($branch, s.branch),
 				s.pr_url = coalesce($pr, s.pr_url),
 				s.kind = CASE WHEN $kind IS NULL THEN s.kind WHEN $kind = '' THEN null ELSE $kind END,
+				s.auto_build = CASE WHEN $auto IS NULL THEN s.auto_build WHEN $auto THEN true END,
 				s.updated_by = $actor, s.updated_at = $now
 			FOREACH (__ IN CASE WHEN goalChanged OR planChanged THEN [1] ELSE [] END |
 				SET s.upstream_id = null, s.upstream_at = null, w.next_log = n + size(ds))
@@ -554,8 +560,8 @@ func (b *Board) UpdateStoryDetail(ws, actor, id string, patch StoryPatch) (_ Sto
 		map[string]any{"id": id, "title": opt(patch.Title), "description": opt(patch.Description),
 			"goal": opt(patch.Goal), "plan": opt(patch.Plan), "activity": opt(patch.Activity),
 			"waiting": opt(patch.WaitingOn), "branch": opt(patch.Branch), "pr": opt(patch.PRURL), "kind": opt(patch.Kind),
-			"phase": phase,
-			"done":  append(slices.Clone(complete), Closed), "actor": actor, "now": now()}, nil)
+			"auto": optBool(patch.AutoBuild), "phase": phase,
+			"done": append(slices.Clone(complete), Closed), "actor": actor, "now": now()}, nil)
 	if err != nil {
 		return StoryUpdate{}, fmt.Errorf("update story: %w", err)
 	}
@@ -643,7 +649,7 @@ func stories(g *falkordb.Graph, id string) ([]Story, error) {
 		OPTIONAL MATCH (s)-[:HAS_ATTACHMENT]->(at:Attachment)
 		WITH s, rp, p, rel, blocked_by, blocks, linked, fi, found, collect(CASE WHEN at IS NULL THEN null ELSE {id: at.id, name: at.name, type: at.type, size: at.size} END) AS attachments
 		RETURN s.id AS id, rp.name AS repo, s.title AS title, s.description AS description, s.goal AS goal,
-			s.plan AS plan, s.kind AS kind, s.straight_in AS straight_in, fi.id AS found_in, found, attachments, s.status AS status, p.number AS phase, blocked_by, blocks, linked,
+			s.plan AS plan, s.kind AS kind, s.auto_build AS auto_build, s.straight_in AS straight_in, fi.id AS found_in, found, attachments, s.status AS status, p.number AS phase, blocked_by, blocks, linked,
 			rel.id AS release_id, rel.version AS release_version,
 			s.held_from AS held_from, s.hold_reason AS hold_reason, s.activity AS activity,
 			s.waiting_on AS waiting_on, s.branch AS branch, s.into AS into, s.pr_url AS pr_url, s.workaround AS workaround,
@@ -670,7 +676,7 @@ func stories(g *falkordb.Graph, id string) ([]Story, error) {
 		}
 		out = append(out, Story{
 			ID: str(r, "id"), Repo: str(r, "repo"), Title: str(r, "title"), Description: str(r, "description"),
-			Goal: str(r, "goal"), Plan: str(r, "plan"), Kind: str(r, "kind"), StraightIn: flag(r, "straight_in"), FoundIn: str(r, "found_in"), Found: byNumber(strs(r, "found")), Status: str(r, "status"), Phase: num(r, "phase"),
+			Goal: str(r, "goal"), Plan: str(r, "plan"), Kind: str(r, "kind"), AutoBuild: flag(r, "auto_build"), StraightIn: flag(r, "straight_in"), FoundIn: str(r, "found_in"), Found: byNumber(strs(r, "found")), Status: str(r, "status"), Phase: num(r, "phase"),
 			BlockedBy: blockedBy, Blocks: byNumber(strs(r, "blocks")),
 			Blocked: len(blockedBy) > 0, linked: flag(r, "linked"),
 			HeldFrom: str(r, "held_from"), HoldReason: str(r, "hold_reason"), Activity: str(r, "activity"),
@@ -738,4 +744,12 @@ func (b *Board) MarkReviewed(ws, actor, id, reason string) (_ Story, err error) 
 		return Story{}, refuse(Conflict, "%s is not marked as upstream changed; there is nothing to review", id)
 	}
 	return story(g, id)
+}
+
+// optBool is a Cypher null for a value not given.
+func optBool(b *bool) any {
+	if b == nil {
+		return nil
+	}
+	return *b
 }

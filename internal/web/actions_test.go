@@ -425,6 +425,29 @@ func TestTheBugMarkCanBeSetAndClearedOnTheStoryPage(t *testing.T) {
 	}
 }
 
+func TestAutomaticBuildingCanBeSetAndClearedOnTheStoryPage(t *testing.T) {
+	h, b := withDemo(t)
+	s := story(t, b, board.NewStory{Title: "Work"})
+	back := "/w/demo/stories/" + s.ID
+	wantPage(t, get(h, back, "bp_good"), `action="`+back+`/auto-build"`, "Build automatically")
+	if strings.Contains(get(h, back, "bp_good").Body.String(), `class="tag auto"`) {
+		t.Fatal("an unmarked story shows the tag")
+	}
+	act(t, h, back+"/auto-build", url.Values{"auto_build": {"true"}}, back)
+	if !must[board.Story](t)(b.Story("demo", s.ID)).AutoBuild {
+		t.Fatal("not marked")
+	}
+	page := get(h, back, "bp_good").Body.String()
+	if !strings.Contains(page, `value="true" checked`) || !strings.Contains(page, `class="tag auto"`) {
+		t.Fatal("the story page does not show the mark")
+	}
+	wantPage(t, get(h, "/w/demo", "bp_good"), `class="tag auto"`)
+	act(t, h, back+"/auto-build", url.Values{}, back)
+	if must[board.Story](t)(b.Story("demo", s.ID)).AutoBuild {
+		t.Fatal("not cleared")
+	}
+}
+
 func TestAStoryCanBeMovedToAPhaseFromItsPage(t *testing.T) {
 	h, b := withDemo(t)
 	must[board.Phase](t)(b.AddPhase("demo", "tester", "Foundations", ""))

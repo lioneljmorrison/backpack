@@ -26,6 +26,7 @@ func (s *site) routeActions(mux *http.ServeMux) {
 	mux.HandleFunc("POST /w/{ws}/stories/{id}/status", s.setStatus)
 	mux.HandleFunc("POST /w/{ws}/stories/{id}/activity", s.setActivity)
 	mux.HandleFunc("POST /w/{ws}/stories/{id}/kind", s.setKind)
+	mux.HandleFunc("POST /w/{ws}/stories/{id}/auto-build", s.setAutoBuild)
 	mux.HandleFunc("POST /w/{ws}/stories/{id}/phase", s.setPhase)
 	mux.HandleFunc("POST /w/{ws}/stories/{id}/log", s.addLog)
 	mux.HandleFunc("POST /w/{ws}/phases", s.addPhase)
@@ -192,6 +193,14 @@ func (s *site) setActivity(w http.ResponseWriter, r *http.Request) {
 func (s *site) setKind(w http.ResponseWriter, r *http.Request) {
 	kind := r.PostFormValue("kind")
 	_, err := s.board.UpdateStory(r.PathValue("ws"), actor(r), r.PathValue("id"), board.StoryPatch{Kind: &kind})
+	s.done(w, r, storyURL(r, r.PathValue("id")), err)
+}
+
+// setAutoBuild marks a story for automatic building, or clears the mark. The
+// form is one checkbox, so an unticked box sends nothing and means "clear".
+func (s *site) setAutoBuild(w http.ResponseWriter, r *http.Request) {
+	on := r.PostFormValue("auto_build") == "true"
+	_, err := s.board.UpdateStory(r.PathValue("ws"), actor(r), r.PathValue("id"), board.StoryPatch{AutoBuild: &on})
 	s.done(w, r, storyURL(r, r.PathValue("id")), err)
 }
 

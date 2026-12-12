@@ -10,6 +10,7 @@
   {{with $.Data.Tone}}<span class="tag repo {{.}}">{{$.Data.Story.Repo}}</span>{{end}}
   {{if eq .Kind "bug"}}<span class="tag bug">Bug</span>{{end}}
   {{if .StraightIn}}<span class="tag warn" title="Skipped approval">Straight in</span>{{end}}
+  {{if .AutoBuild}}<span class="tag auto" title="A program may build this story">Automatic</span>{{end}}
   {{if .Phase}}<a class="tag" href="/w/{{$ws}}/phases/{{.Phase}}">Phase {{.Phase}}</a>{{end}}
   {{if .Activity}}<span class="tag activity">{{label .Activity}}{{with .WaitingOn}}: {{.}}{{end}}</span>{{end}}
   {{if .Blocked}}<span class="tag bad">Blocked</span>{{end}}
@@ -65,6 +66,11 @@
   <form class="panel" method="post" action="/w/{{$ws}}/stories/{{$id}}/kind">
     <h2>Kind</h2>
     <label class="check"><input type="checkbox" name="kind" value="bug"{{if eq .Story.Kind "bug"}} checked{{end}}> Bug</label>
+    <button type="submit">Save</button>
+  </form>
+  <form class="panel" method="post" action="/w/{{$ws}}/stories/{{$id}}/auto-build">
+    <h2>Automatic building</h2>
+    <label class="check"><input type="checkbox" name="auto_build" value="true"{{if .Story.AutoBuild}} checked{{end}}> Build automatically</label>
     <button type="submit">Save</button>
   </form>
   <form class="panel" method="post" action="/w/{{$ws}}/stories/{{$id}}/phase">

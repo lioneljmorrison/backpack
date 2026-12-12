@@ -133,6 +133,13 @@ func TestStoriesOverHTTP(t *testing.T) {
 	if s["plan"] != "do it" || s["goal"] != "g" {
 		t.Fatalf("patched %v", s)
 	}
+	if s["auto_build"] != nil {
+		t.Fatalf("marked without being asked %v", s)
+	}
+	s = want(t, call(t, h, "PATCH", "/v1/workspaces/demo/stories/S-1", `{"auto_build": true}`), http.StatusOK)
+	if s["auto_build"] != true || s["plan"] != "do it" {
+		t.Fatalf("marked %v", s)
+	}
 	s = want(t, call(t, h, "POST", "/v1/workspaces/demo/stories/S-1/move", `{"before": "S-2"}`), http.StatusOK)
 	if s["moved_by"] != "tester" {
 		t.Fatalf("moved %v", s)
