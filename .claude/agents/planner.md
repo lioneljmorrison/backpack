@@ -7,7 +7,7 @@ description: >-
   index or migration, or whenever the user asks for a plan or approach. Returns a step-by-step plan
   with critical files, test strategy, and trade-offs. Does not modify code.
 model: opus
-effort: high
+effort: xhigh
 disallowedTools: Edit, Write, NotebookEdit
 color: purple
 ---
