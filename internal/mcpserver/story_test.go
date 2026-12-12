@@ -352,3 +352,22 @@ func TestUpdateStoryMovesAStoryIntoAndOutOfAPhase(t *testing.T) {
 	}
 	refused(t, cs, "update_story", map[string]any{"workspace": "demo", "id": "S-1", "phase": 7})
 }
+
+func TestGetStoryShowsWhoTookItAndTheAutomaticMark(t *testing.T) {
+	b, cs := connect(t)
+	addStory(t, b, "First")
+	if bare := use(t, cs, "get_story", map[string]any{"workspace": "demo", "id": "S-1"}); bare["taken_by"] != nil || bare["auto_build"] != nil {
+		t.Fatalf("story %v", bare)
+	}
+	yes := true
+	if _, err := b.UpdateStory("demo", "tester", "S-1", board.StoryPatch{AutoBuild: &yes}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.SetStatus("demo", "prog", "S-1", board.StatusChange{To: board.InProgress, Take: true}); err != nil {
+		t.Fatal(err)
+	}
+	s := use(t, cs, "get_story", map[string]any{"workspace": "demo", "id": "S-1"})
+	if s["taken_by"] != "prog" || s["auto_build"] != true {
+		t.Fatalf("story %v", s)
+	}
+}

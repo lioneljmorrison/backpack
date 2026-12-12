@@ -306,6 +306,34 @@ renaming or replacing (remove and attach again); removing deletes the bytes
 and cannot be undone; an upload or download has five minutes, longer than the
 server's usual 30 seconds; the files volume is not in the search index.
 
+### Programs and jobs
+
+A person can mark a story **Build automatically** (the story page, or `PATCH`
+`auto_build`). The mark means a program may take the story and build it. It is
+only ever set by a person: adding a story, a straight-in bug included, never
+marks it. MCP is unchanged here (the mark and the holder are readable in
+`get_story`, and the mark can be set through the API or the page).
+
+A program **takes** a story with the ordinary status route:
+`POST .../stories/{id}/status {"to": "in_progress", "take": true}`. The take
+and the move to In progress are one query, so when several programs ask at once
+one wins and the rest get a 409 (not marked, not waiting in the backlog, blocked,
+or already taken). A take never carries a workaround, so a blocked story is
+never taken. The winner is recorded as `taken_by` and the move is one ordinary
+status entry in the log. A story started any other way has no holder.
+
+The holder is cleared by every move out of In progress (review, back to the
+backlog, hold, close). While a story is taken, only its holder can send it to
+review; anyone can put it on hold or close it. Sending it back to the backlog
+by the holder keeps the mark, so it can be taken again; by anyone else clears
+the mark as well, so a person's take-back stops a program from picking the
+story up again until the mark is set anew. The story page shows "Taken by"
+and a "Take back" button, and Where are we names the holder.
+
+Not built yet: telling a program that a marked story is ready, listing only
+marked stories, a lease on a taken story, or releasing a holder that has gone
+away (a person takes it back).
+
 ## How it will be built
 
 - **A Go service with three ways in:** an **MCP server** for AI agents, an

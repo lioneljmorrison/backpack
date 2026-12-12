@@ -44,6 +44,8 @@
     {{with .Repo}}<span class="tag repo {{$.Tone}}">{{.}}</span>{{end}}
     {{if eq .S.Kind "bug"}}<span class="tag bug">Bug</span>{{end}}
     {{if .S.StraightIn}}<span class="tag warn" title="Skipped approval">Straight in</span>{{end}}
+    {{if .S.AutoBuild}}<span class="tag auto" title="A program may build this story">Automatic</span>{{end}}
+    {{with .S.TakenBy}}<span class="tag auto">Taken by {{.}}</span>{{end}}
     {{if .S.Phase}}<span class="tag">Phase {{.S.Phase}}</span>{{end}}
     {{if .S.Activity}}<span class="tag activity">{{label .S.Activity}}{{with .S.WaitingOn}}: {{.}}{{end}}</span>{{end}}
     {{if .S.Blocked}}<span class="tag bad">Blocked by {{range $i, $b := .S.BlockedBy}}{{if $i}}, {{end}}{{$b}}{{end}}</span>{{end}}
