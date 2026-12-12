@@ -103,9 +103,13 @@ func TestTooManyRequestsWaitsAsLongAsTelegramAsks(t *testing.T) {
 }
 
 func TestARefusedSendIsNotRetriedForever(t *testing.T) {
-	r := newRig(t)
-	r.f.failNext("sendMessage", reply{403, `{"ok":false,"error_code":403,"description":"Forbidden: bot was blocked by the user"}`})
+	// The question is there before the service starts and no change reaches
+	// it, so the board is looked at once: a second send could only be a retry.
+	r := &rig{t: t, log: capture(t), b: newBoard(t), f: newFakeTelegram(t)}
 	s := r.asked("A")
+	r.f.failNext("sendMessage", reply{403, `{"ok":false,"error_code":403,"description":"Forbidden: bot was blocked by the user"}`})
+	r.s = newService(t, r.b, r.f)
+	r.s.Start()
 	eventually(t, "the attempt", func() bool { return len(r.f.of("sendMessage")) == 1 })
 	never(t, "retried", func() bool { return len(r.f.of("sendMessage")) > 1 })
 	if r.story(s.ID).Question.MessageID != 0 {

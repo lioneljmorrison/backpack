@@ -156,24 +156,27 @@ paths:
       - $ref: "#/components/parameters/Workspace"
     get:
       operationId: stream_jobs
-      summary: Stream the jobs waiting for a program
+      summary: Stream a program's build jobs, held stories, and reviews
       description: |
         A Server-Sent Events stream for a program that builds stories by itself;
         a program opens one connection for each workspace it works in. The program gets the whole list as soon as
         it connects, and a new whole list each time it changes (nothing is sent
-        when a change leaves the list as it was). Only build jobs exist so far:
-        stories in the backlog that a person marked for automatic building and
+        when a change leaves the list as it was). `build` lists stories in the
+        backlog that a person marked for automatic building and
         that nothing blocks, current phase first, then rank, the order of
         `whats_next`. `taken` lists the stories this program (the token's
         actor) already holds, so a reconnecting program finds its own work.
+        `review` lists the stories this program sent to review, in rank order,
+        with `checks_failed` when a failed run has been recorded during that
+        review. A story gone from `review` has merged or been moved: read it to
+        see which.
 
         **The list is the state, not an event.** Never act on "a job arrived":
         read the list, and take a story with
         `POST .../stories/{id}/status {"to": "in_progress", "take": true}`. A
         409 means someone else won, or the story is no longer ready; carry on
-        with the list. Nothing is queued, so nothing is lost while a program
-        is away: the first list after reconnecting shows everything that is
-        waiting.
+        with the list. The first list after reconnecting shows everything
+        currently waiting, held, or in review for this program.
 
         **Reconnect when the stream drops.** Backpack ends a stream that falls
         behind, when its token is revoked, and when it shuts down; reconnect
@@ -226,7 +229,7 @@ paths:
             text/event-stream:
               schema:
                 $ref: "#/components/schemas/JobList"
-              example: { build: [{ story: S-12, repo: backpack }], taken: [S-9] }
+              example: { build: [{ story: S-12, repo: backpack }], taken: [S-9], review: [{ story: S-4 }] }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -1804,9 +1807,9 @@ paths:
           workspace that is in review on `head_branch`, when its repository's
           URL equals `repository.html_url` (ignoring case, `.git` and a trailing
           slash) or its pull request is one of that repository's. The note
-          gives the workflow's name and the link to the run. The same note is
-          never added twice to a story, so a redelivery adds nothing. The status does not
-          change.
+          gives the workflow's name and the link to the run. Each new note also
+          replaces the story's `checks_failed` text during review. A repeated
+          delivery changes nothing. The status stays in review.
 
         A delivery that can never succeed is answered 2xx, changes nothing
         and is logged by the server with the reason: a closed but unmerged
@@ -2120,8 +2123,8 @@ components:
         created_at: { type: string, format: date-time }
     JobList:
       type: object
-      description: The work waiting for a program. Both lists are always present, empty when there is nothing.
-      required: [build, taken]
+      description: A program's build jobs, held stories, and stories in review. Each list is always present, with an empty array when it has no entries.
+      required: [build, taken, review]
       properties:
         build:
           type: array
@@ -2136,6 +2139,15 @@ components:
           type: array
           description: Stories in progress that this program holds
           items: { type: string, example: S-9 }
+        review:
+          type: array
+          description: Stories in review that this program sent there, in rank order
+          items:
+            type: object
+            required: [story]
+            properties:
+              story: { type: string, example: S-4 }
+              checks_failed: { type: string, description: "The latest failed-run note from this review, when present" }
     Story:
       type: object
       required: [id, title, description, goal, plan, status, blocked, blocked_by, blocks, created_by, created_at]
@@ -2171,8 +2183,8 @@ components:
           items: { $ref: "#/components/schemas/AttachmentRef" }
         created_by: { type: string }
         created_at: { type: string, format: date-time }
-        moved_by: { type: string }
-        moved_at: { type: string, format: date-time }
+        moved_by: { type: string, description: "The actor who most recently sent the story to review or changed its rank outside review" }
+        moved_at: { type: string, format: date-time, description: "When the move recorded in moved_by happened" }
         updated_by: { type: string, description: "Who last edited it or removed one of its dependencies" }
         updated_at: { type: string, format: date-time }
         held_from: { $ref: "#/components/schemas/Status" }
@@ -2182,6 +2194,7 @@ components:
         branch: { type: string }
         into: { type: string, description: "A merged story: the furthest branch it reached" }
         pr_url: { type: string }
+        checks_failed: { type: string, description: "The latest failed-run note from this review, present only after a failure is recorded and cleared when the story leaves review" }
         workaround: { type: string, description: "How it was started while blocked" }
         question: { $ref: "#/components/schemas/Question" }
         upstream_changed:

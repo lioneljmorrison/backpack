@@ -1,11 +1,84 @@
 package board_test
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 
 	"github.com/lioneljmorrison/backpack/internal/board"
+	"github.com/lioneljmorrison/backpack/internal/falkor/falkortest"
 )
+
+func TestExistingReviewUsesTheActorOfTheLatestMoveIntoReview(t *testing.T) {
+	db, prefix := falkortest.Prefix(t)
+	b, err := board.New(db, prefix+"system", prefix+"ws:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.CreateWorkspace(actor, board.Workspace{Slug: "demo", Name: "Demo"}); err != nil {
+		t.Fatal(err)
+	}
+	s := addStory(t, b, board.NewStory{Title: "Already in review"})
+	walk(t, b, s.ID, board.InProgress, board.InReview, board.InProgress)
+	if _, err := b.SetStatus("demo", "prog", s.ID, board.StatusChange{To: board.InReview}); err != nil {
+		t.Fatal(err)
+	}
+	g := db.SelectGraph(prefix + "ws:demo")
+	// The previous version only recorded rank moves in moved_by.
+	exec(t, g, "MATCH (s:Story) SET s.moved_by = 'rank-editor'")
+	exec(t, g, "MATCH (s:SchemaVersion) SET s.v = 11")
+	b, err = board.New(db, prefix+"system", prefix+"ws:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := b.Jobs("demo", "prog")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != `{"build":[],"taken":[],"review":[{"story":"S-1"}]}` {
+		t.Fatalf("jobs after upgrade: %s", data)
+	}
+}
+
+func TestReviewMigrationKeepsMoveMetadataWithoutAReviewStatusLog(t *testing.T) {
+	db, prefix := falkortest.Prefix(t)
+	b, err := board.New(db, prefix+"system", prefix+"ws:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.CreateWorkspace(actor, board.Workspace{Slug: "demo", Name: "Demo"}); err != nil {
+		t.Fatal(err)
+	}
+	g := db.SelectGraph(prefix + "ws:demo")
+	exec(t, g, `CREATE
+		(:Story {id: 'S-1', status: 'in_review', moved_by: 'rank-editor', moved_at: '2026-01-02T00:00:00Z'})
+			-[:LOGGED]->(:LogEntry {id: 'L-1', kind: 'status', to: 'in_progress'}),
+		(:Story {id: 'S-2', status: 'in_review', moved_by: 'rank-editor', moved_at: '2026-01-02T00:00:00Z'})
+			-[:LOGGED]->(:LogEntry {id: 'L-2', kind: 'status', to: 'in_review', actor: 'prog', at: '2026-01-01T00:00:00Z'})`)
+	exec(t, g, "MATCH (s:SchemaVersion) SET s.v = 11")
+	b, err = board.New(db, prefix+"system", prefix+"ws:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []struct {
+		id, movedBy, movedAt string
+	}{
+		{"S-1", "rank-editor", "2026-01-02T00:00:00Z"},
+		{"S-2", "prog", "2026-01-01T00:00:00Z"},
+	} {
+		got, err := b.Story("demo", want.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.MovedBy != want.movedBy || got.MovedAt != want.movedAt {
+			t.Errorf("%s after upgrade: moved_by=%q, moved_at=%q, want %q and %q", want.id, got.MovedBy, got.MovedAt, want.movedBy, want.movedAt)
+		}
+	}
+}
 
 // wantJobs checks the build jobs waiting for program, in order, and the
 // stories it holds.

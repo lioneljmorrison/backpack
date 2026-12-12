@@ -113,8 +113,9 @@ and only the tunnel stays stopped.
 ### GitHub webhook (optional)
 
 With `BACKPACK_GITHUB_SECRET` set, GitHub can tell Backpack when a pull
-request merges or its checks fail, so a story moves to Merged by itself and a
-failed run shows on its stories' logs, without polling. Unset (the default), the
+request merges or its checks fail. Stories move to Merged automatically and
+failed runs appear in their logs. The jobs stream also reports review changes
+to the program that sent the story to review. Unset (the default), the
 route is off and answers 404. The secret is a long random string you make up;
 set it in the environment where you run `make up` (or `make tunnel`), and
 never commit it. To add the webhook, in each GitHub repository:
