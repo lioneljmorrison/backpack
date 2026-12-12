@@ -308,3 +308,35 @@ func TestTheServiceIsStoppedByClose(t *testing.T) {
 	n := len(f.of("setWebhook"))
 	never(t, "retried after Close", func() bool { return len(f.of("setWebhook")) > n+1 })
 }
+
+// replacingBoard has the question answered on the page, and another asked,
+// just before an answer reaches the board.
+type replacingBoard struct {
+	*board.Board
+	replace func()
+}
+
+func (b replacingBoard) AnswerQuestion(ws, actor, id string, a board.Answer) (board.Story, error) {
+	b.replace()
+	return b.Board.AnswerQuestion(ws, actor, id, a)
+}
+
+func TestAReplyNeverAnswersTheQuestionThatReplacedItsOwn(t *testing.T) {
+	r := newRig(t)
+	s := r.asked("A")
+	msg := r.sent(s.ID)
+	svc := newService(t, replacingBoard{r.b, func() {
+		zero := 0
+		if _, err := r.b.AnswerQuestion("demo", "tester", s.ID, board.Answer{Option: &zero, Via: board.ViaPage}); err != nil {
+			t.Error(err)
+		}
+		if _, err := r.b.AskQuestion("demo", "prog-a", s.ID, board.NewQuestion{Text: "Delete the old jobs?", Options: []string{"Yes", "No"}}); err != nil {
+			t.Error(err)
+		}
+	}}, r.f)
+	r.h = svc.Handler()
+	r.deliver(say(testUser, testUser, "private", "Yes, the queue", msg))
+	if got := r.story(s.ID); got.Status != board.OnHold || got.Question.State != board.QuestionOpen {
+		t.Fatalf("the reply answered a question it was not sent to: %+v", got.Question)
+	}
+}

@@ -161,8 +161,7 @@ func (s *Service) said(ctx context.Context, m *message) bool {
 		got, err := s.board.FindQuestion("", m.ReplyTo.MessageID)
 		switch {
 		case err == nil:
-			_, err = s.board.AnswerQuestion(got.Workspace, board.TelegramActor, got.ID,
-				board.Answer{Text: m.Text, Via: board.ViaTelegramReply})
+			err = s.reply(got, m)
 			switch {
 			case err == nil:
 				return true // the message itself is edited to show the answer
@@ -183,6 +182,21 @@ func (s *Service) said(ctx context.Context, m *message) bool {
 		s.logf("sending a hint failed: %v", err)
 	}
 	return true
+}
+
+// reply answers the question m replies to, named by its id, so that a question
+// asked on the story meanwhile is not answered with words meant for this one.
+func (s *Service) reply(c board.Change, m *message) error {
+	st, err := s.board.Story(c.Workspace, c.ID)
+	if err != nil {
+		return err
+	}
+	if st.Question == nil || st.Question.MessageID != m.ReplyTo.MessageID {
+		return &board.Error{Kind: board.Conflict, Msg: "the question was replaced"}
+	}
+	_, err = s.board.AnswerQuestion(c.Workspace, board.TelegramActor, c.ID,
+		board.Answer{Question: st.Question.ID, Text: m.Text, Via: board.ViaTelegramReply})
+	return err
 }
 
 func isKind(err error, k board.Kind) bool {
