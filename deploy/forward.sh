@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # `make forward PORTS…`: when the stack runs on a remote Docker host reached
 # over SSH, forwards its ports to the same ports on this machine's 127.0.0.1,
-# so the tests and a browser reach it as if it were local. The stack's ports
+# so a browser here reaches it as if it were local. The stack's ports
 # stay bound to the remote host's 127.0.0.1; only SSH carries them.
 
 if [ -z "$DOCKER_CONTEXT" ]; then

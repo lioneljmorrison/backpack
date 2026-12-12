@@ -92,7 +92,11 @@ Tests are part of the specification and should remain direct and readable.
 - Table-driven tests for equivalent input/output cases.
 - Storage tests run against real FalkorDB and Typesense — never a mock of the
   store. They skip unless `BACKPACK_TEST_FALKORDB` (and, for search,
-  `BACKPACK_TEST_TYPESENSE`) is set; CI sets both, using service containers.
+  `BACKPACK_TEST_TYPESENSE`) is set. `make test` and `make gates` set both to
+  empty databases started for that run; CI does the same with service
+  containers.
+- Tests never run against a stack's databases. The test helpers refuse one that
+  holds any graph or collection not named `test_…`.
 - Each storage test uses its own uniquely named graph and collection, and drops
   them afterwards.
 - HTTP handlers are tested through `net/http/httptest`; MCP tools through an
