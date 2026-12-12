@@ -255,3 +255,45 @@ func TestTheWebhookIsRegisteredWithRetriesAndBackpackServesMeanwhile(t *testing.
 	}
 	never(t, "registered again", func() bool { return len(f.of("setWebhook")) > 3 })
 }
+
+func TestAChangeToAWorkspaceSendsWhatItsJoinBroughtOver(t *testing.T) {
+	b := newBoard(t)
+	f := newFakeTelegram(t)
+	s, _ := b.AddStory("demo", "tester", board.NewStory{Title: "A"})
+	if _, err := b.AskQuestion("demo", "p", s.ID, board.NewQuestion{Text: "Q?", Options: []string{"A", "B"}}); err != nil {
+		t.Fatal(err)
+	}
+	svc := newService(t, b, f) // not started: nothing has looked for the question yet
+	svc.Changed(board.Change{Workspace: "demo", Kind: board.KindWorkspace})
+	eventually(t, "the question to be sent", func() bool {
+		got, _ := b.Story("demo", s.ID)
+		return got.Question.MessageID != 0
+	})
+}
+
+func TestAWorkspaceChangeAfterCloseDoesNothing(t *testing.T) {
+	b := newBoard(t)
+	f := newFakeTelegram(t)
+	s, _ := b.AddStory("demo", "tester", board.NewStory{Title: "A"})
+	b.AskQuestion("demo", "p", s.ID, board.NewQuestion{Text: "Q?", Options: []string{"A", "B"}})
+	svc := newService(t, b, f)
+	svc.Close()
+	svc.Changed(board.Change{Workspace: "demo", Kind: board.KindWorkspace})
+	never(t, "something was sent", func() bool { return len(f.of("sendMessage")) > 0 })
+}
+
+func TestAChangeWhileWaitingToRetryDoesNotCutTheWaitShort(t *testing.T) {
+	r := newRig(t)
+	r.f.failNext("sendMessage", reply{429, `{"ok":false,"error_code":429,"description":"Too Many Requests","parameters":{"retry_after":300}}`})
+	s := r.asked("A")
+	eventually(t, "the first attempt", func() bool { return len(r.f.of("sendMessage")) == 1 })
+	time.Sleep(20 * time.Millisecond) // the retry timer is set
+	for range 5 {
+		r.s.Changed(board.Change{Workspace: "demo", Kind: board.KindStory, ID: s.ID})
+	}
+	never(t, "retried before Telegram's wait was over", func() bool { return len(r.f.of("sendMessage")) > 1 })
+	r.sent(s.ID)
+	if n := len(r.f.of("sendMessage")); n != 2 {
+		t.Fatalf("%d attempts, want one retry", n)
+	}
+}

@@ -59,7 +59,7 @@ type Service struct {
 	busy   map[board.Change]bool
 	again  map[board.Change]bool
 	tries  map[board.Change]int
-	timers map[*time.Timer]struct{}
+	timers map[board.Change]*time.Timer // at most one retry wait pending per story
 }
 
 // New returns the service for cfg and board b. Start begins its work.
@@ -72,7 +72,7 @@ func New(cfg Config, b Board) *Service {
 		base:   "https://api.telegram.org", timeout: 15 * time.Second,
 		firstWait: time.Second, maxWait: 5 * time.Minute, unit: time.Second, editTries: 4,
 		busy: map[board.Change]bool{}, again: map[board.Change]bool{}, tries: map[board.Change]int{},
-		timers: map[*time.Timer]struct{}{},
+		timers: map[board.Change]*time.Timer{},
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	return s
@@ -113,7 +113,7 @@ func (s *Service) Close() {
 	}
 	s.mu.Lock()
 	s.cancel()
-	for t := range s.timers {
+	for _, t := range s.timers {
 		t.Stop()
 	}
 	s.mu.Unlock()
@@ -170,20 +170,32 @@ func (s *Service) sweep() {
 }
 
 // Changed is the board's OnChange: a story that changed may have a question
-// to send or to close. It never blocks the change.
+// to send or to close, and a workspace that changed (a join brings stories
+// over, questions included) may have several, so the board is searched again.
+// It never blocks the change.
 func (s *Service) Changed(c board.Change) {
-	if s == nil || c.Kind != board.KindStory {
+	if s == nil {
 		return
 	}
-	s.enqueue(c)
+	switch c.Kind {
+	case board.KindStory:
+		s.enqueue(c)
+	case board.KindWorkspace:
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.ctx.Err() == nil {
+			s.spawn(s.sweep)
+		}
+	}
 }
 
 // enqueue has the story looked at: now, or once the look already under way
-// ends.
+// ends. A story waiting out a retry is left to its timer, which looks at the
+// board anyway, so a change meanwhile cannot cut Telegram's wait short.
 func (s *Service) enqueue(k board.Change) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.ctx.Err() != nil {
+	if s.ctx.Err() != nil || s.timers[k] != nil {
 		return
 	}
 	if s.busy[k] {
@@ -205,14 +217,12 @@ func (s *Service) drain(k board.Change) {
 		}
 		delete(s.busy, k)
 		if wait > 0 && s.ctx.Err() == nil {
-			var t *time.Timer
-			t = time.AfterFunc(wait, func() {
+			s.timers[k] = time.AfterFunc(wait, func() {
 				s.mu.Lock()
-				delete(s.timers, t)
+				delete(s.timers, k)
 				s.mu.Unlock()
 				s.enqueue(k)
 			})
-			s.timers[t] = struct{}{}
 		}
 		s.mu.Unlock()
 		return
@@ -292,8 +302,7 @@ func (s *Service) send(k board.Change, st board.Story) time.Duration {
 		s.logf("the question on %q was sent but not recorded, so it may be sent again: %v", k.ID, err)
 		return s.backoff(s.attempts(k, false))
 	}
-	// It may have been answered while it was being sent.
-	s.enqueue(k)
+	// A change while it was being sent has already asked for another look.
 	return 0
 }
 
