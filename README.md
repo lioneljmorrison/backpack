@@ -42,22 +42,23 @@ The full design is in [docs/PLAN.md](docs/PLAN.md).
 
 ## Running it
 
-You need Docker. Running `make gates` also needs Go and Node (for `npx`). The
-stack is Backpack, FalkorDB (the store) and Typesense (the search index).
+You need Docker. Running `make gates` also needs Go, Node (for `npx`) and
+Docker on this machine, even when the stack runs on another. The stack is
+Backpack, FalkorDB (the store) and Typesense (the search index).
 
 ```bash
 make up                  # build and start the stack (and a stopped tunnel)
 make tunnel              # the same, plus the Cloudflare tunnel (needs CLOUDFLARE_TOKEN)
 make down                # stop (data volumes are kept)
 make logs                # follow Backpack's log
-make forward             # bring a remote stack's ports here over SSH
+make forward             # bring a remote stack's ports here over SSH, for a local browser
 make token ACTOR=<name>  # issue a token for a person or agent (shown once)
 make reindex             # rebuild the search index from the board
 make join-preview INTO=<slug> NAME=<name> ACTOR=<who> FROM="a b"  # what joining workspaces would do; writes nothing
 make join INTO=<slug> NAME=<name> ACTOR=<who> FROM="a b"          # join workspaces into a new one, search included (preview first)
 make join-abort INTO=<slug>                                         # undo an interrupted join
 make gates               # gofmt, vet, tests, build, API spec lint
-make test                # the tests alone, against the stack's ports here
+make test                # the tests alone, with databases of their own (never the stack's)
 make coverage            # fail when coverage.out is under the minimum (run by make gates)
 make lint-api            # lint api/openapi.yaml with Redocly (run by make gates; needs Node and npx)
 ```
@@ -86,8 +87,15 @@ example `docker context create box --docker "host=ssh://box"`, and set
 `BACKPACK_DOCKER_CONTEXT ?= box` in `local.mk` (gitignored, kept for this
 checkout; an environment variable of the same name overrides it): every
 `make` command then builds and runs the stack there. Its ports stay bound to that machine's
-`127.0.0.1`; `make forward` brings them to this machine over SSH, which the
-tests (`make gates`) and a local browser need.
+`127.0.0.1`; `make forward` brings them to this machine over SSH, which a
+local browser needs.
+
+The tests never use the stack, so they can't write to a live board.
+`make test` and `make gates` start an empty FalkorDB and Typesense on this
+machine's Docker and remove them afterwards, even when a test fails or you
+stop the run. Only the search model is kept between runs, in the Docker volume
+`backpack-test-models`. If the tests are pointed at a database that holds
+anything but test data, they fail before writing to it.
 
 To reach Backpack from other machines, `make tunnel` starts `cloudflared` with a token-managed Cloudflare
 tunnel. In the Cloudflare dashboard, route the tunnel's public hostname to the

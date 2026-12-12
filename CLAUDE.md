@@ -70,9 +70,9 @@ make up                  # build and start backpack, FalkorDB and Typesense (and
 make tunnel              # the same, plus the Cloudflare tunnel (needs CLOUDFLARE_TOKEN)
 make down                # stop (data volumes are kept)
 make logs                # follow Backpack's log
-make forward             # bring a remote stack's ports here over SSH
-make gates               # gofmt, vet, tests against the stack's ports here, build, API spec lint
-make test                # the tests alone, against the stack's ports here
+make forward             # bring a remote stack's ports here over SSH, for a local browser
+make gates               # gofmt, vet, tests, build, API spec lint
+make test                # the tests alone, with databases of their own (never the stack's)
 make coverage            # fail when coverage.out is under the minimum (run by make gates)
 make lint-api            # lint api/openapi.yaml with Redocly (run by make gates; needs Node and npx)
 make token ACTOR=<name>  # issue a bearer token (shown once)
@@ -88,8 +88,11 @@ Typesense 18108. The commands drive the local Docker unless
 `BACKPACK_DOCKER_CONTEXT ?= <context>` in the gitignored `local.mk`, never in
 a tracked file; an environment variable overrides it). Commands that run
 inside the container, and `make logs`, first check Backpack is running on that
-Docker and say how to fix it if not. With a remote stack, run
-`make forward` before `make gates`. `make tunnel` refuses to start when the
+Docker and say how to fix it if not. The tests never use the stack:
+`make test` and `make gates` start an empty FalkorDB and Typesense on this
+machine's Docker and remove them afterwards (`deploy/with-test-dbs.sh`), and
+the test helpers refuse a database that holds anything but test data. A bare
+`go test` skips every storage test. `make tunnel` refuses to start when the
 public address is already served from another host. `make down` stops the
 containers, tunnel included, and `make up` starts a stopped tunnel again after
 the same check; when the check fails, the stack is up and only the tunnel is
@@ -165,10 +168,9 @@ the code. For each story:
 4. Hand the story to the `executor`, one at a time, never in parallel. Give
    it the story's id, goal and plan, the branch, and these rules: follow the
    plan and `docs/ENGINEERING-STANDARD.md`; tests first; `make gates` must
-   pass (after `make forward` when the stack runs on another host); if the
-   change alters how Backpack is built, run, configured or used, or adds a
-   known limitation, update README.md, CLAUDE.md or `docs/` to match and list
-   the doc changes in the report; commit on the branch (don't push); log
+   pass; if the change alters how Backpack is built, run, configured or used,
+   or adds a known limitation, update README.md, CLAUDE.md or `docs/` to match
+   and list the doc changes in the report; commit on the branch (don't push); log
    decisions and add found work on the board; report what changed, any
    deviation from the plan and why, any gap, and the ids it added. Keep the
    story's activity current with `update_story` as it moves.

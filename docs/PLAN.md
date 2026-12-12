@@ -639,8 +639,13 @@ pages refresh live. `GET /v1/workspaces/{ws}/phases/{n}` reads one phase.
    so `/proc/<pid>/io` is missing, and Typesense's bundled metrics library
    crashes at startup without it. The commands drive the remote host through
    a Docker context named by `BACKPACK_DOCKER_CONTEXT`; `make forward` brings
-   its ports here over SSH for the tests. The whole stack moved together, so
-   board content still never leaves the host it runs on.
+   its ports here over SSH. The whole stack moved together, so board content
+   still never leaves the host it runs on.
+   **2026-12-11:** the tests stopped using the stack (S-92). Their graphs had
+   grown the live append-only log to about 190,600 commands, about 640 of them
+   real, and an entry left behind by a deleted test graph crashed FalkorDB
+   each time it replayed the log after a reboot. The tests' own Typesense runs
+   on the WSL machine: kernel 6.18.58.1 has `/proc/<pid>/io` again.
 
 **Slice 6 details, placement proposals** (settled 2026-10-11, S-2):
 - **A proposal is a story** in a new status, **Proposed**, before Backlog. It
@@ -1292,6 +1297,16 @@ network only.
 GitHub Actions, with FalkorDB and Typesense as service containers so storage
 tests run against the real thing.
 
+On a developer's machine `make test` and `make gates` do the same through
+`deploy/with-test-dbs.sh` (S-92): it starts an empty FalkorDB and Typesense on
+the local Docker, whatever `BACKPACK_DOCKER_CONTEXT` says, on ports Docker
+picks, using the image versions in `deploy/docker-compose.yml`. It removes them
+when the run passes, fails or is stopped. Only the downloaded search
+model is kept, in the volume `backpack-test-models`. As a second line of
+defence, the test helpers list the database first and fail, before writing,
+when it holds a graph or collection whose name doesn't start with `test_`, or
+can't be listed.
+
 ### Layout
 
 ```
@@ -1308,5 +1323,5 @@ internal/mcpserver/  tool definitions
 internal/web/        the web pages, their templates and static files
 internal/live/       live updates to open pages
 api/openapi.yaml
-deploy/              Dockerfile, docker-compose.yml, hook, tunnel guard and resume, running check and forward scripts
+deploy/              Dockerfile, docker-compose.yml, hook, tunnel guard and resume, running check, forward and test database scripts
 ```
