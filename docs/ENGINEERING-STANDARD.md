@@ -51,6 +51,9 @@ board that can be silently rewritten or left half-changed is worse than none.
   vanished program's story to the backlog (the reason names the program), and
   recording what GitHub's webhook reports (a merged pull request, a failed
   run). Those entries are logged as `backpack` (one constant in the code).
+  The second exception is an answer given in Telegram: the one person it is
+  set up for has no Backpack name there, so the entry is logged as `telegram`
+  (one constant in the code), and its reason says it was a button or a reply.
 - **A person approves work, once per story or once per phase.** An agent's
   story is Proposed until a person approves it. A person may instead approve a
   whole phase (S-98): the stories shown move to the Backlog and are marked to
@@ -59,11 +62,17 @@ board that can be silently rewritten or left half-changed is worse than none.
   write. Nothing else lets a story skip approval but a bug with a clear fix
   (`add_bug_fix`).
 - **Every request is authenticated.** The service is reachable from the
-  internet through the tunnel; there is no unauthenticated route except health
-  and GitHub's webhook, which is authenticated by its signature and is off
-  when no secret is set.
+  internet through the tunnel; there is no unauthenticated route except health,
+  GitHub's webhook, which is authenticated by its signature and is off when no
+  secret is set, and Telegram's (`POST /v1/telegram`), which is authenticated
+  by a secret header derived from the bot token, accepts updates only from the
+  one configured user in their private chat, and is off (404) unless
+  Telegram is set up.
 - **Secrets come from the environment.** Never in code, tests, fixtures or any
-  file the repository tracks.
+  file the repository tracks. The Telegram bot token is part of every URL
+  Telegram is called on, and Go's `net/http` puts the URL in its errors, so it
+  is cut out where requests are made and a test with failing servers checks it
+  never reaches a log or an error.
 
 ---
 

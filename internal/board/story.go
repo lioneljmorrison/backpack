@@ -53,6 +53,9 @@ type Story struct {
 	Into       string `json:"into,omitempty"`
 	PRURL      string `json:"pr_url,omitempty"`
 	Workaround string `json:"workaround,omitempty"`
+	// Question is the last question asked on the story, open, answered or
+	// withdrawn; none when none was asked.
+	Question *Question `json:"question,omitempty"`
 	// Release is the release a released story shipped in; none before that,
 	// and none for a story released before releases were recorded.
 	Release   *ReleaseRef `json:"release,omitempty"`
@@ -695,7 +698,10 @@ func stories(g *falkordb.Graph, id string) ([]Story, error) {
 			s.created_by AS created_by, s.created_at AS created_at,
 			s.moved_by AS moved_by, s.moved_at AS moved_at,
 			s.updated_by AS updated_by, s.updated_at AS updated_at,
-			s.upstream_id AS upstream_id, s.upstream_at AS upstream_at
+			s.upstream_id AS upstream_id, s.upstream_at AS upstream_at,
+			s.q_id AS q_id, s.q_text AS q_text, s.q_options AS q_options, s.q_by AS q_by, s.q_at AS q_at,
+			s.q_state AS q_state, s.q_answer AS q_answer, s.q_answered_by AS q_answered_by,
+			s.q_answered_at AS q_answered_at, s.q_msg AS q_msg, s.q_shown AS q_shown
 		ORDER BY s.rank`,
 		map[string]any{"id": id, "complete": complete, "closed": Closed}, nil)
 	if err != nil {
@@ -724,7 +730,7 @@ func stories(g *falkordb.Graph, id string) ([]Story, error) {
 			CreatedBy: str(r, "created_by"), CreatedAt: str(r, "created_at"),
 			MovedBy: str(r, "moved_by"), MovedAt: str(r, "moved_at"),
 			UpdatedBy: str(r, "updated_by"), UpdatedAt: str(r, "updated_at"), UpstreamChanged: up,
-			Attachments: attachmentRefs(maps(r, "attachments")),
+			Attachments: attachmentRefs(maps(r, "attachments")), Question: questionOf(r),
 		})
 	}
 	return out, nil

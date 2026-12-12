@@ -18,6 +18,12 @@ services:
       BACKPACK_FILES_DIR: /data/files
       # Optional: signs GitHub's webhook deliveries; unset, the route is off.
       BACKPACK_GITHUB_SECRET: ${BACKPACK_GITHUB_SECRET:-}
+      # Optional: ask a person's questions in Telegram. Off unless the token
+      # and the user id are both set; then the public https address is needed
+      # too, for Telegram to reach POST /v1/telegram. See the README.
+      BACKPACK_TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      BACKPACK_TELEGRAM_USER_ID: ${TELEGRAM_USER_ID:-}
+      BACKPACK_PUBLIC_URL: ${BACKPACK_PUBLIC_URL:-}
     volumes:
       - backpack-files:/data/files
     ports:

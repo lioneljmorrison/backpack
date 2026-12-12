@@ -94,6 +94,9 @@ type Where struct {
 	// Phase is the first phase that is neither complete nor closed; nil when
 	// there is none.
 	Phase *Phase `json:"phase"`
+	// Questions is the stories on hold for a question only a person can
+	// answer, in delivery order; they are not repeated under OnHold.
+	Questions []Story `json:"questions"`
 	// Proposed is what is waiting for a person to approve it.
 	Proposed   []Story `json:"proposed"`
 	InProgress []Story `json:"in_progress"`
@@ -153,7 +156,7 @@ func (b *Board) WhereFor(ws, repo string) (Where, error) {
 			release[br.Repo] = br.Name
 		}
 	}
-	w := Where{Proposed: []Story{}, InProgress: []Story{}, InReview: []Story{}, OnHold: []Story{}, Next: []Story{}, StraightIn: []Story{}, Unreleased: []Story{}, UpstreamChanged: []Story{}, several: len(rs) > 1}
+	w := Where{Questions: []Story{}, Proposed: []Story{}, InProgress: []Story{}, InReview: []Story{}, OnHold: []Story{}, Next: []Story{}, StraightIn: []Story{}, Unreleased: []Story{}, UpstreamChanged: []Story{}, several: len(rs) > 1}
 	w.Phase = currentPhase(ps)
 	for _, s := range ss {
 		if s.UpstreamChanged != nil && !slices.Contains(complete, s.Status) && s.Status != Closed {
@@ -167,6 +170,10 @@ func (b *Board) WhereFor(ws, repo string) (Where, error) {
 		case InReview:
 			w.InReview = append(w.InReview, s)
 		case OnHold:
+			if s.Question != nil && s.Question.State == QuestionOpen {
+				w.Questions = append(w.Questions, s)
+				break
+			}
 			w.OnHold = append(w.OnHold, s)
 		case Merged:
 			if rb := release[s.Repo]; rb != "" && s.Into == rb {
@@ -184,7 +191,7 @@ func (b *Board) WhereFor(ws, repo string) (Where, error) {
 
 // Text is "where are we" as a few lines for a session hook.
 func (w Where) Text() string {
-	if w.Phase == nil && len(w.Proposed)+len(w.InProgress)+len(w.InReview)+len(w.OnHold)+len(w.Next)+len(w.StraightIn)+len(w.Unreleased)+len(w.UpstreamChanged) == 0 {
+	if w.Phase == nil && len(w.Questions)+len(w.Proposed)+len(w.InProgress)+len(w.InReview)+len(w.OnHold)+len(w.Next)+len(w.StraightIn)+len(w.Unreleased)+len(w.UpstreamChanged) == 0 {
 		return "Nothing in progress, in review or in the backlog.\n"
 	}
 	var b strings.Builder
@@ -221,6 +228,9 @@ func (w Where) Text() string {
 		}
 	}
 	none := func(Story) []string { return nil }
+	section("Questions for a person", w.Questions, func(s Story) []string {
+		return []string{fmt.Sprintf("%s (%s)", s.Question.Text, strings.Join(s.Question.Options, " / "))}
+	})
 	section("In progress", w.InProgress, func(s Story) []string {
 		parts := []string{s.Activity}
 		if s.Activity == "waiting" && s.WaitingOn != "" {

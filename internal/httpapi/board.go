@@ -53,6 +53,8 @@ func routeBoard(mux *http.ServeMux, b *board.Board, programs *live.Programs) {
 	mux.HandleFunc("PATCH /v1/workspaces/{ws}/stories/{id}", a.updateStory)
 	mux.HandleFunc("POST /v1/workspaces/{ws}/stories/{id}/move", a.moveStory)
 	mux.HandleFunc("POST /v1/workspaces/{ws}/stories/{id}/status", a.setStatus)
+	mux.HandleFunc("POST /v1/workspaces/{ws}/stories/{id}/question", a.askQuestion)
+	mux.HandleFunc("POST /v1/workspaces/{ws}/stories/{id}/answer", a.answerQuestion)
 	mux.HandleFunc("POST /v1/workspaces/{ws}/stories/{id}/reviewed", a.markReviewed)
 	mux.HandleFunc("GET /v1/workspaces/{ws}/stories/{id}/log", a.readLog)
 	mux.HandleFunc("POST /v1/workspaces/{ws}/stories/{id}/log", a.addLogEntry)
@@ -363,6 +365,25 @@ func (a boardAPI) setStatus(w http.ResponseWriter, r *http.Request) {
 		// given its 15 minutes from now.
 		a.programs.Watch(r.PathValue("ws"), actor(r))
 	}
+	respond(w, http.StatusOK, s, err)
+}
+
+func (a boardAPI) askQuestion(w http.ResponseWriter, r *http.Request) {
+	var in board.NewQuestion
+	if !decodeBody(w, r, &in) {
+		return
+	}
+	s, err := a.b.AskQuestion(r.PathValue("ws"), actor(r), r.PathValue("id"), in)
+	respond(w, http.StatusOK, s, err)
+}
+
+func (a boardAPI) answerQuestion(w http.ResponseWriter, r *http.Request) {
+	var in board.Answer
+	if !decodeBody(w, r, &in) {
+		return
+	}
+	in.Via = board.ViaAPI
+	s, err := a.b.AnswerQuestion(r.PathValue("ws"), actor(r), r.PathValue("id"), in)
 	respond(w, http.StatusOK, s, err)
 }
 

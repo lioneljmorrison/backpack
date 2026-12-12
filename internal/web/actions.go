@@ -24,6 +24,7 @@ func (s *site) routeActions(mux *http.ServeMux) {
 	mux.HandleFunc("POST /w/{ws}/stories", s.addStory)
 	mux.HandleFunc("POST /w/{ws}/stories/{id}/move", s.moveStory)
 	mux.HandleFunc("POST /w/{ws}/stories/{id}/status", s.setStatus)
+	mux.HandleFunc("POST /w/{ws}/stories/{id}/answer", s.answerQuestion)
 	mux.HandleFunc("POST /w/{ws}/stories/{id}/activity", s.setActivity)
 	mux.HandleFunc("POST /w/{ws}/stories/{id}/kind", s.setKind)
 	mux.HandleFunc("POST /w/{ws}/stories/{id}/auto-build", s.setAutoBuild)
@@ -118,6 +119,24 @@ func (s *site) moveStory(w http.ResponseWriter, r *http.Request) {
 	to := board.Position{Before: r.PostFormValue("before"), After: r.PostFormValue("after")}
 	_, err := s.board.MoveStory(r.PathValue("ws"), actor(r), r.PathValue("id"), to)
 	s.done(w, r, boardURL(r), err)
+}
+
+// answerQuestion answers a story's open question with a button (an option's
+// number) or the text box. The question's id comes back with the form, so a
+// page left open while the question moved on is refused, not applied.
+func (s *site) answerQuestion(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	a := board.Answer{Question: r.PostFormValue("question"), Text: r.PostFormValue("text"), Via: board.ViaPage}
+	if o := r.PostFormValue("option"); o != "" {
+		n, err := strconv.Atoi(o)
+		if err != nil {
+			s.done(w, r, storyURL(r, id), &board.Error{Kind: board.Invalid, Msg: "Choose one of the options."})
+			return
+		}
+		a.Option = &n
+	}
+	_, err := s.board.AnswerQuestion(r.PathValue("ws"), actor(r), id, a)
+	s.done(w, r, storyURL(r, id), err)
 }
 
 func (s *site) setStatus(w http.ResponseWriter, r *http.Request) {

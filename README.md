@@ -131,6 +131,43 @@ branch (a story of a repository whose URL is set must match it, or have its
 pull request there). Deliveries that match nothing change nothing, and the
 server log says why. See `api/openapi.yaml`.
 
+### Questions in Telegram (optional)
+
+A story that needs a person's decision can ask a question (see
+`api/openapi.yaml`, `ask_question`), and goes on hold until it is answered.
+Without anything below, the person answers on the story's page. With
+Telegram set up, the question also arrives in their Telegram, with a button
+for each option; a press, or a reply to the message in their own words,
+answers it and the story carries on. The message holds only the story's title,
+the question and the choices. Once the question is answered anywhere, the
+message is edited to show the answer and loses its buttons. Telegram needs
+to reach Backpack, so this works where Backpack has a public https address
+(the tunnel above).
+
+1. In Telegram, talk to **@BotFather**, send `/newbot` and follow its two
+   questions. It answers with the bot's **token**; treat it like a password.
+2. Open a chat with your new bot and send it any message (a bot cannot write
+   to someone who has not written first).
+3. Find your **numeric user id**: send a message to **@userinfobot**, which
+   replies with it. It is a number such as `123456789`, not your username.
+4. Set three values in the environment where you run `make up` (or `make
+   tunnel`), and never commit them: `TELEGRAM_BOT_TOKEN` (step 1),
+   `TELEGRAM_USER_ID` (step 3) and `BACKPACK_PUBLIC_URL`, the address Telegram
+   reaches Backpack at, such as `https://backpack.example.com` (https only,
+   no path).
+5. Start Backpack. At start it tells Telegram where to send updates (the
+   webhook, with a secret it derives from the token, so there is nothing
+   more to set); the log says `telegram: webhook registered`. If Telegram is
+   unreachable then, it keeps trying with a growing wait and Backpack serves
+   meanwhile.
+
+It is off unless the token and the user id are both set. Once they are, a
+missing or malformed `BACKPACK_PUBLIC_URL` stops Backpack at start with a
+message naming it. Only you can answer: updates from anyone else, or from a
+group the bot was added to, change nothing. A question that could not be sent
+(Telegram down) is kept and sent when it is back, or after a restart; it can
+always be answered on the story's page.
+
 ## Using the pages
 
 Open Backpack's address in a browser (`http://127.0.0.1:8780` locally) and
