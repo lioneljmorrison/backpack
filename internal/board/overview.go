@@ -216,10 +216,14 @@ func (w Where) Text() string {
 	}
 	none := func(Story) []string { return nil }
 	section("In progress", w.InProgress, func(s Story) []string {
+		parts := []string{s.Activity}
 		if s.Activity == "waiting" && s.WaitingOn != "" {
-			return []string{"waiting on " + s.WaitingOn}
+			parts = []string{"waiting on " + s.WaitingOn}
 		}
-		return []string{s.Activity}
+		if s.TakenBy != "" {
+			parts = append(parts, "taken by "+s.TakenBy)
+		}
+		return parts
 	})
 	section("In review", w.InReview, func(s Story) []string {
 		if s.PRURL == "" {

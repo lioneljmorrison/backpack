@@ -191,6 +191,20 @@ func TestStatusChangesOverHTTP(t *testing.T) {
 	}
 }
 
+func TestATakeOverHTTP(t *testing.T) {
+	h := withDemo(t)
+	want(t, call(t, h, "POST", "/v1/workspaces/demo/stories", `{"title": "A"}`), http.StatusCreated)
+	take := `{"to": "in_progress", "take": true}`
+	want(t, call(t, h, "POST", "/v1/workspaces/demo/stories/S-1/status", take), http.StatusConflict) // not marked
+	want(t, call(t, h, "PATCH", "/v1/workspaces/demo/stories/S-1", `{"auto_build": true}`), http.StatusOK)
+	want(t, call(t, h, "POST", "/v1/workspaces/demo/stories/S-1/status", `{"to": "closed", "reason": "x", "take": true}`), http.StatusBadRequest)
+	s := want(t, call(t, h, "POST", "/v1/workspaces/demo/stories/S-1/status", take), http.StatusOK)
+	if s["taken_by"] != "tester" || s["status"] != "in_progress" {
+		t.Fatalf("taken %v", s)
+	}
+	want(t, call(t, h, "POST", "/v1/workspaces/demo/stories/S-1/status", take), http.StatusConflict) // already taken
+}
+
 func TestStoryLogsOverHTTP(t *testing.T) {
 	h := withDemo(t)
 	want(t, call(t, h, "POST", "/v1/workspaces/demo/stories", `{"title": "A"}`), http.StatusCreated)

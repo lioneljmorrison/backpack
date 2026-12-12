@@ -122,6 +122,10 @@ type StatusChange struct {
 	Into       string `json:"into,omitempty"`
 	Reason     string `json:"reason,omitempty"`
 	Workaround string `json:"workaround,omitempty"`
+	// Take starts a story marked for automatic building as the actor, who
+	// then holds it. Only a marked story waiting in the backlog is taken,
+	// and one program wins when several ask at once.
+	Take bool `json:"take,omitempty"`
 }
 
 func (c StatusChange) check() error {
@@ -147,6 +151,12 @@ func (c StatusChange) check() error {
 		if err != nil {
 			return err
 		}
+	}
+	if c.Take && c.To != InProgress {
+		return refuse(Invalid, "take is given only when starting a story")
+	}
+	if c.Take && c.Workaround != "" {
+		return refuse(Invalid, "a story is taken only when it is not blocked, so there is no workaround")
 	}
 	needsReason := c.To == OnHold || c.To == Closed
 	if needsReason && c.Reason == "" {
@@ -186,6 +196,10 @@ func (b *Board) SetStatus(ws, actor, id string, c StatusChange) (_ Story, err er
 			CASE WHEN from = 'merged' THEN $into
 				ELSE coalesce($into, CASE WHEN size(starts) = 1 THEN starts[0] END) END AS target
 		WITH w, s, waiting, dependents, from, n, rname, target, starts, after, CASE
+			WHEN $take AND s.taken_by IS NOT NULL THEN 'taken'
+			WHEN $take AND from <> 'backlog' THEN 'not waiting'
+			WHEN $take AND NOT coalesce(s.auto_build, false) THEN 'not marked'
+			WHEN $to = 'in_review' AND s.taken_by <> $actor THEN 'taken'
 			WHEN NOT ((from + '>' + $to) IN $moves OR (from = 'on_hold' AND $to = s.held_from)) THEN 'move'
 			WHEN $to = 'merged' AND $into IS NOT NULL AND NOT $into IN names THEN 'no branch'
 			WHEN from = 'in_review' AND $to = 'merged' AND $into IS NULL AND size(starts) > 1 THEN 'name'
@@ -211,6 +225,8 @@ func (b *Board) SetStatus(ws, actor, id string, c StatusChange) (_ Story, err er
 				s.upstream_id = CASE WHEN $to IN ['merged', 'closed'] THEN null ELSE s.upstream_id END,
 				s.upstream_at = CASE WHEN $to IN ['merged', 'closed'] THEN null ELSE s.upstream_at END,
 				s.workaround = CASE WHEN $to = 'backlog' THEN null WHEN $workaround = '' THEN s.workaround ELSE $workaround END,
+				s.auto_build = CASE WHEN $to = 'backlog' AND s.taken_by <> $actor THEN null ELSE s.auto_build END,
+				s.taken_by = CASE WHEN $take THEN $actor END,
 				w.next_log = n + CASE WHEN $workaround = '' THEN 1 ELSE 2 END
 			CREATE (s)-[:LOGGED]->(:LogEntry {id: 'L-' + toString(n), at: $now, actor: $actor, kind: 'status',
 				from: from, to: $to, reason: $reason, branch: $branch, pr_url: $pr, commit: $commit,
@@ -219,11 +235,11 @@ func (b *Board) SetStatus(ws, actor, id string, c StatusChange) (_ Story, err er
 				CREATE (s)-[:LOGGED]->(:LogEntry {id: 'L-' + toString(n + 1), at: $now, actor: $actor,
 					kind: 'decision', reason: $workaround, text: 'Started while blocked by ' +
 					reduce(t = '', x IN waiting | t + CASE WHEN t = '' THEN '' ELSE ', ' END + x)})))
-		RETURN violation, from, rname, s.held_from AS held_from, waiting, dependents, starts, after, s.into AS into`,
+		RETURN violation, from, rname, s.held_from AS held_from, waiting, dependents, starts, after, s.into AS into, s.taken_by AS holder`,
 		map[string]any{
 			"id": id, "to": c.To, "moves": moves, "complete": complete, "actor": actor, "now": now(),
 			"reason": orNull(c.Reason), "branch": orNull(c.Branch), "pr": orNull(c.PRURL), "commit": orNull(c.Commit), "into": orNull(c.Into),
-			"workaround": c.Workaround,
+			"workaround": c.Workaround, "take": c.Take,
 		}, nil)
 	if err != nil {
 		return Story{}, fmt.Errorf("set status: %w", err)
@@ -236,6 +252,15 @@ func (b *Board) SetStatus(ws, actor, id string, c StatusChange) (_ Story, err er
 	switch str(r, "violation") {
 	case "":
 		return story(g, id)
+	case "taken":
+		if c.Take {
+			return Story{}, refuse(Conflict, "%s is already taken by %s", id, str(r, "holder"))
+		}
+		return Story{}, refuse(Conflict, "%s is taken by %s; only %s sends it to review", id, str(r, "holder"), str(r, "holder"))
+	case "not waiting":
+		return Story{}, refuse(Conflict, "%s is %s; only a story waiting in the backlog is taken", id, label(from))
+	case "not marked":
+		return Story{}, refuse(Conflict, "%s is not marked for automatic building", id)
 	case "move":
 		if from == OnHold {
 			return Story{}, refuse(Conflict, "%s is on hold from %s and resumes there", id, label(str(r, "held_from")))

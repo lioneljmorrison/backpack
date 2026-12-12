@@ -1105,7 +1105,8 @@ paths:
         the release branch.
         From Proposed, Backlog, In progress or In review a story can be put on hold,
         and resumes in the column it left (a held proposal resumes to Proposed, to be approved as usual); from those and On hold it can be
-        closed. Released and Closed are final. Starting a blocked story needs
+        closed. Released and Closed are final. Starting with `take` records the
+        caller as the story's holder (see `taken_by`). Starting a blocked story needs
         a workaround, which is logged as a decision; a blocked story is never
         merged. Closing is refused while any story depends on this one. Every
         change writes a status entry in the story's log.
@@ -1125,6 +1126,7 @@ paths:
                 commit: { type: string, description: "Only when merging" }
                 into: { type: string, description: "Only when merging: the branch merged into; none means the only branch nothing merges into; with several, name one" }
                 reason: { type: string, description: "Required when holding or closing, and only then" }
+                take: { type: boolean, description: "Only when starting (to in_progress), never with a workaround: take a story marked for automatic building as the caller, who then holds it (taken_by). Refused (409) when the story is not marked, not waiting in the backlog, blocked, or already taken, so of several callers asking at once only one wins" }
       responses:
         "200":
           description: The story as it is now
@@ -1760,6 +1762,7 @@ components:
         plan: { type: string }
         kind: { type: string, enum: [bug], description: "Absent unless the story is a bug" }
         auto_build: { type: boolean, description: "Present (true) only when a person marked the story for a program to build" }
+        taken_by: { type: string, description: "The caller that took the story to build it; present only while it is in progress, and cleared by every move out of it. Only the holder can send a taken story to review; anyone can hold or close it. A move to the backlog by anyone else also clears auto_build" }
         phase: { type: integer, description: "Absent for a story with no phase" }
         status: { $ref: "#/components/schemas/Status" }
         blocked: { type: boolean, description: "A story it depends on is not yet complete" }

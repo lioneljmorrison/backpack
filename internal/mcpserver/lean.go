@@ -13,6 +13,8 @@ type leanStory struct {
 	Goal        string `json:"goal,omitempty"`
 	Plan        string `json:"plan,omitempty"`
 	Kind        string `json:"kind,omitempty"`
+	AutoBuild   bool   `json:"auto_build,omitempty"`
+	TakenBy     string `json:"taken_by,omitempty"`
 	FoundIn     string `json:"found_in,omitempty"`
 	StraightIn  bool   `json:"straight_in,omitempty"`
 	Phase       int    `json:"phase,omitempty"`
@@ -40,7 +42,7 @@ type leanStory struct {
 // lean is the agent's view of s.
 func lean(s board.Story) leanStory {
 	return leanStory{
-		ID: s.ID, Title: s.Title, Description: s.Description, Goal: s.Goal, Plan: s.Plan, Kind: s.Kind, FoundIn: s.FoundIn, StraightIn: s.StraightIn, Found: s.Found,
+		ID: s.ID, Title: s.Title, Description: s.Description, Goal: s.Goal, Plan: s.Plan, Kind: s.Kind, AutoBuild: s.AutoBuild, TakenBy: s.TakenBy, FoundIn: s.FoundIn, StraightIn: s.StraightIn, Found: s.Found,
 		Phase: s.Phase, Status: s.Status, Blocked: s.Blocked, BlockedBy: s.BlockedBy, Blocks: s.Blocks,
 		HeldFrom: s.HeldFrom, HoldReason: s.HoldReason, Activity: s.Activity, WaitingOn: s.WaitingOn,
 		Branch: s.Branch, Into: s.Into, PRURL: s.PRURL, Workaround: s.Workaround,
