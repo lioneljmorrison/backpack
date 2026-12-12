@@ -32,6 +32,8 @@ func (s *site) routeActions(mux *http.ServeMux) {
 	mux.HandleFunc("POST /w/{ws}/phases", s.addPhase)
 	mux.HandleFunc("POST /w/{ws}/phases/{n}/edit", s.editPhase)
 	mux.HandleFunc("POST /w/{ws}/phases/{n}/closed", s.setPhaseClosed)
+	mux.HandleFunc("POST /w/{ws}/phases/{n}/approve", s.approvePhase)
+	mux.HandleFunc("POST /w/{ws}/phases/{n}/withdraw", s.withdrawPhase)
 	mux.HandleFunc("POST /w/{ws}/phases/{n}/goals", s.addGoal)
 	mux.HandleFunc("POST /w/{ws}/phases/{n}/goals/{id}/text", s.editGoal)
 	mux.HandleFunc("POST /w/{ws}/phases/{n}/goals/{id}/met", s.setGoalMet)
@@ -346,6 +348,29 @@ func (s *site) editPhase(w http.ResponseWriter, r *http.Request) {
 func (s *site) setPhaseClosed(w http.ResponseWriter, r *http.Request) {
 	closed := r.PostFormValue("closed") == "true"
 	_, err := s.board.UpdatePhase(r.PathValue("ws"), actor(r), phaseNumber(r), board.PhasePatch{Closed: &closed})
+	s.done(w, r, phaseURL(r), err)
+}
+
+// approvePhase approves the phase for exactly the stories the page showed,
+// which it sends back as they were; the board refuses the whole request if
+// any has changed since.
+func (s *site) approvePhase(w http.ResponseWriter, r *http.Request) {
+	r.ParseForm()
+	var limit *int
+	if v := strings.TrimSpace(r.PostForm.Get("follow_up_limit")); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			s.done(w, r, phaseURL(r), &board.Error{Kind: board.Invalid, Msg: "follow_up_limit is a whole number"})
+			return
+		}
+		limit = &n
+	}
+	_, err := s.board.ApprovePhase(r.PathValue("ws"), actor(r), phaseNumber(r), r.PostForm["id"], limit)
+	s.done(w, r, phaseURL(r), err)
+}
+
+func (s *site) withdrawPhase(w http.ResponseWriter, r *http.Request) {
+	_, err := s.board.WithdrawPhase(r.PathValue("ws"), actor(r), phaseNumber(r))
 	s.done(w, r, phaseURL(r), err)
 }
 

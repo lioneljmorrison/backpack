@@ -40,6 +40,8 @@ func routeBoard(mux *http.ServeMux, b *board.Board, programs *live.Programs) {
 	mux.HandleFunc("POST /v1/workspaces/{ws}/phases", a.addPhase)
 	mux.HandleFunc("GET /v1/workspaces/{ws}/phases/{n}", a.getPhase)
 	mux.HandleFunc("PATCH /v1/workspaces/{ws}/phases/{n}", a.updatePhase)
+	mux.HandleFunc("POST /v1/workspaces/{ws}/phases/{n}/approve", a.approvePhase)
+	mux.HandleFunc("POST /v1/workspaces/{ws}/phases/{n}/withdraw", a.withdrawPhase)
 	mux.HandleFunc("GET /v1/workspaces/{ws}/phases/{n}/log", a.readPhaseLog)
 	mux.HandleFunc("POST /v1/workspaces/{ws}/phases/{n}/goals", a.addGoal)
 	mux.HandleFunc("PATCH /v1/workspaces/{ws}/goals/{id}", a.updateGoal)
@@ -227,6 +229,28 @@ func (a boardAPI) updatePhase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, err := a.b.UpdatePhase(r.PathValue("ws"), actor(r), n, in)
+	respond(w, http.StatusOK, p, err)
+}
+
+func (a boardAPI) approvePhase(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Stories []string `json:"stories"`
+		Limit   *int     `json:"follow_up_limit"`
+	}
+	n, ok := phaseNumber(w, r)
+	if !ok || !decodeBody(w, r, &in) {
+		return
+	}
+	p, err := a.b.ApprovePhase(r.PathValue("ws"), actor(r), n, in.Stories, in.Limit)
+	respond(w, http.StatusOK, p, err)
+}
+
+func (a boardAPI) withdrawPhase(w http.ResponseWriter, r *http.Request) {
+	n, ok := phaseNumber(w, r)
+	if !ok {
+		return
+	}
+	p, err := a.b.WithdrawPhase(r.PathValue("ws"), actor(r), n)
 	respond(w, http.StatusOK, p, err)
 }
 
