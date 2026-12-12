@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -261,7 +262,6 @@ func TestAChangeWhileWaitingToRetryDoesNotCutTheWaitShort(t *testing.T) {
 	r.f.failNext("sendMessage", reply{429, `{"ok":false,"error_code":429,"description":"Too Many Requests","parameters":{"retry_after":300}}`})
 	s := r.asked("A")
 	eventually(t, "the first attempt", func() bool { return len(r.f.of("sendMessage")) == 1 })
-	time.Sleep(20 * time.Millisecond) // the retry timer is set
 	for range 5 {
 		r.s.Changed(board.Change{Workspace: "demo", Kind: board.KindStory, ID: s.ID})
 	}
@@ -270,4 +270,17 @@ func TestAChangeWhileWaitingToRetryDoesNotCutTheWaitShort(t *testing.T) {
 	if n := len(r.f.of("sendMessage")); n != 2 {
 		t.Fatalf("%d attempts, want one retry", n)
 	}
+}
+
+func TestAChangeDuringAFailingSendDoesNotCutTheWaitShort(t *testing.T) {
+	r := newRig(t)
+	r.f.failNext("sendMessage", reply{429, `{"ok":false,"error_code":429,"description":"Too Many Requests","parameters":{"retry_after":300}}`})
+	var once sync.Once
+	r.s.beforeSend = func() {
+		once.Do(func() { r.s.Changed(board.Change{Workspace: "demo", Kind: board.KindStory, ID: "S-1"}) })
+	}
+	s := r.asked("A")
+	eventually(t, "the first attempt", func() bool { return len(r.f.of("sendMessage")) == 1 })
+	never(t, "retried before Telegram's wait was over", func() bool { return len(r.f.of("sendMessage")) > 1 })
+	r.sent(s.ID)
 }
