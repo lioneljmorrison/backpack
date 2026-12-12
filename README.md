@@ -109,6 +109,27 @@ two copies on one tunnel would split requests between two boards.
 stopped tunnel again after the same check. If the check fails, the stack is up
 and only the tunnel stays stopped.
 
+### GitHub webhook (optional)
+
+With `BACKPACK_GITHUB_SECRET` set, GitHub can tell Backpack when a pull
+request merges or its checks fail, so a story moves to Merged by itself and a
+failed run shows on the story's log, without polling. Unset (the default), the
+route is off and answers 404. The secret is a long random string you make up;
+set it in the environment where you run `make up` (or `make tunnel`), and
+never commit it. To add the webhook, in each GitHub repository:
+
+1. Settings, Webhooks, Add webhook.
+2. Payload URL: `https://<your Backpack>/v1/workspaces/<workspace slug>/github`.
+3. Content type: `application/json`. Secret: the same string.
+4. Choose individual events: **Pull requests** and **Workflow runs**, nothing
+   else. Save; GitHub's first delivery is a ping that Backpack accepts.
+
+A merged pull request moves the story that is in review with that pull request
+link; a failed or timed-out run adds one note to the story in review on that
+branch (a story of a repository whose URL is set must match it, or have its
+pull request there). Deliveries that match nothing change nothing, and the
+server log says why. See `api/openapi.yaml`.
+
 ## Using the pages
 
 Open Backpack's address in a browser (`http://127.0.0.1:8780` locally) and

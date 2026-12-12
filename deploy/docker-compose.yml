@@ -16,6 +16,8 @@ services:
       BACKPACK_TYPESENSE_URL: "http://typesense:8108"
       BACKPACK_TYPESENSE_API_KEY: ${TYPESENSE_API_KEY:?set TYPESENSE_API_KEY}
       BACKPACK_FILES_DIR: /data/files
+      # Optional: signs GitHub's webhook deliveries; unset, the route is off.
+      BACKPACK_GITHUB_SECRET: ${BACKPACK_GITHUB_SECRET:-}
     volumes:
       - backpack-files:/data/files
     ports:

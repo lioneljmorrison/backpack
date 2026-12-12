@@ -358,8 +358,9 @@ no stream is open yet. When a timer fires, every story the program holds in
 that workspace goes back to the backlog in one query: still marked for
 automatic building, branch and pull request kept, holder, activity and
 workaround cleared as for any move back to the backlog, ranks untouched, and
-one status entry each. The entry's actor is `backpack`, the one time Backpack
-itself is the actor, and its reason names the program ("prog-a has been gone
+one status entry each. The entry's actor is `backpack`, the name Backpack
+itself acts under (the owner agreed to it; the GitHub webhook, decision 4
+above, is the other time), and its reason names the program ("prog-a has been gone
 for 15 minutes"). Blocked or not makes no difference. If giving back fails, it
 is tried again after another 15 minutes, and a stopping server gives nothing
 back, because its streams ending is not a program leaving.
@@ -501,7 +502,23 @@ pages refresh live. `GET /v1/workspaces/{ws}/phases/{n}` reads one phase.
    it when it happens: the merge, with its commit, or the release. Doing so is
    part of every project's delivery rules. No webhook. (Written for the
    original Merged, Released and Deployed columns; the columns changed on
-   2026-10-13, the rule did not.)
+   2026-10-13, the rule did not.) **Reversed in part on 2026-12-12:** a
+   webhook now exists, so that a merged pull request moves its story to
+   Merged by itself and failed checks show on the story, without anyone
+   polling GitHub or an agent being there. `POST /v1/workspaces/{ws}/github`
+   is signed (`X-Hub-Signature-256`, HMAC-SHA256 of the body under
+   `BACKPACK_GITHUB_SECRET`) instead of carrying a token, and with no secret
+   set it answers 404. `pull_request` closed and merged moves the story in
+   review with that pull request link to Merged, with the merge commit and the
+   base branch, by the same status rules and in one query; `workflow_run`
+   completed with `failure` or `timed_out` adds one note (never two for the
+   same run) to the in-review story on that branch in that repository, and
+   changes no status. The log's actor is `backpack`. A delivery that can never
+   succeed (unknown pull request, a story not in review, a branch the board
+   does not know) is answered 2xx, changes nothing and is logged by the
+   server. Recording by an agent still works and still applies where no
+   webhook is set up. Nothing else is taken from GitHub: no polling, no other
+   events.
 
 **Slice 3 details** (settled 2026-10-10):
 - **Status flow.** A story moves forward one column, or back one before

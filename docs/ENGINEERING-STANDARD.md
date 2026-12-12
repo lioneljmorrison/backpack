@@ -47,11 +47,14 @@ board that can be silently rewritten or left half-changed is worse than none.
   mistake is fixed by a correction entry that points to the one it corrects.
   Every status change writes a log entry.
 - **Every change names its actor:** the person or agent whose token made it.
-  The one exception is Backpack itself returning a vanished program's story to
-  the backlog: that entry is logged as `backpack` (one constant in the code),
-  and its reason names the program.
+  The exception is Backpack itself acting without a caller: returning a
+  vanished program's story to the backlog (the reason names the program), and
+  recording what GitHub's webhook reports (a merged pull request, a failed
+  run). Those entries are logged as `backpack` (one constant in the code).
 - **Every request is authenticated.** The service is reachable from the
-  internet through the tunnel; there is no unauthenticated route except health.
+  internet through the tunnel; there is no unauthenticated route except health
+  and GitHub's webhook, which is authenticated by its signature and is off
+  when no secret is set.
 - **Secrets come from the environment.** Never in code, tests, fixtures or any
   file the repository tracks.
 

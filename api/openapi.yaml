@@ -6,7 +6,8 @@ info:
   description: >-
     A Kanban board for agentic projects. Every route under /v1, and the MCP
     server at /mcp, requires a bearer token issued with `backpack token
-    create --actor <name>`.
+    create --actor <name>`; the one exception is GitHub's webhook, which is
+    signed instead.
 servers:
   - url: http://localhost:8780
     description: Local development
@@ -1605,6 +1606,73 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /v1/workspaces/{ws}/github:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    post:
+      operationId: github_webhook
+      summary: GitHub's webhook for this workspace
+      security: []
+      description: |
+        Where GitHub tells Backpack that a pull request merged or that checks
+        failed, so no one has to poll GitHub. It takes no bearer token. A
+        delivery is trusted only when `X-Hub-Signature-256` is `sha256=` and
+        the hex HMAC-SHA256 of the raw body under the secret in
+        `BACKPACK_GITHUB_SECRET`, compared in constant time. With no secret
+        set the route answers 404. A missing or wrong signature is a 401 that
+        does not say whether the workspace exists. The body is read whole,
+        and one over 1 MiB is a 413. Answers are plain text, not the JSON
+        error.
+
+        Two events are used (set the webhook's content type to
+        `application/json`); every other event, and `ping`, is answered 2xx
+        and changes nothing.
+
+        - `pull_request`, action `closed` with `merged` true: the story of
+          this workspace that is in review with a pull request link equal to
+          `pull_request.html_url` moves to Merged, with `merge_commit_sha` as
+          the commit and `base.ref` as the branch, exactly as `set_status`
+          would, logged by the actor `backpack`.
+        - `workflow_run`, action `completed` with conclusion `failure` or
+          `timed_out`: one note is added to the log of the story of this
+          workspace that is in review on `head_branch`, when its repository's
+          URL equals `repository.html_url` (ignoring case and a trailing
+          slash) or its pull request is one of that repository's. The note
+          gives the workflow's name and the link to the run. The same note is
+          never added twice, so a redelivery adds nothing. The status does not
+          change.
+
+        A delivery that can never succeed is answered 2xx, changes nothing
+        and is logged by the server with the reason: a closed but unmerged
+        pull request, a pull request no story in this workspace has, a story
+        not in review (a repeated delivery), a base branch the story's
+        repository does not have, a run that is not a failure. Text from
+        GitHub is stored by the same plain-text rules as any other log text
+        (a workflow name's control characters are written escaped). Each change
+        reaches open pages and connected programs like any other board change.
+      parameters:
+        - name: X-GitHub-Event
+          in: header
+          required: true
+          schema: { type: string, enum: [ping, pull_request, workflow_run] }
+        - name: X-Hub-Signature-256
+          in: header
+          required: true
+          schema: { type: string, example: "sha256=0000000000000000000000000000000000000000000000000000000000000000" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: GitHub's own payload for the event; only the fields above are read
+      responses:
+        "204": { description: "Received; the board changed or, as logged, nothing needed to" }
+        "400": { description: The body is not JSON }
+        "401": { description: The signature is missing or wrong }
+        "404": { description: "No secret is set, or (for a signed delivery) no such workspace" }
+        "413": { description: The body is over 1 MiB }
+        "500": { description: "The board could not record the change; GitHub shows the delivery as failed" }
   /v1/workspaces/{ws}/batch:
     parameters:
       - $ref: "#/components/parameters/Workspace"
