@@ -384,3 +384,45 @@ func TestApprovalAndFollowUpsReachTheJobList(t *testing.T) {
 		}
 	}
 }
+
+func TestAFollowUpThatMayNotGoAheadIsProposedInTheFoundInStorysOpenPhase(t *testing.T) {
+	b := approveBoard(t)
+	// Not approved: phase 2.
+	notApproved := followUp(t, b, "S-4", "not approved")
+	// Over the limit: phase 1.
+	approve(t, b, 1, []string{"S-1"}, intp(0))
+	over := followUp(t, b, "S-1", "over the limit")
+	for _, s := range []board.Story{notApproved, over} {
+		if s.Status != board.Proposed {
+			t.Fatalf("%+v", s)
+		}
+	}
+	if notApproved.Phase != 2 || over.Phase != 1 {
+		t.Fatalf("phases %d and %d", notApproved.Phase, over.Phase)
+	}
+	// Approving again with its id lets it go ahead.
+	approve(t, b, 1, []string{over.ID}, nil)
+	if s := statusOf(t, b, over.ID); s.Status != board.Backlog || !s.AutoBuild {
+		t.Fatalf("%+v", s)
+	}
+}
+
+func TestAProposedFollowUpNamingItsOwnPhaseKeepsIt(t *testing.T) {
+	b := approveBoard(t)
+	s, err := b.AddStory("demo", actor, board.NewStory{Title: "Found", FoundIn: "S-1", FollowUp: "why", Phase: 2})
+	if err != nil || s.Status != board.Proposed || s.Phase != 2 {
+		t.Fatalf("%+v, %v", s, err)
+	}
+}
+
+func TestAProposedFollowUpFoundInAClosedPhaseHasNoPhaseAndIsNotRefused(t *testing.T) {
+	b := approveBoard(t)
+	closed := true
+	if _, err := b.UpdatePhase("demo", actor, 1, board.PhasePatch{Closed: &closed}); err != nil {
+		t.Fatal(err)
+	}
+	s := followUp(t, b, "S-1", "late")
+	if s.Status != board.Proposed || s.Phase != 0 {
+		t.Fatalf("%+v", s)
+	}
+}

@@ -340,7 +340,8 @@ limit, the story goes into that phase straight into the Backlog, marked, and
 the count rises (so two at once cannot both take the last place); the reason
 is logged as a decision by the caller. Otherwise (not approved, withdrawn,
 limit reached, phase since closed) it is added Proposed, as an agent's story
-is, and its reason is logged; it is never refused for that or lost, and the
+is, in the phase the caller named or else the found-in story's phase when that is open (so it shows in the phase page's approval list, and approving again
+sends it ahead), and its reason is logged; it is never refused for that or lost, and the
 answer's `status` says which. A story with no `follow_up_reason` is added as
 before. The reason without `found_in` is a 400. It ranks right after the story
 it was found in unless `before` or `after` is given: it is the work found

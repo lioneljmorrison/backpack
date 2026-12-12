@@ -1128,7 +1128,8 @@ paths:
         story unless `before` or `after` is given, in one write that counts it
         against the limit. Otherwise (no approved phase, approval withdrawn, the
         limit reached) it is added proposed, in the phase named by `phase` if
-        any: never refused for that, and never lost; read `status` in the
+        any, else in the found-in story's phase when that is open (so the
+        person sees it where they approve), else in none: never refused for that, and never lost; read `status` in the
         answer. The reason is logged as a decision by the caller either way.
         `follow_up_reason` without `found_in` is a 400, and a `phase` other
         than the found-in story's is a 409 when the story would go ahead.

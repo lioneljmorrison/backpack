@@ -80,3 +80,46 @@ func TestWithdrawingFromThePhasePageClearsTheApproval(t *testing.T) {
 		t.Error("a withdrawn phase offers to withdraw")
 	}
 }
+
+func TestAProposedFollowUpShowsInTheApprovalListAndApprovingAgainSendsItAhead(t *testing.T) {
+	h, b := withDemo(t)
+	must[board.Phase](t)(b.AddPhase("demo", "tester", "Foundations", ""))
+	story(t, b, board.NewStory{Title: "Pour footings", Phase: 1})
+	must[board.Phase](t)(b.ApprovePhase("demo", "tester", 1, nil, intp0()))
+	f := story(t, b, board.NewStory{Title: "Found a gap", FoundIn: "S-1", FollowUp: "a gap"})
+	w := get(h, "/w/demo/phases/1", "bp_good")
+	wantPage(t, w, `name="id" value="`+f.ID+`"`, "Approve again")
+	act(t, h, "/w/demo/phases/1/approve", url.Values{"id": {f.ID}}, "/w/demo/phases/1")
+	if got := must[board.Story](t)(b.Story("demo", f.ID)); got.Status != board.Backlog || !got.AutoBuild {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func intp0() *int { n := 0; return &n }
+
+func TestACompletePhaseThatIsApprovedStillOffersWithdrawButNotApproving(t *testing.T) {
+	h, b := withDemo(t)
+	must[board.Phase](t)(b.AddPhase("demo", "tester", "Foundations", ""))
+	s := story(t, b, board.NewStory{Title: "Pour footings", Phase: 1})
+	must[board.Phase](t)(b.ApprovePhase("demo", "tester", 1, []string{s.ID}, nil))
+	for _, c := range []board.StatusChange{{To: board.InProgress, Branch: "feature/x"}, {To: board.InReview, PRURL: "https://example.invalid/pr/1"}, {To: board.Merged, Commit: "abc123"}} {
+		must[board.Story](t)(b.SetStatus("demo", "tester", s.ID, c))
+	}
+	w := get(h, "/w/demo/phases/1", "bp_good")
+	wantPage(t, w, "Approved by tester", `action="/w/demo/phases/1/withdraw"`)
+	if strings.Contains(w.Body.String(), `action="/w/demo/phases/1/approve"`) {
+		t.Error("a complete phase offers approving")
+	}
+}
+
+func TestAClosedPhaseOffersNeitherApprovingNorWithdrawing(t *testing.T) {
+	h, b := withDemo(t)
+	must[board.Phase](t)(b.AddPhase("demo", "tester", "Foundations", ""))
+	must[board.Phase](t)(b.ApprovePhase("demo", "tester", 1, nil, nil))
+	closed := true
+	must[board.Phase](t)(b.UpdatePhase("demo", "tester", 1, board.PhasePatch{Closed: &closed}))
+	page := get(h, "/w/demo/phases/1", "bp_good").Body.String()
+	if strings.Contains(page, "/approve") || strings.Contains(page, "/withdraw") {
+		t.Error("a closed phase offers approval forms")
+	}
+}

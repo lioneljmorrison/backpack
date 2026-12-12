@@ -320,9 +320,10 @@ func (b *Board) AddStory(ws, actor string, s NewStory) (out Story, err error) {
 					auto_build: CASE WHEN ahead THEN true END})
 				CREATE (rp)-[:HOLDS]->(s)
 				FOREACH (q IN CASE WHEN ahead OR p IS NULL THEN [] ELSE [p] END | CREATE (q)-[:CONTAINS]->(s))
-				FOREACH (q IN CASE WHEN ahead THEN [fp] ELSE [] END |
+				FOREACH (q IN CASE WHEN ahead OR ($follow AND $phase = 0 AND fp.closed_at IS NULL) THEN [fp] ELSE [] END |
 					CREATE (q)-[:CONTAINS]->(s)
-					SET q.follow_ups = coalesce(q.follow_ups, 0) + 1)
+					FOREACH (_a IN CASE WHEN ahead THEN [1] ELSE [] END |
+						SET q.follow_ups = coalesce(q.follow_ups, 0) + 1))
 				FOREACH (q IN CASE WHEN f IS NULL THEN [] ELSE [f] END | CREATE (s)-[:FOUND_IN]->(q))
 				FOREACH (__ IN CASE WHEN $reasoning IS NULL THEN [] ELSE [1] END |
 					SET w.next_log = n + 1
