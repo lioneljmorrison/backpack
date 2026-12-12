@@ -45,9 +45,10 @@ func (b *Board) MergePullRequest(ws, prURL, commit, into string) (ids, skipped [
 			skipped = append(skipped, fmt.Sprintf("%s is %s, not in review", f.id, label(f.status)))
 			continue
 		}
-		// The status query checks the story is still in review, so a change
-		// in between is refused there, not half applied.
-		_, err := b.SetStatus(ws, BackpackActor, f.id, StatusChange{To: Merged, Commit: commit, Into: into})
+		// The status query checks the story is still in review with this
+		// pull request, so a change since the lookup is refused there, not
+		// half applied.
+		_, err := b.SetStatus(ws, BackpackActor, f.id, StatusChange{To: Merged, Commit: commit, Into: into, expectPR: prURL})
 		var be *Error
 		switch {
 		case errors.As(err, &be) && (be.Kind == Invalid || be.Kind == Conflict):
@@ -79,11 +80,16 @@ func (b *Board) NoteFailedRun(ws, branch, repoURL, text string) (ids []string, s
 	if err != nil {
 		return nil, "", err
 	}
-	url := strings.ToLower(strings.TrimSuffix(repoURL, "/"))
+	// A stored address may carry a trailing slash or .git and any case, as a
+	// person typed it: the query compares against each form of the same
+	// address (the payload's own is the plain one).
+	url := strings.TrimSuffix(strings.TrimSuffix(strings.ToLower(repoURL), "/"), ".git")
+	url = strings.TrimSuffix(url, "/")
+	forms := []string{url, url + "/", url + ".git", url + ".git/"}
 	res, err := g.Query(`
 		MATCH (w:Workspace)
 		OPTIONAL MATCH (rp:Repo)-[:HOLDS]->(c:Story {status: 'in_review', branch: $branch})
-		WITH w, collect(CASE WHEN toLower(rp.url) = $url OR toLower(c.pr_url) STARTS WITH $prefix THEN c END) AS cs
+		WITH w, collect(CASE WHEN toLower(rp.url) IN $forms OR toLower(c.pr_url) STARTS WITH $prefix THEN c END) AS cs
 		UNWIND CASE WHEN size(cs) = 0 THEN [null] ELSE cs END AS s
 		OPTIONAL MATCH (s)-[:LOGGED]->(d:LogEntry {kind: 'note', text: $text})
 		WITH w, s, count(d) AS dup ORDER BY s.rank, s.id
@@ -94,7 +100,7 @@ func (b *Board) NoteFailedRun(ws, branch, repoURL, text string) (ids []string, s
 		FOREACH (i IN range(0, size(fresh) - 1) | FOREACH (s IN [fresh[i]] |
 			CREATE (s)-[:LOGGED]->(:LogEntry {id: 'L-' + toString(n + i), at: $now, actor: $actor, kind: 'note', text: $text})))
 		RETURN [s IN fresh | s.id] AS ids, matched`,
-		map[string]any{"branch": branch, "url": url, "prefix": url + "/pull/", "text": text,
+		map[string]any{"branch": branch, "forms": forms, "prefix": url + "/pull/", "text": text,
 			"now": now(), "actor": BackpackActor}, nil)
 	if err != nil {
 		return nil, "", fmt.Errorf("note failed run: %w", err)

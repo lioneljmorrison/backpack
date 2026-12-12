@@ -276,3 +276,20 @@ func TestAWorkspaceThatDoesNotExistIsNotFoundAndBrokenJSONIsABadRequest(t *testi
 		t.Fatalf("bad json: status %d", w.Code)
 	}
 }
+
+func TestOutsideTextCannotForgeALogLine(t *testing.T) {
+	r := newHookRig(t, hookSecret)
+	for name, f := range map[string]func() int{
+		"workspace in the path": func() int { return r.send("demo%0AFAKE", "pull_request", "", closedPR(hookPR, false, "main")).Code },
+		"branch in the payload": func() int {
+			return r.send("demo", "workflow_run", "", failedRun("CI", `feature/y\nFAKE line`, "failure")).Code
+		},
+		"base in the payload": func() int { return r.send("demo", "pull_request", "", closedPR(hookPR, true, `no\nFAKE line`)).Code },
+	} {
+		var code int
+		out := capture(func() { code = f() })
+		if code == http.StatusInternalServerError || strings.Count(out, "\n") != 1 || !strings.Contains(out, "FAKE") {
+			t.Fatalf("%s: status %d, log %q", name, code, out)
+		}
+	}
+}

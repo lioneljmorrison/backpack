@@ -274,3 +274,22 @@ func TestAFailedRunsTextFollowsThePlainTextRule(t *testing.T) {
 	_, _, err := b.NoteFailedRun("demo", "feature/x", hookRepo, "bad\x00name")
 	wantKind(t, err, board.Invalid)
 }
+
+func TestARepositoryAddressMatchesWhateverItsCaseSlashOrDotGit(t *testing.T) {
+	for _, stored := range []string{hookRepo + "/", hookRepo + ".git", "HTTPS://GitHub.example/Acme/Widgets", hookRepo + ".git/"} {
+		for _, sent := range []string{hookRepo, hookRepo + "/", hookRepo + ".git"} {
+			b := inReviewOnGitHub(t, stored)
+			// The story has no pull request link to fall back on.
+			setStatus(t, b, "S-1", board.StatusChange{To: board.InProgress})
+			p := "https://elsewhere.example/other/pull/1"
+			if _, err := b.UpdateStory("demo", actor, "S-1", board.StoryPatch{PRURL: &p}); err != nil {
+				t.Fatal(err)
+			}
+			setStatus(t, b, "S-1", board.StatusChange{To: board.InReview})
+			ids, skipped, err := b.NoteFailedRun("demo", "feature/x", sent, "CI failed")
+			if err != nil || !slices.Equal(ids, []string{"S-1"}) {
+				t.Fatalf("stored %q, sent %q: %q, %q, %v", stored, sent, ids, skipped, err)
+			}
+		}
+	}
+}

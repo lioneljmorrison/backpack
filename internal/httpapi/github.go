@@ -32,7 +32,8 @@ const githubBodyLimit = 1 << 20
 // no story has, a branch the board does not know, a story already merged)
 // is answered 2xx, changes nothing and logs why; only a failing database is
 // a 5xx. Text from GitHub is data: it goes through the board's plain-text
-// rules like any other, and is quoted when logged.
+// rules like any other. Everything that comes from outside (the path, a
+// header, the payload) is logged quoted, so it cannot forge a log line.
 func githubHandler(secret string, b *board.Board) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if secret == "" {
@@ -55,7 +56,7 @@ func githubHandler(secret string, b *board.Board) http.HandlerFunc {
 		}
 		ws, event := r.PathValue("ws"), r.Header.Get("X-GitHub-Event")
 		ignore := func(format string, args ...any) {
-			log.Printf("github %s %s: nothing changed: %s", ws, event, fmt.Sprintf(format, args...))
+			log.Printf("github %q %q: nothing changed: %q", ws, event, fmt.Sprintf(format, args...))
 			w.WriteHeader(http.StatusNoContent)
 		}
 		fail := func(err error) {
@@ -66,7 +67,7 @@ func githubHandler(secret string, b *board.Board) http.HandlerFunc {
 			case errors.As(err, &be) && (be.Kind == board.Invalid || be.Kind == board.Conflict):
 				ignore("%s", be.Msg) // retrying would be refused the same way
 			default:
-				log.Printf("github %s %s: %v", ws, event, err)
+				log.Printf("github %q %q: %q", ws, event, err.Error())
 				http.Error(w, "the board could not record this", http.StatusInternalServerError)
 			}
 		}
@@ -96,7 +97,7 @@ func githubHandler(secret string, b *board.Board) http.HandlerFunc {
 			}
 			ids, skipped, err := b.MergePullRequest(ws, pr.HTMLURL, pr.MergeCommitSHA, pr.Base.Ref)
 			if len(ids) > 0 {
-				log.Printf("github %s: pull request %q merged into %q: merged %s", ws, pr.HTMLURL, pr.Base.Ref, strings.Join(ids, ", "))
+				log.Printf("github %q: pull request %q merged into %q: merged %q", ws, pr.HTMLURL, pr.Base.Ref, ids)
 			}
 			switch {
 			case err != nil:
@@ -105,7 +106,7 @@ func githubHandler(secret string, b *board.Board) http.HandlerFunc {
 				ignore("%s", strings.Join(skipped, "; "))
 			default:
 				if len(skipped) > 0 {
-					log.Printf("github %s: pull request %q: left alone: %s", ws, pr.HTMLURL, strings.Join(skipped, "; "))
+					log.Printf("github %q: pull request %q: left alone: %q", ws, pr.HTMLURL, skipped)
 				}
 				w.WriteHeader(http.StatusNoContent)
 			}
@@ -140,7 +141,7 @@ func githubHandler(secret string, b *board.Board) http.HandlerFunc {
 			case len(ids) == 0:
 				ignore("%s", skipped)
 			default:
-				log.Printf("github %s: failed run noted on %s", ws, strings.Join(ids, ", "))
+				log.Printf("github %q: failed run noted on %q", ws, ids)
 				w.WriteHeader(http.StatusNoContent)
 			}
 		default:

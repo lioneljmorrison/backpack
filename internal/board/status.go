@@ -126,6 +126,10 @@ type StatusChange struct {
 	// then holds it. Only a marked story waiting in the backlog is taken,
 	// and one program wins when several ask at once.
 	Take bool `json:"take,omitempty"`
+	// expectPR, when set, is the pull request link the story must still carry
+	// for the change to be made. Only GitHub's webhook sets it (it finds the
+	// story by that link, then writes); being unexported, no request can.
+	expectPR string
 }
 
 func (c StatusChange) check() error {
@@ -196,6 +200,7 @@ func (b *Board) SetStatus(ws, actor, id string, c StatusChange) (_ Story, err er
 			CASE WHEN from = 'merged' THEN $into
 				ELSE coalesce($into, CASE WHEN size(starts) = 1 THEN starts[0] END) END AS target
 		WITH w, s, waiting, dependents, from, n, rname, target, starts, after, CASE
+			WHEN $expect_pr IS NOT NULL AND coalesce(s.pr_url, '') <> $expect_pr THEN 'pr changed'
 			WHEN $take AND s.taken_by IS NOT NULL THEN 'taken'
 			WHEN $take AND from <> 'backlog' THEN 'not waiting'
 			WHEN $take AND NOT coalesce(s.auto_build, false) THEN 'not marked'
@@ -239,7 +244,7 @@ func (b *Board) SetStatus(ws, actor, id string, c StatusChange) (_ Story, err er
 		map[string]any{
 			"id": id, "to": c.To, "moves": moves, "complete": complete, "actor": actor, "now": now(),
 			"reason": orNull(c.Reason), "branch": orNull(c.Branch), "pr": orNull(c.PRURL), "commit": orNull(c.Commit), "into": orNull(c.Into),
-			"workaround": c.Workaround, "take": c.Take,
+			"workaround": c.Workaround, "take": c.Take, "expect_pr": orNull(c.expectPR),
 		}, nil)
 	if err != nil {
 		return Story{}, fmt.Errorf("set status: %w", err)
@@ -252,6 +257,8 @@ func (b *Board) SetStatus(ws, actor, id string, c StatusChange) (_ Story, err er
 	switch str(r, "violation") {
 	case "":
 		return story(g, id)
+	case "pr changed":
+		return Story{}, refuse(Conflict, "%s no longer has pull request %s", id, c.expectPR)
 	case "taken":
 		if c.Take {
 			return Story{}, refuse(Conflict, "%s is already taken by %s", id, str(r, "holder"))

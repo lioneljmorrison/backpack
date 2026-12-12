@@ -1637,7 +1637,7 @@ paths:
         - `workflow_run`, action `completed` with conclusion `failure` or
           `timed_out`: one note is added to the log of every story of this
           workspace that is in review on `head_branch`, when its repository's
-          URL equals `repository.html_url` (ignoring case and a trailing
+          URL equals `repository.html_url` (ignoring case, `.git` and a trailing
           slash) or its pull request is one of that repository's. The note
           gives the workflow's name and the link to the run. The same note is
           never added twice to a story, so a redelivery adds nothing. The status does not
