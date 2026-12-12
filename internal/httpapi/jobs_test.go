@@ -125,8 +125,14 @@ func (r *jobsRig) open(t *testing.T, token string) *stream {
 }
 
 type jobList struct {
-	Build []struct{ Story, Repo string }
-	Taken []string
+	Build  []struct{ Story, Repo string }
+	Taken  []string
+	Review []reviewJob
+}
+
+type reviewJob struct {
+	Story        string `json:"story"`
+	ChecksFailed string `json:"checks_failed"`
 }
 
 func (l jobList) ids() []string {
@@ -220,7 +226,7 @@ func TestConnectingGivesTheWholeListAtOnceWithEmptyListsNotNull(t *testing.T) {
 	r := newJobsRig(t)
 	s := r.open(t, "bp_a")
 	_, raw, ok, _ := s.nextList(3 * time.Second)
-	if !ok || raw != `{"build":[],"taken":[]}` {
+	if !ok || raw != `{"build":[],"taken":[],"review":[]}` {
 		t.Fatalf("empty board: %q", raw)
 	}
 
@@ -230,6 +236,83 @@ func TestConnectingGivesTheWholeListAtOnceWithEmptyListsNotNull(t *testing.T) {
 	if !slices.Equal(l.ids(), []string{one, two}) || len(l.Taken) != 0 || l.Build[0].Repo == "" {
 		t.Fatalf("list %+v", l)
 	}
+}
+
+const (
+	jobsReviewRepo   = "https://github.example/acme/widgets"
+	jobsReviewPR     = jobsReviewRepo + "/pull/7"
+	jobsReviewBranch = "feature/x"
+)
+
+func (r *jobsRig) sendToReview(t *testing.T, actor, title string) string {
+	t.Helper()
+	id := r.story(t, title, false)
+	for _, move := range []board.StatusChange{
+		{To: board.InProgress, Branch: jobsReviewBranch},
+		{To: board.InReview, PRURL: jobsReviewPR},
+	} {
+		if _, err := r.b.SetStatus("demo", actor, id, move); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return id
+}
+
+func TestJobsStreamListsEachProgramsOwnReviewsInRankOrder(t *testing.T) {
+	r := newJobsRig(t)
+	one := r.sendToReview(t, "prog-a", "One")
+	other := r.sendToReview(t, "prog-b", "Other")
+	two := r.sendToReview(t, "prog-a", "Two")
+	if _, err := r.b.MoveStory("demo", "tester", two, board.Position{Before: one}); err != nil {
+		t.Fatal(err)
+	}
+	a := r.open(t, "bp_a")
+	l, raw, ok, _ := a.nextList(3 * time.Second)
+	if !ok || !slices.Equal(l.Review, []reviewJob{{Story: two}, {Story: one}}) || strings.Contains(raw, `"checks_failed"`) {
+		t.Fatalf("prog-a review list: %q", raw)
+	}
+	if got := r.open(t, "bp_b").mustList(t); !slices.Equal(got.Review, []reviewJob{{Story: other}}) {
+		t.Fatalf("prog-b review list: %+v", got)
+	}
+}
+
+func TestMergingAPullRequestPushesAJobsListWithoutTheReview(t *testing.T) {
+	r := newJobsRig(t)
+	id := r.sendToReview(t, "prog-a", "To merge")
+	s := r.open(t, "bp_a")
+	before := s.mustList(t)
+	ids, skipped, err := r.b.MergePullRequest("demo", jobsReviewPR, "abc123", "main")
+	if err != nil || !slices.Equal(ids, []string{id}) || len(skipped) != 0 {
+		t.Fatalf("merge: ids %v, skipped %v, error %v", ids, skipped, err)
+	}
+	after, raw, ok, _ := s.nextList(3 * time.Second)
+	if !ok || !slices.Equal(before.Review, []reviewJob{{Story: id}}) || after.Review == nil || len(after.Review) != 0 ||
+		!slices.Equal(before.Build, after.Build) || !slices.Equal(before.Taken, after.Taken) {
+		t.Fatalf("review after merge: before %+v, next list %q", before, raw)
+	}
+}
+
+func TestFailedRunsPushNewReviewTextAndRedeliveryPushesNothing(t *testing.T) {
+	r := newJobsRig(t)
+	id := r.sendToReview(t, "prog-a", "To check")
+	s := r.open(t, "bp_a")
+	s.mustList(t)
+	const first, second = `Workflow "CI" ended with failure`, `Workflow "CI" timed out`
+	for _, failure := range []string{first, second} {
+		ids, skipped, err := r.b.NoteFailedRun("demo", jobsReviewBranch, jobsReviewRepo, failure)
+		if err != nil || !slices.Equal(ids, []string{id}) || skipped != "" {
+			t.Fatalf("note: ids %v, skipped %q, error %v", ids, skipped, err)
+		}
+		if got := s.mustList(t); !slices.Equal(got.Review, []reviewJob{{Story: id, ChecksFailed: failure}}) {
+			t.Fatalf("review list for %q: %+v", failure, got)
+		}
+	}
+	// Redeliver the older failure so an accidental overwrite would change the list.
+	ids, skipped, err := r.b.NoteFailedRun("demo", jobsReviewBranch, jobsReviewRepo, first)
+	if err != nil || len(ids) != 0 || skipped == "" {
+		t.Fatalf("repeat: ids %v, skipped %q, error %v", ids, skipped, err)
+	}
+	s.wantNothing(t)
 }
 
 func TestAChangePushesANewListAndAnUnrelatedOneSendsNothing(t *testing.T) {

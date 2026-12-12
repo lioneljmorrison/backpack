@@ -92,6 +92,12 @@ var migrations = []string{
 		FOREACH (b IN bs | CREATE (r)-[:HAS_BRANCH]->(b))
 		FOREACH (s IN ss | CREATE (r)-[:HOLDS]->(s))
 		FOREACH (x IN xs | CREATE (r)-[:HAS_RELEASE]->(x))`,
+	// In review, moved_by and moved_at identify the move into review.
+	`MATCH (s:Story {status: 'in_review'})
+		MATCH (s)-[:LOGGED]->(l:LogEntry {kind: 'status', to: 'in_review'})
+		WITH s, l ORDER BY toInteger(substring(l.id, 2)) DESC
+		WITH s, collect(l)[0] AS review
+		SET s.moved_by = review.actor, s.moved_at = review.at`,
 }
 
 // Kind says why the board refused a request.

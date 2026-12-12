@@ -1,6 +1,7 @@
 package board_test
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -207,6 +208,40 @@ func TestAFailedRunIsNotedOnceOnTheInReviewStoryOfItsBranchAndRepository(t *test
 			}
 		})
 	}
+}
+
+func TestStoryJSONShowsTheFailureOnlyDuringThatReview(t *testing.T) {
+	b := inReviewOnGitHub(t, hookRepo)
+	const failure = "CI failed"
+	checks := func(want string) {
+		t.Helper()
+		s, err := b.Story("demo", "S-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(data, &fields); err != nil {
+			t.Fatal(err)
+		}
+		got, present := fields["checks_failed"]
+		if want == "" && present || want != "" && string(got) != `"`+want+`"` {
+			t.Fatalf("story in %s: checks_failed = %s (present %v), want %q", s.Status, got, present, want)
+		}
+	}
+
+	checks("")
+	if ids, skipped, err := b.NoteFailedRun("demo", "feature/x", hookRepo, failure); err != nil || !slices.Equal(ids, []string{"S-1"}) || skipped != "" {
+		t.Fatalf("note: ids %v, skipped %q, error %v", ids, skipped, err)
+	}
+	checks(failure)
+	setStatus(t, b, "S-1", board.StatusChange{To: board.InProgress})
+	checks("")
+	setStatus(t, b, "S-1", board.StatusChange{To: board.InReview})
+	checks("")
 }
 
 func TestAFailedRunIsNotedOnEveryMatchingStoryWithItsOwnLogIdAndNotTwice(t *testing.T) {

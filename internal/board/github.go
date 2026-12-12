@@ -65,10 +65,10 @@ func (b *Board) MergePullRequest(ws, prURL, commit, into string) (ids, skipped [
 // NoteFailedRun adds a note, by BackpackActor, to every story of workspace ws
 // that is in review on branch in the repository whose address is repoURL: the
 // story's repository has that URL, or its pull request is one of that
-// repository's. The status is unchanged. A story never gets the same text
-// twice, so a delivery repeated adds nothing. It is one query, so every note
-// is written or none is. It answers the ids of the stories noted, and in
-// skipped why nothing was added when no story was noted.
+// repository's. Each new note also becomes the story's current checks failure.
+// A story never gets the same text twice, so a repeated delivery changes
+// nothing. It is one query, so every note is written or none is. It answers
+// the ids of the stories noted, and in skipped why no story was noted.
 func (b *Board) NoteFailedRun(ws, branch, repoURL, text string) (ids []string, skipped string, err error) {
 	if branch == "" || repoURL == "" || text == "" {
 		return nil, "", refuse(Invalid, "a note on a failed run needs a branch, a repository and text")
@@ -98,6 +98,7 @@ func (b *Board) NoteFailedRun(ws, branch, repoURL, text string) (ids []string, s
 		FOREACH (_ IN CASE WHEN size(fresh) > 0 THEN [1] ELSE [] END |
 			SET w.next_log = n + size(fresh))
 		FOREACH (i IN range(0, size(fresh) - 1) | FOREACH (s IN [fresh[i]] |
+			SET s.checks_failed = $text
 			CREATE (s)-[:LOGGED]->(:LogEntry {id: 'L-' + toString(n + i), at: $now, actor: $actor, kind: 'note', text: $text})))
 		RETURN [s IN fresh | s.id] AS ids, matched`,
 		map[string]any{"branch": branch, "forms": forms, "prefix": url + "/pull/", "text": text,

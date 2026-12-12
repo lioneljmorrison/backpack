@@ -370,15 +370,21 @@ and a "Take back" button, and Where are we names the holder.
 
 A program is told of work by **`GET /v1/workspaces/{ws}/jobs`**, a
 Server-Sent Events stream (a program opens one connection for each workspace it works in; bearer token). It gets
-the whole list at once (the stories marked and waiting, blocked ones left out,
-in delivery order, plus the stories it already holds) and a fresh whole list
-whenever either changes. There is no stored queue: the list is worked out from
-the board each time, and Backpack looks again after any change to the
+the whole list at once and a fresh whole list whenever it changes. `build`
+lists stories marked and waiting, with blocked stories left out, in delivery
+order. `taken` lists the stories the program already holds. `review` lists
+stories this program sent to review, in rank order. Each review entry carries
+the story id and, after a failed run, the latest `checks_failed` note. The same
+text is readable on the story and clears on leaving review. A story gone from
+`review` has merged or been moved: read it to see which. All three lists are
+present even when empty. Migration 12 recovers the sender of each story
+already in review from its latest logged move into review; a story with no such
+log entry is left as it was. The list is worked out
+from the board each time, and Backpack looks again after any change to the
 workspace, so no route to ready can be missed (an approval, a mark, a
 dependency finishing or removed, a story back from hold or from its holder).
-Nothing is lost while a program is away, because the first list on
-reconnecting is the full one. A client must treat the list as the state, not an
-event: it still takes the story, and a 409 means someone else won. It
+The first list on reconnecting shows the board's current state. The client
+still takes the story, and a 409 means someone else won. It
 reconnects when the stream ends (it falls behind, its token is revoked, the
 server restarts) and treats a long silence, pings included (one every 25
 seconds, whatever else is sent), as a dead connection. `make join` runs in
@@ -651,8 +657,9 @@ pages refresh live. `GET /v1/workspaces/{ws}/phases/{n}` reads one phase.
    review with that pull request link (a pull request can carry several) to Merged, with the merge commit and the
    base branch, by the same status rules and in one query; `workflow_run`
    completed with `failure` or `timed_out` adds one note (never two for the
-   same run) to each in-review story on that branch in that repository, and
-   changes no status. The log's actor is `backpack`. A delivery that can never
+   same run) to each in-review story on that branch in that repository and
+   stores the same text as `checks_failed` on the story in the same query.
+   The status stays in review. The log's actor is `backpack`. A delivery that can never
    succeed (unknown pull request, a story not in review, a branch the board
    does not know) is answered 2xx, changes nothing and is logged by the
    server. Recording by an agent still works and still applies where no
@@ -1111,8 +1118,7 @@ not part of the board.
   gets **R-0, "Before releases"**, with no tag, linked to them and logged on
   each. It happens once; a workspace with none gets no R-0. R-0 lists after
   every real release, and cutting still starts at R-1 (`next_release` is left
-  alone). Backpack doesn't talk to GitHub; the agent records the tag as it
-  records commits.
+  alone). The agent records the release tag and commit in Backpack.
 - **Old statuses.** Setting `released` (the old "merged into main") or
   `deployed` is refused, with a message naming the new form: record a merge
   into the release branch, or cut a release.
@@ -1167,7 +1173,7 @@ and only that volume holds its bytes.
 | `Branch` | `name`, `into` (the name of the branch it merges into, a property rather than an edge; none for the release branch), `alias` (display only), `created_by`, `created_at` |
 | `Phase` | `number`, `title`, `description`, `created_by`, `created_at`, `updated_by`, `updated_at`, `closed_by`, `closed_at` (both absent while open), `approved_by`, `approved_at`, `follow_up_limit`, `follow_ups` (absent until a person approves the phase, and again once it is withdrawn; no index or constraint) |
 | `Goal` | `id` (`G-n`), `text`, `created_by`, `created_at`, `met_at`, `met_by` |
-| `Story` | `id` (`S-n`), `title`, `description`, `goal`, `plan`, `kind` (`bug`, absent for any other story), `straight_in` (`true` on a bug that skipped approval, absent otherwise), `rank`, `status`, `created_by`, `created_at`, `moved_by`, `moved_at`, `updated_by`, `updated_at` (an edit, or a dependency removed), `held_from`, `hold_reason`, `activity`, `waiting_on`, `branch`, `pr_url`, `workaround`, `into` (the furthest branch a merged story reached, a `Branch.name`) `upstream_id`, `upstream_at` (the upstream-changed mark, absent when none) |
+| `Story` | `id` (`S-n`), `title`, `description`, `goal`, `plan`, `kind` (`bug`, absent for any other story), `straight_in` (`true` on a bug that skipped approval, absent otherwise), `rank`, `status`, `created_by`, `created_at`, `moved_by`, `moved_at` (in review, the move into review), `updated_by`, `updated_at` (an edit, or a dependency removed), `held_from`, `hold_reason`, `activity`, `waiting_on`, `branch`, `pr_url`, `checks_failed` (the latest failed-run note during this review, absent when none), `workaround`, `into` (the furthest branch a merged story reached, a `Branch.name`) `upstream_id`, `upstream_at` (the upstream-changed mark, absent when none) |
 | `Release` | `id` (`R-n`), `version`, `tag`, `commit`, `notes`, `created_by`, `created_at` |
 | `Idea` | `id` (`I-n`), `title`, `context`, `rank`, `state` (`open`/`closed`), `drop_reason`, `created_by`, `created_at`, `moved_by`, `moved_at`, `updated_by`, `updated_at`, `closed_by`, `closed_at` |
 | `Attachment` | `id` (`A-n`, from `Workspace.next_attachment`), `key` (the file's random 128-bit hex name in the files volume; never sent to a caller), `name`, `type` (`image/png`, `image/jpeg`, `image/gif`, `image/webp` or `text/markdown; charset=utf-8`), `size`, `at`, `actor` |

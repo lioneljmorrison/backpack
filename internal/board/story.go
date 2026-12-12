@@ -50,9 +50,10 @@ type Story struct {
 	Branch     string   `json:"branch,omitempty"`
 	// Into is the furthest branch a merged story reached, by name; none
 	// before it is merged. Branch is the task branch it is built on.
-	Into       string `json:"into,omitempty"`
-	PRURL      string `json:"pr_url,omitempty"`
-	Workaround string `json:"workaround,omitempty"`
+	Into         string `json:"into,omitempty"`
+	PRURL        string `json:"pr_url,omitempty"`
+	ChecksFailed string `json:"checks_failed,omitempty"`
+	Workaround   string `json:"workaround,omitempty"`
 	// Question is the last question asked on the story, open, answered or
 	// withdrawn; none when none was asked.
 	Question *Question `json:"question,omitempty"`
@@ -406,7 +407,9 @@ func (b *Board) MoveStory(ws, actor, id string, to Position) (_ Story, err error
 				WHEN size(below) > 0 THEN 'below'
 			END AS violation
 			FOREACH (_ IN CASE WHEN violation IS NULL THEN [1] ELSE [] END |
-				SET s.rank = $rank, s.moved_by = $actor, s.moved_at = $now)
+				SET s.rank = $rank,
+					s.moved_by = CASE WHEN s.status = 'in_review' THEN s.moved_by ELSE $actor END,
+					s.moved_at = CASE WHEN s.status = 'in_review' THEN s.moved_at ELSE $now END)
 			RETURN violation, above, below`,
 			map[string]any{
 				"id": id, "anchor": at.anchor, "anchorRank": at.anchorRank, "lo": at.lo, "hi": at.hi,
@@ -695,6 +698,7 @@ func stories(g *falkordb.Graph, id string) ([]Story, error) {
 			rel.id AS release_id, rel.version AS release_version,
 			s.held_from AS held_from, s.hold_reason AS hold_reason, s.activity AS activity,
 			s.waiting_on AS waiting_on, s.branch AS branch, s.into AS into, s.pr_url AS pr_url, s.workaround AS workaround,
+			s.checks_failed AS checks_failed,
 			s.created_by AS created_by, s.created_at AS created_at,
 			s.moved_by AS moved_by, s.moved_at AS moved_at,
 			s.updated_by AS updated_by, s.updated_at AS updated_at,
@@ -726,7 +730,7 @@ func stories(g *falkordb.Graph, id string) ([]Story, error) {
 			Blocked: len(blockedBy) > 0, linked: flag(r, "linked"),
 			HeldFrom: str(r, "held_from"), HoldReason: str(r, "hold_reason"), Activity: str(r, "activity"),
 			WaitingOn: str(r, "waiting_on"), Branch: str(r, "branch"), Into: str(r, "into"), PRURL: str(r, "pr_url"),
-			Workaround: str(r, "workaround"), Release: rel,
+			ChecksFailed: str(r, "checks_failed"), Workaround: str(r, "workaround"), Release: rel,
 			CreatedBy: str(r, "created_by"), CreatedAt: str(r, "created_at"),
 			MovedBy: str(r, "moved_by"), MovedAt: str(r, "moved_at"),
 			UpdatedBy: str(r, "updated_by"), UpdatedAt: str(r, "updated_at"), UpstreamChanged: up,

@@ -221,6 +221,9 @@ func (b *Board) SetStatus(ws, actor, id string, c StatusChange) (_ Story, err er
 		END AS violation
 		FOREACH (_ IN CASE WHEN violation IS NULL THEN [1] ELSE [] END |
 			SET s.status = $to,
+				s.checks_failed = null,
+				s.moved_by = CASE WHEN $to = 'in_review' THEN $actor ELSE s.moved_by END,
+				s.moved_at = CASE WHEN $to = 'in_review' THEN $now ELSE s.moved_at END,
 				s.held_from = CASE WHEN $to = 'on_hold' THEN from END,
 				s.hold_reason = CASE WHEN $to = 'on_hold' THEN $reason END,
 				s.activity = CASE WHEN $to = 'in_progress' THEN 'planning' END,

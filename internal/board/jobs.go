@@ -8,19 +8,25 @@ type Job struct {
 	Repo  string `json:"repo"`
 }
 
-// JobList is what a program needs to know: the build jobs waiting for it, in
-// delivery order, and the stories it already holds. Both are worked out from
-// the board each time; nothing is stored.
+// ReviewJob is a story the program sent to review, with its current checks
+// failure when one has been reported.
+type ReviewJob struct {
+	Story        string `json:"story"`
+	ChecksFailed string `json:"checks_failed,omitempty"`
+}
+
+// JobList is the build jobs waiting for the program, the stories it holds,
+// and the stories it sent to review. The lists are worked out from the board.
 type JobList struct {
-	Build []Job    `json:"build"`
-	Taken []string `json:"taken"`
+	Build  []Job       `json:"build"`
+	Taken  []string    `json:"taken"`
+	Review []ReviewJob `json:"review"`
 }
 
 // Jobs lists the build jobs waiting in workspace ws (backlog stories marked
 // for automatic building and not blocked, current phase first, then rank, the
-// order Next uses) and the stories program holds. A story is read from the
-// board when the list is asked for, so every way a story becomes ready shows
-// up without being tracked.
+// order Next uses), the stories program holds, and the stories it sent to
+// review in rank order.
 func (b *Board) Jobs(ws, program string) (JobList, error) {
 	g, err := b.workspace(ws)
 	if err != nil {
@@ -34,12 +40,15 @@ func (b *Board) Jobs(ws, program string) (JobList, error) {
 	if err != nil {
 		return JobList{}, err
 	}
-	out := JobList{Build: []Job{}, Taken: []string{}}
+	out := JobList{Build: []Job{}, Taken: []string{}, Review: []ReviewJob{}}
 	cur := currentPhase(ps)
 	waiting := func(s Story) bool { return s.AutoBuild && isReady(s, "") }
 	for _, s := range ss {
 		if s.Status == InProgress && s.TakenBy == program {
 			out.Taken = append(out.Taken, s.ID)
+		}
+		if s.Status == InReview && s.MovedBy == program {
+			out.Review = append(out.Review, ReviewJob{Story: s.ID, ChecksFailed: s.ChecksFailed})
 		}
 	}
 	// The current phase's jobs lead; slices.SortStableFunc keeps rank inside each.
