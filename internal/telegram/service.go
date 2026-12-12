@@ -199,8 +199,9 @@ func (s *Service) drain(k board.Change) {
 	for {
 		wait := s.step(k)
 		s.mu.Lock()
-		if s.again[k] {
-			delete(s.again, k)
+		again := s.again[k]
+		delete(s.again, k)
+		if again && wait == 0 { // a wait is kept: the look after it sees the change too
 			s.mu.Unlock()
 			continue
 		}
