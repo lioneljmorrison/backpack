@@ -157,8 +157,8 @@ paths:
       operationId: stream_jobs
       summary: Stream the jobs waiting for a program
       description: |
-        A Server-Sent Events stream for a program that builds stories by itself,
-        one connection per workspace. The program gets the whole list as soon as
+        A Server-Sent Events stream for a program that builds stories by itself;
+        a program opens one connection for each workspace it works in. The program gets the whole list as soon as
         it connects, and a new whole list each time it changes (nothing is sent
         when a change leaves the list as it was). Only build jobs exist so far:
         stories in the backlog that a person marked for automatic building and
@@ -194,12 +194,16 @@ paths:
         - Keep this connection open for as long as it holds a story. Backpack
           counts the program as present while at least one jobs connection of
           its name is open on the workspace.
-        - After every reconnect, read `taken` first. If a story you were
-          building is not in it, Backpack gave the story back while you were
-          away: do not report it (a move to review is refused while someone
-          else holds the story, or nobody does). Take it again, then carry on
-          from the branch and work already kept on it; if the take is refused
-          because another program now holds it, leave it alone.
+        - Every list that arrives, the first after a reconnect included, is
+          the truth about what you hold. If a story you are building is not in
+          `taken`, stop building it, keep the work (the branch, the commits)
+          and do not report it: a move to review is refused unless you hold
+          the story. This happens while connected too (a person took it back,
+          put it on hold or closed it, or the 15 minutes ran out just as you
+          reconnected) and after a reconnect (Backpack gave it back while you
+          were away). If it is in `build` again, you may take it and carry on
+          from the kept work; if the take is refused because another program
+          holds it, or it is not in `build`, leave it alone.
         - If no bytes at all (pings included) arrive for 10 minutes, stop
           building, but keep the work (the branch, the commits), and keep
           trying to reconnect. This is shorter than the 15 minutes below, so
@@ -1856,7 +1860,7 @@ components:
         plan: { type: string }
         kind: { type: string, enum: [bug], description: "Absent unless the story is a bug" }
         auto_build: { type: boolean, description: "Present (true) only when a person marked the story for a program to build" }
-        taken_by: { type: string, description: "The caller that took the story to build it; present only while it is in progress, and cleared by every move out of it. Only the holder can send a taken story to review; anyone can hold or close it. A move to the backlog by anyone else also clears auto_build" }
+        taken_by: { type: string, description: "The caller that took the story to build it; present only while it is in progress, and cleared by every move out of it. Only the holder can send a taken story to review; anyone can hold or close it. A move to the backlog by anyone else also clears auto_build; Backpack's own return of a vanished program's story keeps it" }
         phase: { type: integer, description: "Absent for a story with no phase" }
         status: { $ref: "#/components/schemas/Status" }
         blocked: { type: boolean, description: "A story it depends on is not yet complete" }

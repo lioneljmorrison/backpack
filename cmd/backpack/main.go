@@ -313,7 +313,9 @@ func serve(cfg config) error {
 	})
 	// A program that has been gone for 15 minutes has its stories returned
 	// to the backlog. Stopping the server ends every stream, which is not a
-	// program going away: Close stops the timers first.
+	// program going away. Shutdown hooks run in no set order, but a timer set
+	// by an ending stream is 15 minutes out and the process exits first, and
+	// Close stops them all anyway.
 	programs := live.NewPrograms(func(ws, program string) error {
 		_, err := b.GiveBack(ws, program)
 		return err

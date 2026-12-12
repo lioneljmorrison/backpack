@@ -327,11 +327,12 @@ backlog, hold, close). While a story is taken, only its holder can send it to
 review; anyone can put it on hold or close it. Sending it back to the backlog
 by the holder keeps the mark, so it can be taken again; by anyone else clears
 the mark as well, so a person's take-back stops a program from picking the
-story up again until the mark is set anew. The story page shows "Taken by"
+story up again until the mark is set anew. (Backpack's own return of a
+vanished program's story, below, keeps the mark.) The story page shows "Taken by"
 and a "Take back" button, and Where are we names the holder.
 
 A program is told of work by **`GET /v1/workspaces/{ws}/jobs`**, a
-Server-Sent Events stream (one connection per workspace, bearer token). It gets
+Server-Sent Events stream (a program opens one connection for each workspace it works in; bearer token). It gets
 the whole list at once (the stories marked and waiting, blocked ones left out,
 in delivery order, plus the stories it already holds) and a fresh whole list
 whenever either changes. There is no stored queue: the list is worked out from
@@ -363,11 +364,18 @@ for 15 minutes"). Blocked or not makes no difference. If giving back fails, it
 is tried again after another 15 minutes, and a stopping server gives nothing
 back, because its streams ending is not a program leaving.
 
+A machine that loses power or network closes nothing, so Backpack counts it as
+connected until the operating system gives up on the connection, and its 15
+minutes start then; the program's own 10-minute rule is what prevents double
+building meanwhile.
+
 The program does its part: it stops building after 10 minutes without hearing
-anything (pings included) but keeps its work, and after reconnecting it reads
-`taken` first. A story it was building that is not there was given back; it
-takes the story again and carries on from the kept branch, or leaves it if
-another program holds it. A late holder cannot report the story to review,
+anything (pings included) but keeps its work. Every list it receives, the first
+after a reconnect included, is the truth about what it holds: a story it is
+building that is not in `taken` (given back, or taken back, held or closed by a
+person, even while connected) is no longer its own, so it stops, keeps the
+work and does not report it. If the story is in `build` again it may take it
+and carry on from the kept branch; otherwise it leaves it. A late holder cannot report the story to review,
 because only the current holder may. These rules are in the API contract
 (`stream_jobs`). The 15 minutes is fixed, not configurable.
 

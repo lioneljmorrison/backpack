@@ -36,8 +36,9 @@ type Programs struct {
 }
 
 // NewPrograms returns a tracker that calls giveBack for a program that has
-// been gone for after (GiveBackAfter; only tests use another). It reports a missing workspace as a board NotFound
-// error; any other failure is tried again after another GiveBackAfter.
+// been gone for after (GiveBackAfter; only tests use another). giveBack
+// reports a missing workspace as a board NotFound error; any other failure
+// is tried again after another wait.
 func NewPrograms(giveBack func(ws, program string) error, after time.Duration) *Programs {
 	return &Programs{giveBack: giveBack, after: after, conns: map[key]int{}, timers: map[key]*entry{}}
 }
