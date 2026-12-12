@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -91,5 +92,20 @@ func TestAnErrorFromTelegramCarriesItsCodeAndTheWaitItAsksFor(t *testing.T) {
 	f.failNext("sendMessage", reply{400, `{"ok":false,"error_code":400,"description":"Bad Request: chat not found"}`})
 	if e, _ := s.call(context.Background(), "sendMessage", obj{}, nil).(*apiError); e == nil || e.Code != 400 || e.transient() {
 		t.Fatalf("error %#v", e)
+	}
+}
+
+func TestATokenAtTheCutOfALongDescriptionIsStillRemoved(t *testing.T) {
+	far := strings.Repeat("x", 190)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(400)
+		fmt.Fprintf(w, `{"ok":false,"error_code":400,"description":"%s%s"}`, far, testToken)
+	}))
+	defer srv.Close()
+	s := New(Config{Token: testToken, UserID: 1}, nil)
+	s.base = srv.URL
+	err := s.call(context.Background(), "getMe", nil, nil)
+	if err == nil || strings.Contains(err.Error(), testToken[:6]) {
+		t.Fatalf("part of the token is in %v", err)
 	}
 }

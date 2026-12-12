@@ -86,7 +86,7 @@ func (s *Service) call(ctx context.Context, method string, in, out any) error {
 			e.Code = reply.ErrorCode
 		}
 		if reply.Description != "" {
-			e.Desc = s.scrub(clip(reply.Description, 200))
+			e.Desc = clip(s.scrub(reply.Description), 200) // scrubbed first: a cut token would not be found
 		}
 		return e
 	}
