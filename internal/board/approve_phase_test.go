@@ -426,3 +426,28 @@ func TestAProposedFollowUpFoundInAClosedPhaseHasNoPhaseAndIsNotRefused(t *testin
 		t.Fatalf("%+v", s)
 	}
 }
+
+func TestAFollowUpFoundInAStoryWithNoPhaseIsProposedInNoPhaseAndLeavesTheWorkspaceIntact(t *testing.T) {
+	b := newWorkspace(t)
+	addStory(t, b, board.NewStory{Title: "Loose"})
+	s, err := b.AddStory("demo", actor, board.NewStory{Title: "Found", FoundIn: "S-1", FollowUp: "a gap"})
+	if err != nil {
+		t.Fatalf("follow-up: %v", err)
+	}
+	if s.ID != "S-2" || s.Status != board.Proposed || s.Phase != 0 || s.AutoBuild {
+		t.Fatalf("%+v", s)
+	}
+	l := mustLog(t, b, s.ID)
+	if len(l) != 1 || l[0].Reason != "a gap" {
+		t.Fatalf("log %+v", l)
+	}
+	// Nothing was left half-done: the next story and log ids follow on.
+	next := addStory(t, b, board.NewStory{Title: "Next"})
+	if next.ID != "S-3" {
+		t.Fatalf("next story %s", next.ID)
+	}
+	n, err := b.AddLogEntry("demo", actor, next.ID, board.NewLogEntry{Kind: "note", Text: "x"})
+	if err != nil || n.ID != "L-2" {
+		t.Fatalf("next log %+v, %v", n, err)
+	}
+}
