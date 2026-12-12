@@ -170,23 +170,12 @@ func (s *Service) sweep() {
 }
 
 // Changed is the board's OnChange: a story that changed may have a question
-// to send or to close, and a workspace that changed (a join brings stories
-// over, questions included) may have several, so the board is searched again.
-// It never blocks the change.
+// to send or to close. It never blocks the change.
 func (s *Service) Changed(c board.Change) {
-	if s == nil {
+	if s == nil || c.Kind != board.KindStory {
 		return
 	}
-	switch c.Kind {
-	case board.KindStory:
-		s.enqueue(c)
-	case board.KindWorkspace:
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if s.ctx.Err() == nil {
-			s.spawn(s.sweep)
-		}
-	}
+	s.enqueue(c)
 }
 
 // enqueue has the story looked at: now, or once the look already under way

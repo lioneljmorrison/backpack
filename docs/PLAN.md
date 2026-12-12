@@ -515,10 +515,9 @@ Known limits: one person, one chat; a question sent twice if Backpack stops
 between Telegram accepting it and the board recording its message number; a
 reply must be to the question's own message; an answer in Telegram cannot use
 characters the board does not store (a hint says so); the hint sends nothing
-to anyone but the configured person. A workspace change makes the sender
-search for unsent questions again, but `make join` runs in another process and
-announces nothing to a running Backpack, so a question a join brought over is
-sent at the next start.
+to anyone but the configured person. `make join` runs in another
+process and announces nothing to a running Backpack, so a question a join
+brought over before it was sent goes out at the next start.
 
 Not built yet: review and planning jobs.
 
