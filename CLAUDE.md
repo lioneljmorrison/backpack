@@ -102,9 +102,14 @@ defaults it to `local-dev-only`; set a real one where the stack is reachable). C
 `BACKPACK_FALKORDB_URL`, `BACKPACK_TYPESENSE_URL`,
 `BACKPACK_TYPESENSE_API_KEY`, `BACKPACK_SYSTEM_GRAPH`, `BACKPACK_FILES_DIR`
 (where attachments are kept, default `/data/files`; the stack gives it its own
-volume) and `BACKPACK_GITHUB_SECRET` (optional: signs GitHub's webhook at
+volume), `BACKPACK_GITHUB_SECRET` (optional: signs GitHub's webhook at
 `POST /v1/workspaces/{ws}/github`; unset, that route answers 404; never print
-or log it).
+or log it) and, for questions in Telegram (optional, off unless the first two
+are set), `BACKPACK_TELEGRAM_BOT_TOKEN` (a secret: never print, log or put in
+a URL on a command line), `BACKPACK_TELEGRAM_USER_ID` (the one person's
+numeric id) and `BACKPACK_PUBLIC_URL` (the https address Telegram calls,
+required once the other two are set). The stack passes them from
+`TELEGRAM_BOT_TOKEN`, `TELEGRAM_USER_ID` and `BACKPACK_PUBLIC_URL`.
 `ENVs.txt` (gitignored, never read into context unless needed) holds deploy
 secrets.
 

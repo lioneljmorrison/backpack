@@ -22,13 +22,19 @@ func newAPI(t *testing.T) http.Handler {
 // newAPIWithBoard is newAPI, and also the board behind it.
 func newAPIWithBoard(t *testing.T) (http.Handler, *board.Board) {
 	t.Helper()
+	b := newBoardOnly(t)
+	tester := func(string) (string, bool, error) { return "tester", true, nil }
+	return New(map[string]health.Check{}, tester, b, nil, nil, nil), b
+}
+
+func newBoardOnly(t *testing.T) *board.Board {
+	t.Helper()
 	db, prefix := falkortest.Prefix(t)
 	b, err := board.New(db, prefix+"system", prefix+"ws:")
 	if err != nil {
 		t.Fatal(err)
 	}
-	tester := func(string) (string, bool, error) { return "tester", true, nil }
-	return New(map[string]health.Check{}, tester, b, nil, nil, nil), b
+	return b
 }
 
 func call(t *testing.T, h http.Handler, method, path, body string) *httptest.ResponseRecorder {

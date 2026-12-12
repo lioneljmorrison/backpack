@@ -306,3 +306,8 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
 .files li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .files img { display: block; max-width: 12rem; max-height: 8rem; border: 1px solid var(--line); border-radius: 4px; }
 .files form { margin-left: auto; }
+
+/* A story's question: its choices, then a box for an answer in the person's own words. */
+.question form { margin-top: .75rem; }
+.question label { display: block; }
+.question textarea { display: block; width: 100%; max-width: 32rem; margin: .25rem 0 .5rem; }

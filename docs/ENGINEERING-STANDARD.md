@@ -62,11 +62,17 @@ board that can be silently rewritten or left half-changed is worse than none.
   write. Nothing else lets a story skip approval but a bug with a clear fix
   (`add_bug_fix`).
 - **Every request is authenticated.** The service is reachable from the
-  internet through the tunnel; there is no unauthenticated route except health
-  and GitHub's webhook, which is authenticated by its signature and is off
-  when no secret is set.
+  internet through the tunnel; there is no unauthenticated route except health,
+  GitHub's webhook, which is authenticated by its signature and is off when no
+  secret is set, and Telegram's (`POST /v1/telegram`), which is authenticated
+  by a secret header derived from the bot token, accepts updates only from the
+  one configured user in their private chat, and is off (404) unless
+  Telegram is set up.
 - **Secrets come from the environment.** Never in code, tests, fixtures or any
-  file the repository tracks.
+  file the repository tracks. The Telegram bot token is part of every URL
+  Telegram is called on, and Go's `net/http` puts the URL in its errors, so it
+  is cut out where requests are made and a test with failing servers checks it
+  never reaches a log or an error.
 
 ---
 

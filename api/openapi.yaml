@@ -1840,6 +1840,50 @@ paths:
         "404": { description: "No secret is set, or (for a signed delivery) no such workspace" }
         "413": { description: The body is over 1 MiB }
         "500": { description: "The board could not record the change; GitHub shows the delivery as failed" }
+  /v1/telegram:
+    post:
+      operationId: telegram_webhook
+      summary: Telegram's webhook, for questions
+      security: []
+      description: |
+        Where Telegram sends a button press or a message when a question is
+        asked in Telegram (see the README). It takes no bearer token. With
+        Telegram off (no bot token and user id set) the route answers 404.
+        An update is trusted only when `X-Telegram-Bot-Api-Secret-Token` equals
+        the secret Backpack registered with Telegram (derived from the bot
+        token), compared in constant time before the body is parsed; a missing
+        or wrong one is a 401. The body is read whole and one over 256 KiB is a
+        413. Answers are plain text, not the JSON error.
+
+        Only an update from the configured user, in their private chat with
+        the bot, counts; every other (another user, a group) is answered 2xx and
+        changes nothing. A button press answers its question with that option
+        and a reply to the question's message answers it in free text, both as
+        the actor `telegram`; any other message gets a one-line hint sent back
+        to the person. A question that is already answered or no longer
+        open, a button that is not Backpack's, and an update of a kind not
+        asked for are 2xx and change nothing, so a repeated or racing update
+        answers once. Only a failing database is a 5xx, which makes Telegram
+        send the update again.
+      parameters:
+        - name: X-Telegram-Bot-Api-Secret-Token
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Telegram's own Update; only message and callback_query are read
+      responses:
+        "200": { description: "Received; the board changed or, as above, nothing needed to" }
+        "400": { description: The body is not JSON }
+        "401": { description: The secret is missing or wrong }
+        "404": { description: Telegram is not set up }
+        "413": { description: The body is over 256 KiB }
+        "500": { description: "The board could not record the answer; Telegram sends the update again" }
   /v1/workspaces/{ws}/batch:
     parameters:
       - $ref: "#/components/parameters/Workspace"

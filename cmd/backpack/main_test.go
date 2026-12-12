@@ -350,3 +350,19 @@ func TestTheGitHubSecretIsOffUnlessSet(t *testing.T) {
 		t.Fatal("the secret was not read")
 	}
 }
+
+func TestTelegramIsOffUnlessSetAndAHalfSetUpOneFailsAtStartUp(t *testing.T) {
+	if s, err := newTelegram(loadConfig(env(nil)), nil); s != nil || err != nil {
+		t.Fatalf("service %v, %v; want off", s, err)
+	}
+	on := map[string]string{"BACKPACK_TELEGRAM_BOT_TOKEN": "1:invented-token", "BACKPACK_TELEGRAM_USER_ID": "42", "BACKPACK_PUBLIC_URL": "https://backpack.example.test"}
+	s, err := newTelegram(loadConfig(env(on)), nil)
+	if s == nil || err != nil {
+		t.Fatalf("service %v, %v", s, err)
+	}
+	s.Close()
+	delete(on, "BACKPACK_PUBLIC_URL")
+	if s, err := newTelegram(loadConfig(env(on)), nil); s != nil || err == nil || !strings.Contains(err.Error(), "BACKPACK_PUBLIC_URL") || strings.Contains(err.Error(), "invented-token") {
+		t.Fatalf("service %v, error %v", s, err)
+	}
+}

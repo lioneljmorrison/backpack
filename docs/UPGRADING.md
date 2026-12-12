@@ -182,6 +182,10 @@ nothing keeps working. What is new:
   MCP shows the question in `get_story` and "where are we" lists open ones
   under "Questions for a person", but has no tool to ask or answer. An agent
   that cannot ask still puts a story on hold with `set_status` and a reason.
+- **Telegram (optional, the person running the board sets it up).** A
+  question can also reach them in Telegram, and a press or a reply answers it
+  as the actor `telegram`. Nothing changes for a project that does not use
+  questions.
 - **Next follows the current phase.** `whats_next` is the top ready story in
   the current phase (the first neither complete nor closed), or the top ready
   story in the backlog when that phase has none. "Where are we" lists the
@@ -225,6 +229,10 @@ Tell them, if it is news to them:
   `make up` starts a stopped tunnel again.
 - `BACKPACK_DOCKER_CONTEXT ?= <context>` in `local.mk` (gitignored) remembers
   which Docker host the `make` commands drive.
+- Telegram for questions is off until `TELEGRAM_BOT_TOKEN`, `TELEGRAM_USER_ID`
+  and `BACKPACK_PUBLIC_URL` are set where `make up` runs (README, "Questions in
+  Telegram"). Setting the first two without the third stops Backpack at start,
+  saying so. The bot token is a secret.
 
 ## Your workspaces were joined
 

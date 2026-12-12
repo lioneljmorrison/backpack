@@ -15,7 +15,9 @@ export DOCKER_CONTEXT := $(BACKPACK_DOCKER_CONTEXT)
 endif
 export TYPESENSE_API_KEY ?= local-dev-only
 # Optional, passed through to the stack when set in the environment (never
-# defaulted, never echoed): BACKPACK_GITHUB_SECRET turns on GitHub's webhook.
+# defaulted, never echoed): BACKPACK_GITHUB_SECRET turns on GitHub's webhook;
+# TELEGRAM_BOT_TOKEN and TELEGRAM_USER_ID (and BACKPACK_PUBLIC_URL) turn on
+# questions in Telegram.
 
 # The lowest total test coverage, in percent, the gates accept.
 COVERAGE_MIN := 70
