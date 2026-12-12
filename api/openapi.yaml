@@ -176,11 +176,13 @@ paths:
 
         **Reconnect when the stream drops.** Backpack ends a stream that falls
         behind, when its token is revoked, and when it shuts down; reconnect
-        and read the new full list. A line `: ping` is sent every 25 seconds
-        while nothing else is: treat a long silence (no bytes at all, pings
+        and read the new full list. A line `: ping` is sent every 25 seconds,
+        whatever else is sent: treat a long silence (no bytes at all, pings
         included, for about twice that) as a dead connection and reconnect.
-        An unknown or joined workspace is an ordinary JSON error, sent before
-        the stream starts.
+        An unknown or joined workspace is an ordinary JSON 404, and a workspace
+        being joined a 409, both sent before the stream starts. `make join`
+        runs in another process, so a program connected to a workspace that
+        gets joined is not told: point it at the new workspace and restart it.
       responses:
         "200":
           description: |
@@ -193,6 +195,8 @@ paths:
               example: { build: [{ story: S-12, repo: backpack }], taken: [S-9] }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /v1/workspaces/{ws}/status:
     parameters:
       - $ref: "#/components/parameters/Workspace"

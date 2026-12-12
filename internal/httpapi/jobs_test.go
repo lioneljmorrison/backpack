@@ -330,3 +330,36 @@ func TestShuttingTheServerDownEndsTheStream(t *testing.T) {
 	go r.srv.Config.Shutdown(ctx)
 	s.wantEnd(t)
 }
+
+// A flood of changes far past the hub's buffer drops the watcher whatever the
+// handler is doing, so the stream must end, and a reconnect must give the
+// whole, right list.
+func TestAStreamTheHubDropsEndsAndReconnectingGivesTheFullList(t *testing.T) {
+	r := newJobsRig(t)
+	s := r.open(t, "bp_a")
+	s.mustList(t)
+	want := []string{r.story(t, "one", true), r.story(t, "two", true)}
+
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				for range 10 * live.Buffer {
+					r.hub.Publish(board.Change{Workspace: "demo", Kind: board.KindStory, ID: "S-1"})
+				}
+			}
+		}
+	}()
+	s.wantEnd(t) // fails after its deadline if the stream is never dropped
+	close(stop)
+	<-done
+
+	if l := r.open(t, "bp_a").mustList(t); !slices.Equal(l.ids(), want) {
+		t.Fatalf("after reconnecting %v, want %v", l.ids(), want)
+	}
+}

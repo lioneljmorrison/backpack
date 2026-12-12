@@ -343,10 +343,12 @@ reconnecting is the full one. A client must treat the list as the state, not an
 event: it still takes the story, and a 409 means someone else won. It
 reconnects when the stream ends (it falls behind, its token is revoked, the
 server restarts) and treats a long silence, pings included (one every 25
-seconds), as a dead connection.
+seconds, whatever else is sent), as a dead connection. `make join` runs in
+another process, so a program connected to a workspace that gets joined is not
+told: it points at the new workspace and restarts.
 
-Not built yet: review and planning jobs, a lease on a taken story, or releasing a holder that has gone
-away (a person takes it back).
+Not built yet: review and planning jobs, a lease on a taken story, or
+releasing a holder that has gone away (a person takes it back).
 
 ## How it will be built
 
