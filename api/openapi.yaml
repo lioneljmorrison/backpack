@@ -976,6 +976,69 @@ paths:
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /v1/workspaces/{ws}/phases/{n}/approve:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/PhaseNumber"
+    post:
+      operationId: approve_phase
+      summary: Approve a whole phase once, with its follow-up stories
+      description: >-
+        For a person, over HTTP and the pages only; the MCP has no such tool.
+        Every story named must belong to this phase and be proposed or in the
+        backlog, or the whole request is refused with a 409 naming those that
+        are not, and nothing changes. Proposed ones move to the backlog (an
+        ordinary status entry each, ranks untouched); all named get the
+        `auto_build` mark. The phase records the approval (who, when, and the
+        limit) and from then on a follow-up story found in it goes straight
+        into the backlog, marked, up to `follow_up_limit` (see `add_story`).
+        Approving again is allowed, takes the stories named then, and starts
+        the follow-up count afresh. An empty list approves the phase for
+        follow-ups only. A closed or complete phase is refused with a 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                stories:
+                  type: array
+                  items: { type: string, example: S-3 }
+                  description: "The ids of the stories the person was shown; none by default"
+                follow_up_limit: { type: integer, minimum: 0, maximum: 100, default: 10, description: "How many follow-up stories may go ahead before the phase is approved again" }
+      responses:
+        "200":
+          description: The phase, with its approval
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Phase" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /v1/workspaces/{ws}/phases/{n}/withdraw:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/PhaseNumber"
+    post:
+      operationId: withdraw_phase
+      summary: Withdraw a phase's approval
+      description: >-
+        No more follow-up stories go ahead in the phase; those already marked
+        keep their mark. A phase that is not approved is refused with a 409.
+        No body.
+      responses:
+        "200":
+          description: The phase, without an approval
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Phase" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /v1/workspaces/{ws}/phases/{n}/log:
     parameters:
       - $ref: "#/components/parameters/Workspace"
@@ -985,8 +1048,8 @@ paths:
       summary: The phase's log, oldest entry first
       description: >-
         One edit entry for each field an edit changed (title, description, or
-        closed, from and to `open` / `closed`), and a note for each file
-        attached or removed.
+        closed, from and to `open` / `closed`), a note for each file attached or
+        removed, and a note for each approval and withdrawal.
       responses:
         "200":
           description: The entries
@@ -1055,6 +1118,20 @@ paths:
         backlog when neither is given. A story's phase and repository are set
         here; the repository cannot be changed later, the phase can (PATCH). A story added here goes straight into the backlog;
         an agent's story, added through the MCP, is proposed instead.
+
+
+        A follow-up: `follow_up_reason` (with `found_in`) says why the story
+        may go ahead without a person. When the found-in story is in a phase a
+        person has approved (`approve_phase`), the phase is open and its
+        follow-up limit is not reached, the story goes into that phase straight
+        into the backlog, marked `auto_build`, ranked right after the found-in
+        story unless `before` or `after` is given, in one write that counts it
+        against the limit. Otherwise (no approved phase, approval withdrawn, the
+        limit reached) it is added proposed, in the phase named by `phase` if
+        any: never refused for that, and never lost; read `status` in the
+        answer. The reason is logged as a decision by the caller either way.
+        `follow_up_reason` without `found_in` is a 400, and a `phase` other
+        than the found-in story's is a 409 when the story would go ahead.
       requestBody:
         required: true
         content:
@@ -1070,6 +1147,7 @@ paths:
                 plan: { type: string }
                 kind: { type: string, enum: [bug], description: "Mark the story as a bug; omit for any other story" }
                 found_in: { type: string, example: S-3, description: "The story this one was found while building; 404 if unknown, 409 if closed" }
+                follow_up_reason: { type: string, example: "The export test is missing a case", description: "Why this story, found while building found_in, may go ahead in an approved phase. Needs found_in" }
                 phase: { type: integer, minimum: 1, description: "Omit for a story with no phase; 404 if unknown, 409 if the phase is closed" }
                 repo: { type: string, description: "The repository that holds the story, fixed from then on. Left out when the workspace has one repository; with several, none is refused (400, naming the choices) and an unknown one is 404" }
                 before: { type: string, example: S-3 }
@@ -1881,6 +1959,15 @@ components:
         closed_by: { type: string, description: "Who closed it; absent while open" }
         closed_at: { type: string, format: date-time, description: "When it was closed; absent while open" }
         goals_met_early: { type: boolean, description: "Every goal is met but some stories are still open" }
+        approval:
+          type: object
+          description: "Present while a person's approval of the whole phase stands; absent before it and once withdrawn"
+          required: [by, at, follow_up_limit, follow_ups]
+          properties:
+            by: { type: string }
+            at: { type: string, format: date-time }
+            follow_up_limit: { type: integer, description: "How many follow-up stories may go ahead" }
+            follow_ups: { type: integer, description: "How many have, since this approval" }
         attachments:
           type: array
           description: Files kept on it, in id order; absent when there are none

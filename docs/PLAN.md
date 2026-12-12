@@ -310,9 +310,45 @@ server's usual 30 seconds; the files volume is not in the search index.
 
 A person can mark a story **Build automatically** (the story page, or `PATCH`
 `auto_build`). The mark means a program may take the story and build it. It is
-only ever set by a person: adding a story, a straight-in bug included, never
-marks it. MCP is unchanged here (the mark and the holder are readable in
-`get_story`, and the mark can be set through the API or the page).
+set by a person, or by a phase a person approved (below): adding a story, a
+straight-in bug included, never marks it, and an agent over MCP never can. MCP
+is unchanged here (the mark and the holder are readable in `get_story`, and the
+mark can be set through the API or the page).
+
+**Approving a phase (S-98).** Approving every story and marking each to build
+made the person the bottleneck, and every problem found while building would
+add to it. A person approves a *phase* once, with `POST .../phases/{n}/approve`
+(or the phase page's "Approve and build"), sending the ids of the stories they
+were shown and an optional `follow_up_limit` (default 10, 0 to 100). In one
+query: every named story must belong to the phase and be Proposed or Backlog,
+or the whole request is refused (409, naming them) and nothing changes;
+Proposed ones move to Backlog (the ordinary status entry, ranks and
+dependencies untouched, as any approval) and all named get the `auto_build`
+mark; the phase records `approved_by`, `approved_at`, `follow_up_limit` and a
+count `follow_ups` of 0, and gets a note in its log. A closed or complete phase
+is refused. Approving again (new stories, or the limit was reached) starts the
+count afresh; an empty list approves for follow-ups only. `POST
+.../phases/{n}/withdraw` removes the approval at any time: no more follow-ups
+go ahead, and stories already marked keep their mark. Both are HTTP and page
+only, like the mark; the HTTP `batch` route passes them on as the caller (a
+person's own token), and the MCP has no tool or action for them.
+
+A **follow-up** is a story found while building, added over HTTP by a program
+with `found_in` and `follow_up_reason`. In one query that also counts it: when
+the found-in story is in an approved, open phase whose count is under its
+limit, the story goes into that phase straight into the Backlog, marked, and
+the count rises (so two at once cannot both take the last place); the reason
+is logged as a decision by the caller. Otherwise (not approved, withdrawn,
+limit reached, phase since closed) it is added Proposed, as an agent's story
+is, and its reason is logged; it is never refused for that or lost, and the
+answer's `status` says which. A story with no `follow_up_reason` is added as
+before. The reason without `found_in` is a 400. It ranks right after the story
+it was found in unless `before` or `after` is given: it is the work found
+while building that story, so it is next to it, and a new story has no
+dependencies to break the ordering rule. The MCP's `add_story` does not accept
+the field (its schema refuses it, and so does `batch`); an agent over MCP keeps
+proposing. A story that becomes ready this way reaches the job stream like any
+other, because every change to the workspace makes it look again.
 
 A program **takes** a story with the ordinary status route:
 `POST .../stories/{id}/status {"to": "in_progress", "take": true}`. The take
@@ -1026,7 +1062,7 @@ and only that volume holds its bytes.
 | `Workspace` | `slug`, `next_story`, `next_goal`, `next_log`, `next_idea` (counters for `S-n`, `G-n`, `L-n` and `I-n` IDs), `next_release` (the `R-n` counter) once releases exist, and `next_attachment` (the `A-n` counter) once a file is attached. `has_release_stage` is history: replaced by `Branch` nodes |
 | `Repo` | `name` (the slug rule; unique in the workspace), `url` (optional), `created_by`, `created_at`. Owns the branches, stories and releases of one git repository |
 | `Branch` | `name`, `into` (the name of the branch it merges into, a property rather than an edge; none for the release branch), `alias` (display only), `created_by`, `created_at` |
-| `Phase` | `number`, `title`, `description`, `created_by`, `created_at`, `updated_by`, `updated_at`, `closed_by`, `closed_at` (both absent while open) |
+| `Phase` | `number`, `title`, `description`, `created_by`, `created_at`, `updated_by`, `updated_at`, `closed_by`, `closed_at` (both absent while open), `approved_by`, `approved_at`, `follow_up_limit`, `follow_ups` (absent until a person approves the phase, and again once it is withdrawn; no index or constraint) |
 | `Goal` | `id` (`G-n`), `text`, `created_by`, `created_at`, `met_at`, `met_by` |
 | `Story` | `id` (`S-n`), `title`, `description`, `goal`, `plan`, `kind` (`bug`, absent for any other story), `straight_in` (`true` on a bug that skipped approval, absent otherwise), `rank`, `status`, `created_by`, `created_at`, `moved_by`, `moved_at`, `updated_by`, `updated_at` (an edit, or a dependency removed), `held_from`, `hold_reason`, `activity`, `waiting_on`, `branch`, `pr_url`, `workaround`, `into` (the furthest branch a merged story reached, a `Branch.name`) `upstream_id`, `upstream_at` (the upstream-changed mark, absent when none) |
 | `Release` | `id` (`R-n`), `version`, `tag`, `commit`, `notes`, `created_by`, `created_at` |

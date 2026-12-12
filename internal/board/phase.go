@@ -28,13 +28,26 @@ type Phase struct {
 	GoalsMetEarly bool `json:"goals_met_early"`
 	// Closed phases are skipped when choosing the current phase and take no
 	// new stories. Closing does not make a phase complete.
-	Closed    bool   `json:"closed"`
-	ClosedBy  string `json:"closed_by,omitempty"`
-	ClosedAt  string `json:"closed_at,omitempty"`
-	CreatedBy string `json:"created_by"`
-	CreatedAt string `json:"created_at"`
-	UpdatedBy string `json:"updated_by,omitempty"`
-	UpdatedAt string `json:"updated_at,omitempty"`
+	Closed   bool   `json:"closed"`
+	ClosedBy string `json:"closed_by,omitempty"`
+	ClosedAt string `json:"closed_at,omitempty"`
+	// Approval is set while a person's approval of the whole phase stands;
+	// none before it, and none once withdrawn.
+	Approval  *Approval `json:"approval,omitempty"`
+	CreatedBy string    `json:"created_by"`
+	CreatedAt string    `json:"created_at"`
+	UpdatedBy string    `json:"updated_by,omitempty"`
+	UpdatedAt string    `json:"updated_at,omitempty"`
+}
+
+// Approval records who approved a phase and when, how many follow-up stories
+// may go ahead inside it without a person (Limit), and how many have since
+// this approval (FollowUps).
+type Approval struct {
+	By        string `json:"by"`
+	At        string `json:"at"`
+	Limit     int    `json:"follow_up_limit"`
+	FollowUps int    `json:"follow_ups"`
 }
 
 // Goal is one outcome a phase commits to.
@@ -286,7 +299,9 @@ func phases(g *falkordb.Graph, n int) ([]Phase, error) {
 		RETURN p.number AS number, p.title AS title, p.description AS description,
 			p.created_by AS by, p.created_at AS at,
 			p.updated_by AS updated_by, p.updated_at AS updated_at,
-			p.closed_by AS closed_by, p.closed_at AS closed_at, goals, attachments, total, done
+			p.closed_by AS closed_by, p.closed_at AS closed_at,
+			p.approved_by AS approved_by, p.approved_at AS approved_at,
+			p.follow_up_limit AS follow_up_limit, p.follow_ups AS follow_ups, goals, attachments, total, done
 		ORDER BY p.number`,
 		map[string]any{"n": n, "complete": complete}, nil)
 	if err != nil {
@@ -301,6 +316,10 @@ func phases(g *falkordb.Graph, n int) ([]Phase, error) {
 			StoriesTotal: num(r, "total"), StoriesComplete: num(r, "done"),
 			Closed: str(r, "closed_at") != "", ClosedBy: str(r, "closed_by"), ClosedAt: str(r, "closed_at"),
 			Attachments: attachmentRefs(maps(r, "attachments"))}
+		if str(r, "approved_at") != "" {
+			p.Approval = &Approval{By: str(r, "approved_by"), At: str(r, "approved_at"),
+				Limit: num(r, "follow_up_limit"), FollowUps: num(r, "follow_ups")}
+		}
 		raw, _ := r.Get("goals")
 		list, _ := raw.([]any)
 		for _, x := range list {

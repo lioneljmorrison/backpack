@@ -105,8 +105,15 @@ type NewStory struct {
 	FoundIn string `json:"found_in"`
 	// Repo names the repository that holds the story, fixed from then on. It
 	// can be left out when the workspace has one.
-	Repo      string `json:"repo"`
-	Phase     int    `json:"phase"`
+	Repo  string `json:"repo"`
+	Phase int    `json:"phase"`
+	// FollowUp is a short text saying why this story, found while building
+	// FoundIn, may go ahead without a person. When FoundIn is in an approved
+	// phase with follow-ups left, the story goes into that phase straight into
+	// the backlog, marked for automatic building; otherwise it is proposed.
+	// Either way the text is logged as the story's decision. Over MCP it is
+	// never offered.
+	FollowUp  string `json:"follow_up_reason"`
 	Proposed  bool   `json:"-"`
 	Reasoning string `json:"-"`
 	// StraightIn asks to skip approval for a bug with a clear fix. Every
@@ -219,10 +226,23 @@ func (b *Board) AddStory(ws, actor string, s NewStory) (out Story, err error) {
 	if s.Before != "" && s.After != "" {
 		return Story{}, refuse(Invalid, "give before or after, not both")
 	}
+	if s.FollowUp != "" {
+		switch {
+		case s.FoundIn == "":
+			return Story{}, refuse(Invalid, "follow_up_reason needs found_in: the story it was found in")
+		case s.Proposed || s.StraightIn != nil || s.Reasoning != "":
+			return Story{}, refuse(Invalid, "follow_up_reason is not given with proposing or a straight-in bug")
+		}
+		// Ranked right after the story it was found in unless told otherwise.
+		if s.Before == "" && s.After == "" {
+			s.After = s.FoundIn
+		}
+		s.Reasoning = s.FollowUp
+	}
 	if s.Proposed && s.Reasoning == "" {
 		return Story{}, refuse(Invalid, "reasoning is required to propose a story")
 	}
-	if !s.Proposed && s.StraightIn == nil && s.Reasoning != "" {
+	if !s.Proposed && s.StraightIn == nil && s.FollowUp == "" && s.Reasoning != "" {
 		return Story{}, refuse(Invalid, "reasoning is given only when proposing a story")
 	}
 	if err := checkKind(s.Kind); err != nil {
@@ -246,6 +266,9 @@ func (b *Board) AddStory(ws, actor string, s NewStory) (out Story, err error) {
 	if s.Proposed {
 		status = Proposed
 	}
+	// A follow-up's placement text is decided in the query, by whether it went
+	// ahead; this is the text when it did.
+	aheadText := "Straight into the backlog" + strings.TrimPrefix(placed, "Proposed") + ", a follow-up inside the approved phase"
 	var straight any
 	if x := s.StraightIn; x != nil {
 		straight = true
@@ -273,7 +296,11 @@ func (b *Board) AddStory(ws, actor string, s NewStory) (out Story, err error) {
 			OPTIONAL MATCH (p)-[:CONTAINS]->(x:Story) WHERE x.status <> 'closed'
 			WITH w, rps, rp, p, anchor, f, fp, between, count(x) AS total,
 				toInteger(sum(CASE WHEN x.status IN $complete THEN 1 ELSE 0 END)) AS done
-			WITH w, rps, rp, p, f, 'S-' + toString(w.next_story) AS id, coalesce(w.next_log, 1) AS n, CASE
+			WITH w, rps, rp, p, anchor, f, fp, between, total, done, 'S-' + toString(w.next_story) AS id,
+				coalesce(w.next_log, 1) AS n,
+				coalesce($follow AND fp.approved_at IS NOT NULL AND fp.closed_at IS NULL
+					AND coalesce(fp.follow_ups, 0) < coalesce(fp.follow_up_limit, 0), false) AS ahead
+			WITH w, rps, rp, p, f, fp, ahead, id, n, CASE
 				WHEN size(rps) = 0 THEN 'no repo'
 				WHEN size(rps) > 1 THEN 'several repos'
 				WHEN $phase <> 0 AND p IS NULL THEN 'phase'
@@ -282,24 +309,30 @@ func (b *Board) AddStory(ws, actor string, s NewStory) (out Story, err error) {
 				WHEN f.status = 'closed' THEN 'found_closed'
 				WHEN $straight AND $phase <> 0 AND coalesce(fp.number, 0) <> $phase THEN 'straight_phase'
 				WHEN $straight AND $phase <> 0 AND total > 0 AND done = total THEN 'straight_complete'
+				WHEN ahead AND $phase <> 0 AND $phase <> fp.number THEN 'follow_phase'
 				WHEN between > 0 OR ($anchor <> '' AND (anchor IS NULL OR anchor.rank <> $anchorRank)) THEN 'gap'
 			END AS violation
 			FOREACH (_ IN CASE WHEN violation IS NULL THEN [1] ELSE [] END |
 				SET w.next_story = w.next_story + 1
 				CREATE (s:Story {id: id, title: $title, description: $description, goal: $goal,
-					plan: $plan, kind: $kind, straight_in: $straightIn, rank: $rank, status: $status, created_by: $actor, created_at: $now})
+					plan: $plan, kind: $kind, straight_in: $straightIn, rank: $rank, created_by: $actor, created_at: $now,
+					status: CASE WHEN NOT $follow THEN $status WHEN ahead THEN 'backlog' ELSE 'proposed' END,
+					auto_build: CASE WHEN ahead THEN true END})
 				CREATE (rp)-[:HOLDS]->(s)
-				FOREACH (q IN CASE WHEN p IS NULL THEN [] ELSE [p] END | CREATE (q)-[:CONTAINS]->(s))
+				FOREACH (q IN CASE WHEN ahead OR p IS NULL THEN [] ELSE [p] END | CREATE (q)-[:CONTAINS]->(s))
+				FOREACH (q IN CASE WHEN ahead THEN [fp] ELSE [] END |
+					CREATE (q)-[:CONTAINS]->(s)
+					SET q.follow_ups = coalesce(q.follow_ups, 0) + 1)
 				FOREACH (q IN CASE WHEN f IS NULL THEN [] ELSE [f] END | CREATE (s)-[:FOUND_IN]->(q))
 				FOREACH (__ IN CASE WHEN $reasoning IS NULL THEN [] ELSE [1] END |
 					SET w.next_log = n + 1
 					CREATE (s)-[:LOGGED]->(:LogEntry {id: 'L-' + toString(n), at: $now, actor: $actor,
-						kind: 'decision', text: $placed, reason: $reasoning})))
+						kind: 'decision', text: CASE WHEN ahead THEN $ahead ELSE $placed END, reason: $reasoning})))
 			RETURN violation, id, `+repoNames+``,
 			map[string]any{
 				"repo": s.Repo, "phase": s.Phase, "anchor": at.anchor, "anchorRank": at.anchorRank, "lo": at.lo, "hi": at.hi,
 				"rank": Between(at.lo, at.hi), "title": s.Title, "description": s.Description,
-				"goal": s.Goal, "plan": s.Plan, "kind": orNull(s.Kind), "found": s.FoundIn, "status": status, "placed": placed, "reasoning": orNull(s.Reasoning),
+				"goal": s.Goal, "plan": s.Plan, "kind": orNull(s.Kind), "found": s.FoundIn, "status": status, "placed": placed, "ahead": aheadText, "follow": s.FollowUp != "", "reasoning": orNull(s.Reasoning),
 				"actor": actor, "now": now(), "straight": s.StraightIn != nil, "straightIn": straight, "complete": complete,
 			}, nil)
 		if err != nil {
@@ -323,6 +356,8 @@ func (b *Board) AddStory(ws, actor string, s NewStory) (out Story, err error) {
 			return Story{}, refuse(Conflict, "%s is closed; a story cannot be found in a closed story", s.FoundIn)
 		case "straight_phase":
 			return Story{}, refuse(Conflict, "a straight-in bug takes no phase or the phase of %s, not phase %d", s.FoundIn, s.Phase)
+		case "follow_phase":
+			return Story{}, refuse(Conflict, "a follow-up goes into the phase of %s, not phase %d", s.FoundIn, s.Phase)
 		case "straight_complete":
 			return Story{}, refuse(Conflict, "phase %d is complete; a straight-in bug cannot be added to it", s.Phase)
 		}

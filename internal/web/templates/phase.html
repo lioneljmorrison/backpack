@@ -57,6 +57,29 @@
   {{end}}
 </div>
 
+{{with .Phase}}
+{{if and (not .Closed) (not .Complete)}}
+<form class="panel" method="post" action="/w/{{$ws}}/phases/{{$n}}/approve">
+  <h2>Approve and build</h2>
+  {{with .Approval}}<p class="text">Approved by {{.By}} <time datetime="{{.At}}">{{when .At}}</time>. {{.FollowUps}} of {{.Limit}} follow-up stories have gone ahead.</p>{{end}}
+  {{range $d.Approvable}}
+  <p class="row"><input type="hidden" name="id" value="{{.ID}}"><span class="id">{{.ID}}</span> {{.Title}} <span class="tag status">{{storyLabel .}}</span></p>
+  {{else}}
+  <p class="muted">No stories to approve.</p>
+  {{end}}
+  <p class="muted">Approving moves these to the backlog and marks them to be built by a program. Follow-up stories found while building them may then go ahead in this phase without you, up to the limit.</p>
+  <label>Follow-up limit <input name="follow_up_limit" type="number" min="0" max="100" value="{{with .Approval}}{{.Limit}}{{else}}10{{end}}"></label>
+  <button type="submit">Approve and build</button>
+</form>
+{{with .Approval}}
+<form class="panel" method="post" action="/w/{{$ws}}/phases/{{$n}}/withdraw">
+  <p class="muted">Withdrawing stops follow-up stories going ahead; stories already marked keep their mark.</p>
+  <button type="submit" class="secondary">Withdraw</button>
+</form>
+{{end}}
+{{end}}
+{{end}}
+
 <h2>Done ({{len .Done}})</h2>
 <div class="list">
   {{range .Done}}<a class="row" href="/w/{{$ws}}/stories/{{.ID}}"><span class="id">{{.ID}}</span> {{.Title}} <span class="tag status">{{storyLabel .}}</span></a>{{end}}

@@ -169,6 +169,12 @@ nothing keeps working. What is new:
   out of phases (`0` takes it out). `update_phase` (through `batch`) takes
   `closed`: a closed phase takes no new stories and is skipped when choosing
   the current phase. `list_phases` shows `closed` when true.
+- **Approving a phase.** A person approves a whole phase once, over HTTP
+  (`POST .../phases/{n}/approve`) or from the phase page. Its stories move to
+  the backlog and are marked to build, and a follow-up story a program adds
+  with `found_in` and `follow_up_reason` goes ahead inside the phase, up to a
+  limit. The MCP has no tool for it and `add_story` does not take
+  `follow_up_reason`: an agent over MCP keeps proposing.
 - **Next follows the current phase.** `whats_next` is the top ready story in
   the current phase (the first neither complete nor closed), or the top ready
   story in the backlog when that phase has none. "Where are we" lists the

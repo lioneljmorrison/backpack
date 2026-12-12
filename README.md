@@ -24,7 +24,8 @@ current state is hard to find. Backpack replaces that document: agents ask it
   append-only log. The web board ends at the last Merged column, then Closed;
   released stories are read on the Releases pages, one release at a time (the
   API and MCP board listings still carry them). A story an agent
-  adds is Proposed until a person approves it.
+  adds is Proposed until a person approves it, one story or a whole phase at
+  a time.
 - Dependencies are explicit, and a story always ranks below what it depends on.
 - Stories can be grouped into **phases** (epics with a description and goals).
   "What's next" is the top ready story in the current phase (the first that is
@@ -143,7 +144,10 @@ what it is doing, mark it a bug, move it into, between or out of phases, add
 to its log, add stories and ideas, and refine or drop ideas. On the phases
 pages you create a phase, and on a phase's own page see what is left (with
 what blocks each story) and what is done, edit its title, description and
-goals, mark goals met, close or reopen it, and add stories to it from a
+goals, mark goals met, close or reopen it, approve the whole phase once (the
+stories shown move to the backlog and are marked to build, and follow-up
+stories a program finds while building go ahead inside it, up to a limit; you
+can withdraw it), and add stories to it from a
 checklist. A closed phase takes no new stories and is skipped when Backpack
 picks the current phase. Each story, idea and phase also has an Attachments
 section to attach PNG, JPEG, GIF or WebP images and `.md` files (up to 10 MiB),

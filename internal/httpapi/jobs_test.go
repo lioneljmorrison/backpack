@@ -376,3 +376,36 @@ func TestAStreamTheHubDropsEndsAndReconnectingGivesTheFullList(t *testing.T) {
 		t.Fatalf("after reconnecting %v, want %v", l.ids(), want)
 	}
 }
+
+func TestApprovingAPhaseAndAFollowUpReachTheJobStream(t *testing.T) {
+	r := newJobsRig(t)
+	if _, err := r.b.AddPhase("demo", "tester", "One", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.b.AddStory("demo", "agent", board.NewStory{Title: "Build", Phase: 1, Proposed: true, Reasoning: "needed"}); err != nil {
+		t.Fatal(err)
+	}
+	s := r.open(t, "bp_a")
+	if l := s.mustList(t); len(l.Build) != 0 {
+		t.Fatalf("first list %+v", l)
+	}
+	if _, err := r.b.ApprovePhase("demo", "tester", 1, []string{"S-1"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	var got jobList
+	for len(got.Build) == 0 {
+		got = s.mustList(t)
+	}
+	if !slices.Equal(got.ids(), []string{"S-1"}) {
+		t.Fatalf("after approval %+v", got)
+	}
+	if _, err := r.b.AddStory("demo", "agent", board.NewStory{Title: "Found", FoundIn: "S-1", FollowUp: "a gap"}); err != nil {
+		t.Fatal(err)
+	}
+	for len(got.Build) < 2 {
+		got = s.mustList(t)
+	}
+	if !slices.Equal(got.ids(), []string{"S-1", "S-2"}) {
+		t.Fatalf("after follow-up %+v", got)
+	}
+}

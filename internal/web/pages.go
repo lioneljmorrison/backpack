@@ -259,6 +259,9 @@ type phaseData struct {
 	Done  []board.Story
 	// Next is the id of the top backlog story of the phase that nothing blocks.
 	Next string
+	// Approvable are the stories an approval would act on: proposed, or in the
+	// backlog and not yet marked for automatic building.
+	Approvable []board.Story
 	// Unphased are the open stories in no phase, offered for adding.
 	Unphased []board.Story
 	// Titles names every story in the workspace, for what blocks one.
@@ -294,6 +297,9 @@ func (s *site) phasePage(w http.ResponseWriter, r *http.Request) {
 			d.Done = append(d.Done, st)
 		case st.Phase == n && st.Status != board.Closed:
 			d.Left = append(d.Left, st)
+			if st.Status == board.Proposed || st.Status == board.Backlog && !st.AutoBuild {
+				d.Approvable = append(d.Approvable, st)
+			}
 			if d.Next == "" && st.Status == board.Backlog && !st.Blocked {
 				d.Next = st.ID
 			}

@@ -22,7 +22,8 @@ dependency of the code.
 - Stories move: (Proposed →) Backlog → In progress → In review → Merged
   (complete, one column per branch: Merged (dev), Merged (main)) → Released
   (in an official release, cut with `cut_release`). A story an agent adds is
-  Proposed until a person approves it.
+  Proposed until a person approves it (or approves its whole phase; follow-ups
+  found by a program inside an approved phase go ahead up to a limit).
 - Every story keeps an **append-only log**.
 
 Three ways in: an **MCP server** for AI agents, an **HTTP API**, and **web
