@@ -39,7 +39,7 @@ func (b *Board) Next(ws, repo string) (*Story, error) {
 	if err != nil {
 		return nil, err
 	}
-	ready := func(s Story) bool { return s.Status == Backlog && !s.Blocked && (repo == "" || s.Repo == repo) }
+	ready := func(s Story) bool { return isReady(s, repo) }
 	i := -1
 	if cur := currentPhase(ps); cur != nil {
 		i = slices.IndexFunc(ss, func(s Story) bool { return ready(s) && s.Phase == cur.Number })
@@ -51,6 +51,12 @@ func (b *Board) Next(ws, repo string) (*Story, error) {
 		return nil, nil
 	}
 	return &ss[i], nil
+}
+
+// isReady is whether s waits in the backlog with nothing blocking it, in
+// repo's when one is given. Next and Jobs both choose by it.
+func isReady(s Story, repo string) bool {
+	return s.Status == Backlog && !s.Blocked && (repo == "" || s.Repo == repo)
 }
 
 // currentPhase is the first phase that is neither complete nor closed; nil

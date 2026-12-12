@@ -1,0 +1,151 @@
+package board_test
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/lioneljmorrison/backpack/internal/board"
+)
+
+// wantJobs checks the build jobs waiting for program, in order, and the
+// stories it holds.
+func wantJobs(t *testing.T, b *board.Board, program string, build, taken []string) {
+	t.Helper()
+	got, err := b.Jobs("demo", program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{}
+	for _, j := range got.Build {
+		ids = append(ids, j.Story)
+	}
+	if !slices.Equal(ids, build) || !slices.Equal(got.Taken, taken) {
+		t.Fatalf("jobs build %v taken %v, want build %v taken %v", ids, got.Taken, build, taken)
+	}
+}
+
+func mark(t *testing.T, b *board.Board, id string) {
+	t.Helper()
+	if _, err := b.UpdateStory("demo", actor, id, board.StoryPatch{AutoBuild: yes(true)}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAnEmptyBoardHasNoJobs(t *testing.T) {
+	b := newWorkspace(t)
+	got, err := b.Jobs("demo", "prog")
+	if err != nil || got.Build == nil || got.Taken == nil || len(got.Build)+len(got.Taken) != 0 {
+		t.Fatalf("jobs %+v, %v", got, err)
+	}
+	_, err = b.Jobs("nowhere", "prog")
+	wantKind(t, err, board.NotFound)
+}
+
+func TestAMarkedProposalIsAJobOnceApproved(t *testing.T) {
+	b := newWorkspace(t)
+	s := propose(t, b, board.NewStory{Title: "P"})
+	mark(t, b, s.ID)
+	wantJobs(t, b, "prog", nil, nil)
+	setStatus(t, b, s.ID, board.StatusChange{To: board.Backlog})
+	wantJobs(t, b, "prog", []string{s.ID}, nil)
+}
+
+func TestAStoryAddedStraightToTheBacklogIsAJobOnceMarked(t *testing.T) {
+	b := straightBoard(t)
+	bug := addStory(t, b, straightBug())
+	wantJobs(t, b, "prog", nil, nil)
+	mark(t, b, bug.ID)
+	wantJobs(t, b, "prog", []string{bug.ID}, nil)
+}
+
+func TestAnUnmarkedStoryIsNotAJob(t *testing.T) {
+	b := newWorkspace(t)
+	addStory(t, b, board.NewStory{Title: "plain"})
+	wantJobs(t, b, "prog", nil, nil)
+}
+
+func TestAStoryIsAJobWhenItsDependencyIsMergedOrReleased(t *testing.T) {
+	for _, release := range []bool{false, true} {
+		b := newWorkspace(t)
+		addStory(t, b, board.NewStory{Title: "A"})
+		addStory(t, b, board.NewStory{Title: "B"})
+		depend(t, b, "S-2", "S-1")
+		mark(t, b, "S-2")
+		wantJobs(t, b, "prog", nil, nil)
+		walk(t, b, "S-1", board.InProgress, board.InReview, board.Merged)
+		wantJobs(t, b, "prog", []string{"S-2"}, nil)
+		if release {
+			if _, err := b.CutRelease("demo", actor, v1); err != nil {
+				t.Fatal(err)
+			}
+			wantJobs(t, b, "prog", []string{"S-2"}, nil)
+		}
+	}
+}
+
+func TestAStoryIsAJobWhenItsDependencyIsRemoved(t *testing.T) {
+	b := newWorkspace(t)
+	addStory(t, b, board.NewStory{Title: "A"})
+	addStory(t, b, board.NewStory{Title: "B"})
+	depend(t, b, "S-2", "S-1")
+	mark(t, b, "S-2")
+	wantJobs(t, b, "prog", nil, nil)
+	if err := b.RemoveDependency("demo", actor, "S-2", "S-1"); err != nil {
+		t.Fatal(err)
+	}
+	wantJobs(t, b, "prog", []string{"S-2"}, nil)
+}
+
+func TestAStoryResumedFromHoldIsAJob(t *testing.T) {
+	b := newWorkspace(t)
+	s := marked(t, b, "H")
+	setStatus(t, b, s.ID, board.StatusChange{To: board.OnHold, Reason: "wait"})
+	wantJobs(t, b, "prog", nil, nil)
+	setStatus(t, b, s.ID, board.StatusChange{To: board.Backlog})
+	wantJobs(t, b, "prog", []string{s.ID}, nil)
+}
+
+func TestAStoryItsHolderSendsBackIsAJobAgain(t *testing.T) {
+	b := newWorkspace(t)
+	s := marked(t, b, "M")
+	if _, err := take(b, "prog", s.ID); err != nil {
+		t.Fatal(err)
+	}
+	wantJobs(t, b, "prog", nil, []string{s.ID})
+	if _, err := b.SetStatus("demo", "prog", s.ID, board.StatusChange{To: board.Backlog}); err != nil {
+		t.Fatal(err)
+	}
+	wantJobs(t, b, "prog", []string{s.ID}, nil)
+}
+
+func TestATakenStoryIsListedOnlyForItsHolder(t *testing.T) {
+	b := newWorkspace(t)
+	one, two := marked(t, b, "one"), marked(t, b, "two")
+	if _, err := take(b, "prog", one.ID); err != nil {
+		t.Fatal(err)
+	}
+	wantJobs(t, b, "prog", []string{two.ID}, []string{one.ID})
+	wantJobs(t, b, "other", []string{two.ID}, nil)
+	// Sent to review, it is no longer held.
+	if _, err := b.SetStatus("demo", "prog", one.ID, board.StatusChange{To: board.InReview}); err != nil {
+		t.Fatal(err)
+	}
+	wantJobs(t, b, "prog", []string{two.ID}, nil)
+}
+
+func TestJobsComeInDeliveryOrderCurrentPhaseFirstAndNameTheirRepo(t *testing.T) {
+	b := twoPhases(t)
+	for _, n := range []board.NewStory{
+		{Title: "outside"},          // S-1
+		{Title: "inside", Phase: 1}, // S-2
+		{Title: "outside 2"},        // S-3
+		{Title: "inside 2", Phase: 1},
+	} {
+		mark(t, b, addStory(t, b, n).ID)
+	}
+	wantJobs(t, b, "prog", []string{"S-2", "S-4", "S-1", "S-3"}, nil)
+	got, _ := b.Jobs("demo", "prog")
+	if got.Build[0].Repo == "" {
+		t.Fatalf("no repo on %+v", got.Build[0])
+	}
+}

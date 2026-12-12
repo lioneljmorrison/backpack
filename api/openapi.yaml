@@ -150,6 +150,53 @@ paths:
                       - type: "null"
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /v1/workspaces/{ws}/jobs:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    get:
+      operationId: stream_jobs
+      summary: Stream the jobs waiting for a program
+      description: |
+        A Server-Sent Events stream for a program that builds stories by itself,
+        one connection per workspace. The program gets the whole list as soon as
+        it connects, and a new whole list each time it changes (nothing is sent
+        when a change leaves the list as it was). Only build jobs exist so far:
+        stories in the backlog that a person marked for automatic building and
+        that nothing blocks, current phase first, then rank, the order of
+        `whats_next`. `taken` lists the stories this program (the token's
+        actor) already holds, so a reconnecting program finds its own work.
+
+        **The list is the state, not an event.** Never act on "a job arrived":
+        read the list, and take a story with
+        `POST .../stories/{id}/status {"to": "in_progress", "take": true}`. A
+        409 means someone else won, or the story is no longer ready; carry on
+        with the list. Nothing is queued, so nothing is lost while a program
+        is away: the first list after reconnecting shows everything that is
+        waiting.
+
+        **Reconnect when the stream drops.** Backpack ends a stream that falls
+        behind, when its token is revoked, and when it shuts down; reconnect
+        and read the new full list. A line `: ping` is sent every 25 seconds,
+        whatever else is sent: treat a long silence (no bytes at all, pings
+        included, for about twice that) as a dead connection and reconnect.
+        An unknown or joined workspace is an ordinary JSON 404, and a workspace
+        being joined a 409, both sent before the stream starts. `make join`
+        runs in another process, so a program connected to a workspace that
+        gets joined is not told: point it at the new workspace and restart it.
+      responses:
+        "200":
+          description: |
+            An event stream. Each message is `event: jobs` with one line of
+            JSON data, a JobList (the schema of each data line); a comment line `: ping` is a keep-alive.
+          content:
+            text/event-stream:
+              schema:
+                $ref: "#/components/schemas/JobList"
+              example: { build: [{ story: S-12, repo: backpack }], taken: [S-9] }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /v1/workspaces/{ws}/status:
     parameters:
       - $ref: "#/components/parameters/Workspace"
@@ -1750,6 +1797,24 @@ components:
         met_at: { type: string, format: date-time }
         created_by: { type: string }
         created_at: { type: string, format: date-time }
+    JobList:
+      type: object
+      description: The work waiting for a program. Both lists are always present, empty when there is nothing.
+      required: [build, taken]
+      properties:
+        build:
+          type: array
+          description: Build jobs waiting to be taken, in delivery order
+          items:
+            type: object
+            required: [story, repo]
+            properties:
+              story: { type: string, example: S-12 }
+              repo: { type: string, description: The repository that holds the story }
+        taken:
+          type: array
+          description: Stories in progress that this program holds
+          items: { type: string, example: S-9 }
     Story:
       type: object
       required: [id, title, description, goal, plan, status, blocked, blocked_by, blocks, created_by, created_at]
