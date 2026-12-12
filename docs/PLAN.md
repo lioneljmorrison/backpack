@@ -327,11 +327,12 @@ backlog, hold, close). While a story is taken, only its holder can send it to
 review; anyone can put it on hold or close it. Sending it back to the backlog
 by the holder keeps the mark, so it can be taken again; by anyone else clears
 the mark as well, so a person's take-back stops a program from picking the
-story up again until the mark is set anew. The story page shows "Taken by"
+story up again until the mark is set anew. (Backpack's own return of a
+vanished program's story, below, keeps the mark.) The story page shows "Taken by"
 and a "Take back" button, and Where are we names the holder.
 
 A program is told of work by **`GET /v1/workspaces/{ws}/jobs`**, a
-Server-Sent Events stream (one connection per workspace, bearer token). It gets
+Server-Sent Events stream (a program opens one connection for each workspace it works in; bearer token). It gets
 the whole list at once (the stories marked and waiting, blocked ones left out,
 in delivery order, plus the stories it already holds) and a fresh whole list
 whenever either changes. There is no stored queue: the list is worked out from
@@ -347,8 +348,38 @@ seconds, whatever else is sent), as a dead connection. `make join` runs in
 another process, so a program connected to a workspace that gets joined is not
 told: it points at the new workspace and restarts.
 
-Not built yet: review and planning jobs, a lease on a taken story, or
-releasing a holder that has gone away (a person takes it back).
+**A program that vanishes.** Backpack counts a program as present while it has
+a jobs connection open on the workspace (one name may have several). When its
+last one closes, one 15-minute timer starts (no polling: the timer is the only
+mechanism); connecting again cancels it. Taking a story while the program has
+no connection open starts the same timer, if none is running, and after a
+Backpack restart each program holding a story gets a fresh 15 minutes, because
+no stream is open yet. When a timer fires, every story the program holds in
+that workspace goes back to the backlog in one query: still marked for
+automatic building, branch and pull request kept, holder, activity and
+workaround cleared as for any move back to the backlog, ranks untouched, and
+one status entry each. The entry's actor is `backpack`, the one time Backpack
+itself is the actor, and its reason names the program ("prog-a has been gone
+for 15 minutes"). Blocked or not makes no difference. If giving back fails, it
+is tried again after another 15 minutes, and a stopping server gives nothing
+back, because its streams ending is not a program leaving.
+
+A machine that loses power or network closes nothing, so Backpack counts it as
+connected until the operating system gives up on the connection, and its 15
+minutes start then; the program's own 10-minute rule is what prevents double
+building meanwhile.
+
+The program does its part: it stops building after 10 minutes without hearing
+anything (pings included) but keeps its work. Every list it receives, the first
+after a reconnect included, is the truth about what it holds: a story it is
+building that is not in `taken` (given back, or taken back, held or closed by a
+person, even while connected) is no longer its own, so it stops, keeps the
+work and does not report it. If the story is in `build` again it may take it
+and carry on from the kept branch; otherwise it leaves it. A late holder cannot report the story to review,
+because only the current holder may. These rules are in the API contract
+(`stream_jobs`). The 15 minutes is fixed, not configurable.
+
+Not built yet: review and planning jobs.
 
 ## How it will be built
 

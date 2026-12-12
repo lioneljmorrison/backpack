@@ -19,12 +19,18 @@ import (
 	"github.com/lioneljmorrison/backpack/internal/live"
 )
 
+// giveBackWait stands in for the 15 minutes a vanished program is given.
+const giveBackWait = 300 * time.Millisecond
+
 // jobsRig is a real board with workspace "demo", a hub fed by its changes,
 // and a server with two programs' tokens. Tokens are invented.
 type jobsRig struct {
 	b   *board.Board
 	hub *live.Hub
 	srv *httptest.Server
+
+	// gave is told of each program whose stories went back, after giveBackWait.
+	gave chan string
 
 	mu     sync.Mutex
 	tokens map[string]string
@@ -42,16 +48,23 @@ func newJobsRig(t *testing.T) *jobsRig {
 	}
 	hub := live.New()
 	b.OnChange(hub.Publish)
-	rig := &jobsRig{b: b, hub: hub, tokens: map[string]string{"bp_a": "prog-a", "bp_b": "prog-b"}}
+	rig := &jobsRig{b: b, hub: hub, gave: make(chan string, 16), tokens: map[string]string{"bp_a": "prog-a", "bp_b": "prog-b"}}
 	lookup := func(tok string) (string, bool, error) {
 		rig.mu.Lock()
 		defer rig.mu.Unlock()
 		a, ok := rig.tokens[tok]
 		return a, ok, nil
 	}
-	rig.srv = httptest.NewServer(New(map[string]health.Check{}, lookup, b, nil, hub))
+	programs := live.NewPrograms(func(ws, program string) error {
+		_, err := b.GiveBack(ws, program)
+		rig.gave <- program
+		return err
+	}, giveBackWait)
+	rig.srv = httptest.NewServer(New(map[string]health.Check{}, lookup, b, nil, hub, programs))
+	rig.srv.Config.RegisterOnShutdown(programs.Close)
 	rig.srv.Config.RegisterOnShutdown(hub.Close)
-	t.Cleanup(rig.srv.Close) // runs after the streams are closed
+	t.Cleanup(rig.srv.Close)  // runs after the streams are closed
+	t.Cleanup(programs.Close) // and after this: no wait outlives the test
 	return rig
 }
 

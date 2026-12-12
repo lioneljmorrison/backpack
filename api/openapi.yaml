@@ -157,8 +157,8 @@ paths:
       operationId: stream_jobs
       summary: Stream the jobs waiting for a program
       description: |
-        A Server-Sent Events stream for a program that builds stories by itself,
-        one connection per workspace. The program gets the whole list as soon as
+        A Server-Sent Events stream for a program that builds stories by itself;
+        a program opens one connection for each workspace it works in. The program gets the whole list as soon as
         it connects, and a new whole list each time it changes (nothing is sent
         when a change leaves the list as it was). Only build jobs exist so far:
         stories in the backlog that a person marked for automatic building and
@@ -183,6 +183,39 @@ paths:
         being joined a 409, both sent before the stream starts. `make join`
         runs in another process, so a program connected to a workspace that
         gets joined is not told: point it at the new workspace and restart it.
+
+        **Rules for a connecting program.** Backpack returns the stories of a
+        program that has gone, so a program must keep to these:
+
+        - Use its own token, with its own name (the token's actor is the name
+          stories are held under), and run one copy per name. Two copies under
+          one name share a name, so each would believe the other's stories
+          are its own.
+        - Keep this connection open for as long as it holds a story. Backpack
+          counts the program as present while at least one jobs connection of
+          its name is open on the workspace.
+        - Every list that arrives, the first after a reconnect included, is
+          the truth about what you hold. If a story you are building is not in
+          `taken`, stop building it, keep the work (the branch, the commits)
+          and do not report it: a move to review is refused unless you hold
+          the story. This happens while connected too (a person took it back,
+          put it on hold or closed it, or the 15 minutes ran out just as you
+          reconnected) and after a reconnect (Backpack gave it back while you
+          were away). If it is in `build` again, you may take it and carry on
+          from the kept work; if the take is refused because another program
+          holds it, or it is not in `build`, leave it alone.
+        - If no bytes at all (pings included) arrive for 10 minutes, stop
+          building, but keep the work (the branch, the commits), and keep
+          trying to reconnect. This is shorter than the 15 minutes below, so
+          a program that cannot hear Backpack stops before its story can be
+          handed to another.
+        - 15 minutes after a program's last jobs connection on a workspace
+          closes, or 15 minutes after it takes a story while it has none
+          open, its stories in that workspace go back to the backlog, still
+          marked for automatic building and with their branch, each with a
+          status entry in the log made by `backpack` that names the program.
+          Reconnecting before then cancels it. After Backpack restarts, each
+          program holding a story is given a fresh 15 minutes to connect.
       responses:
         "200":
           description: |
@@ -1827,7 +1860,7 @@ components:
         plan: { type: string }
         kind: { type: string, enum: [bug], description: "Absent unless the story is a bug" }
         auto_build: { type: boolean, description: "Present (true) only when a person marked the story for a program to build" }
-        taken_by: { type: string, description: "The caller that took the story to build it; present only while it is in progress, and cleared by every move out of it. Only the holder can send a taken story to review; anyone can hold or close it. A move to the backlog by anyone else also clears auto_build" }
+        taken_by: { type: string, description: "The caller that took the story to build it; present only while it is in progress, and cleared by every move out of it. Only the holder can send a taken story to review; anyone can hold or close it. A move to the backlog by anyone else also clears auto_build; Backpack's own return of a vanished program's story keeps it" }
         phase: { type: integer, description: "Absent for a story with no phase" }
         status: { $ref: "#/components/schemas/Status" }
         blocked: { type: boolean, description: "A story it depends on is not yet complete" }

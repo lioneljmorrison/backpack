@@ -311,6 +311,16 @@ func serve(cfg config) error {
 		hub.Publish(c)
 		x.Report(c)
 	})
+	// A program that has been gone for 15 minutes has its stories returned
+	// to the backlog. Stopping the server ends every stream, which is not a
+	// program going away. Shutdown hooks run in no set order, but a timer set
+	// by an ending stream is 15 minutes out and the process exits first, and
+	// Close stops them all anyway.
+	programs := live.NewPrograms(func(ws, program string) error {
+		_, err := b.GiveBack(ws, program)
+		return err
+	}, live.GiveBackAfter)
+	watchHolders(b, programs)
 	rebuild(x)
 	checks := map[string]health.Check{
 		"falkordb":  func(context.Context) error { return falkor.Ping(db) },
@@ -318,13 +328,14 @@ func serve(cfg config) error {
 	}
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           httpapi.New(checks, store.ActorFor, b, x, hub),
+		Handler:           httpapi.New(checks, store.ActorFor, b, x, hub, programs),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 	}
 	// Shutdown waits for open requests; live pages' streams never finish.
+	srv.RegisterOnShutdown(programs.Close)
 	srv.RegisterOnShutdown(hub.Close)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -364,4 +375,19 @@ func rebuild(x *search.Index) {
 		return
 	}
 	log.Print("search: index rebuilt")
+}
+
+// watchHolders gives every program holding a story a fresh 15 minutes to
+// connect, for after a restart: no program has a stream open yet. A failure
+// is logged and the service starts anyway; a program that reconnects and
+// leaves again is still covered.
+func watchHolders(b *board.Board, programs *live.Programs) {
+	hs, err := b.Holders()
+	if err != nil {
+		log.Printf("programs: listing the stories programs hold failed, those whose program is gone will stay taken: %v", err)
+		return
+	}
+	for _, h := range hs {
+		programs.Watch(h.Workspace, h.Program)
+	}
 }
