@@ -330,8 +330,22 @@ the mark as well, so a person's take-back stops a program from picking the
 story up again until the mark is set anew. The story page shows "Taken by"
 and a "Take back" button, and Where are we names the holder.
 
-Not built yet: telling a program that a marked story is ready, listing only
-marked stories, a lease on a taken story, or releasing a holder that has gone
+A program is told of work by **`GET /v1/workspaces/{ws}/jobs`**, a
+Server-Sent Events stream (one connection per workspace, bearer token). It gets
+the whole list at once (the stories marked and waiting, blocked ones left out,
+in delivery order, plus the stories it already holds) and a fresh whole list
+whenever either changes. There is no stored queue: the list is worked out from
+the board each time, and Backpack looks again after any change to the
+workspace, so no route to ready can be missed (an approval, a mark, a
+dependency finishing or removed, a story back from hold or from its holder).
+Nothing is lost while a program is away, because the first list on
+reconnecting is the full one. A client must treat the list as the state, not an
+event: it still takes the story, and a 409 means someone else won. It
+reconnects when the stream ends (it falls behind, its token is revoked, the
+server restarts) and treats a long silence, pings included (one every 25
+seconds), as a dead connection.
+
+Not built yet: review and planning jobs, a lease on a taken story, or releasing a holder that has gone
 away (a person takes it back).
 
 ## How it will be built
