@@ -37,11 +37,26 @@ type leanStory struct {
 	Release         *board.ReleaseRef     `json:"release,omitempty"`
 	UpstreamChanged *board.UpstreamRef    `json:"upstream_changed,omitempty"`
 	Attachments     []board.AttachmentRef `json:"attachments,omitempty"`
+	Question        *leanQuestion         `json:"question,omitempty"`
+}
+
+// leanQuestion is a story's question without who asked and answered, when,
+// and anything of Telegram's. It is read-only here: questions are asked and
+// answered over HTTP.
+type leanQuestion struct {
+	Text    string   `json:"text"`
+	Options []string `json:"options"`
+	State   string   `json:"state"`
+	Answer  string   `json:"answer,omitempty"`
 }
 
 // lean is the agent's view of s.
 func lean(s board.Story) leanStory {
-	return leanStory{
+	var q *leanQuestion
+	if s.Question != nil {
+		q = &leanQuestion{Text: s.Question.Text, Options: s.Question.Options, State: s.Question.State, Answer: s.Question.Answer}
+	}
+	return leanStory{Question: q,
 		ID: s.ID, Title: s.Title, Description: s.Description, Goal: s.Goal, Plan: s.Plan, Kind: s.Kind, AutoBuild: s.AutoBuild, TakenBy: s.TakenBy, FoundIn: s.FoundIn, StraightIn: s.StraightIn, Found: s.Found,
 		Phase: s.Phase, Status: s.Status, Blocked: s.Blocked, BlockedBy: s.BlockedBy, Blocks: s.Blocks,
 		HeldFrom: s.HeldFrom, HoldReason: s.HoldReason, Activity: s.Activity, WaitingOn: s.WaitingOn,

@@ -199,7 +199,8 @@ func (b *Board) SetStatus(ws, actor, id string, c StatusChange) (_ Story, err er
 		WITH w, s, waiting, dependents, from, n, rname, names, after, starts,
 			CASE WHEN from = 'merged' THEN $into
 				ELSE coalesce($into, CASE WHEN size(starts) = 1 THEN starts[0] END) END AS target
-		WITH w, s, waiting, dependents, from, n, rname, target, starts, after, CASE
+		WITH w, s, waiting, dependents, from, n, rname, target, starts, after,
+			from = 'on_hold' AND coalesce(s.q_state, '') = 'open' AS withdraw, CASE
 			WHEN $expect_pr IS NOT NULL AND coalesce(s.pr_url, '') <> $expect_pr THEN 'pr changed'
 			WHEN $take AND s.taken_by IS NOT NULL THEN 'taken'
 			WHEN $take AND from <> 'backlog' THEN 'not waiting'
@@ -232,10 +233,14 @@ func (b *Board) SetStatus(ws, actor, id string, c StatusChange) (_ Story, err er
 				s.workaround = CASE WHEN $to = 'backlog' THEN null WHEN $workaround = '' THEN s.workaround ELSE $workaround END,
 				s.auto_build = CASE WHEN $to = 'backlog' AND s.taken_by <> $actor THEN null ELSE s.auto_build END,
 				s.taken_by = CASE WHEN $take THEN $actor END,
-				w.next_log = n + CASE WHEN $workaround = '' THEN 1 ELSE 2 END
+				s.q_state = CASE WHEN withdraw THEN 'withdrawn' ELSE s.q_state END,
+				w.next_log = n + CASE WHEN $workaround = '' THEN 1 ELSE 2 END + CASE WHEN withdraw THEN 1 ELSE 0 END
 			CREATE (s)-[:LOGGED]->(:LogEntry {id: 'L-' + toString(n), at: $now, actor: $actor, kind: 'status',
 				from: from, to: $to, reason: $reason, branch: $branch, pr_url: $pr, commit: $commit,
 				into: CASE WHEN $to = 'merged' THEN target END})
+			FOREACH (__ IN CASE WHEN withdraw THEN [1] ELSE [] END |
+				CREATE (s)-[:LOGGED]->(:LogEntry {id: 'L-' + toString(n + 1), at: $now, actor: $actor, kind: 'note',
+					text: 'The open question was withdrawn: the story left hold without an answer'}))
 			FOREACH (__ IN CASE WHEN $workaround = '' THEN [] ELSE [1] END |
 				CREATE (s)-[:LOGGED]->(:LogEntry {id: 'L-' + toString(n + 1), at: $now, actor: $actor,
 					kind: 'decision', reason: $workaround, text: 'Started while blocked by ' +

@@ -1269,7 +1269,10 @@ paths:
         caller as the story's holder (see `taken_by`). Starting a blocked story needs
         a workaround, which is logged as a decision; a blocked story is never
         merged. Closing is refused while any story depends on this one. Every
-        change writes a status entry in the story's log.
+        change writes a status entry in the story's log. Resuming or closing a
+        story that is on hold for a question withdraws the question (its
+        state becomes `withdrawn`, with a note in the log), so it can no
+        longer be answered.
       requestBody:
         required: true
         content:
@@ -1290,6 +1293,89 @@ paths:
       responses:
         "200":
           description: The story as it is now
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Story" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /v1/workspaces/{ws}/stories/{id}/question:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/StoryID"
+    post:
+      operationId: ask_question
+      summary: Ask a person a question on a story
+      description: >-
+        For a decision that is a person's. Allowed on a story in the Backlog
+        or In progress; a story a program holds (`taken_by`) can be asked on
+        only by that program, as with sending it to review. The story goes On
+        hold with the question as the reason, its holder is cleared, and its
+        branch and automatic-build mark are kept. The question is logged on
+        the story (a status entry). Anything else is refused with 409,
+        including a story with a question already open. When Telegram is set
+        up (see the README) the person is also sent the question there, with a
+        button per option; the question can always be answered here or on the
+        story's page.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text, options]
+              additionalProperties: false
+              properties:
+                text: { type: string, maxLength: 1000, description: "The question; plain text" }
+                options:
+                  type: array
+                  minItems: 2
+                  maxItems: 8
+                  description: The choices, each a single line of at most 60 characters, all different
+                  items: { type: string, maxLength: 60 }
+      responses:
+        "200":
+          description: The story as it is now, on hold, with its question
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Story" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /v1/workspaces/{ws}/stories/{id}/answer:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/StoryID"
+    post:
+      operationId: answer_question
+      summary: Answer a story's open question
+      description: >-
+        Answers with one of the options or free text. The answer is logged on
+        the story as a decision ("question → answer", the reason saying it was
+        given over the API), the question is closed and the story returns to
+        the Backlog with its automatic-build mark and branch, ready for a
+        program to take again. Refused with 409 when the story has no open
+        question (none asked, already answered, or withdrawn because the story
+        was moved out of hold another way) or when `question` names a
+        question that is no longer the story's. One query: of two answers at
+        once only one goes through.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              description: Give `option` or `text`, not both
+              properties:
+                question: { type: string, description: "The id of the question being answered; when given, an answer to any other is refused" }
+                option: { type: integer, minimum: 0, description: "Which option, counted from 0, in the order the question lists them" }
+                text: { type: string, maxLength: 1000, description: "An answer in the person's own words; plain text" }
+      responses:
+        "200":
+          description: The story as it is now, back in the backlog
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Story" }
@@ -2053,6 +2139,7 @@ components:
         into: { type: string, description: "A merged story: the furthest branch it reached" }
         pr_url: { type: string }
         workaround: { type: string, description: "How it was started while blocked" }
+        question: { $ref: "#/components/schemas/Question" }
         upstream_changed:
           type: object
           description: >-
@@ -2204,15 +2291,36 @@ components:
           type: array
           description: Entries that correct this one
           items: { type: string }
+    Question:
+      type: object
+      description: >-
+        The last question asked on the story; absent when none was. A story has
+        at most one open: it is on hold for it. Answered, the story is back in
+        the backlog; withdrawn, a person moved it out of hold without an answer.
+      required: [id, text, options, asked_by, asked_at, state]
+      properties:
+        id: { type: string, description: "Names this question, so an answer to an older one is refused" }
+        text: { type: string }
+        options: { type: array, items: { type: string } }
+        asked_by: { type: string }
+        asked_at: { type: string, format: date-time }
+        state: { type: string, enum: [open, answered, withdrawn] }
+        answer: { type: string, description: "The option's text or the free text; once answered" }
+        answered_by: { type: string, description: "The caller who answered; `telegram` for an answer given in Telegram" }
+        answered_at: { type: string, format: date-time }
     Where:
       type: object
-      required: [phase, proposed, in_progress, in_review, on_hold, next, straight_in, unreleased, upstream_changed]
+      required: [phase, questions, proposed, in_progress, in_review, on_hold, next, straight_in, unreleased, upstream_changed]
       properties:
         phase:
           description: The first phase that is neither complete nor closed; null when there is none
           oneOf:
             - $ref: "#/components/schemas/Phase"
             - type: "null"
+        questions:
+          type: array
+          description: Stories on hold for an open question only a person can answer, in delivery order; listed here and not under on_hold
+          items: { $ref: "#/components/schemas/Story" }
         proposed:
           type: array
           description: What is waiting for a person to approve it

@@ -66,6 +66,20 @@ func TestEveryActionThatChangesTheJobListAnnouncesAChange(t *testing.T) {
 			},
 			func(t *testing.T, b *board.Board) { setStatus(t, b, "S-1", board.StatusChange{To: board.Backlog}) },
 			[]string{"S-1"}},
+		{"answering a question on a marked story",
+			func(t *testing.T, b *board.Board) {
+				mark(t, b, addStory(t, b, board.NewStory{Title: "A"}).ID)
+				if _, err := b.AskQuestion("demo", "tester", "S-1", board.NewQuestion{Text: "Which?", Options: []string{"One", "Two"}}); err != nil {
+					t.Fatal(err)
+				}
+			},
+			func(t *testing.T, b *board.Board) {
+				one := 0
+				if _, err := b.AnswerQuestion("demo", "tester", "S-1", board.Answer{Option: &one, Via: board.ViaPage}); err != nil {
+					t.Fatal(err)
+				}
+			},
+			[]string{"S-1"}},
 		{"the holder sending a story back",
 			func(t *testing.T, b *board.Board) {
 				mark(t, b, addStory(t, b, board.NewStory{Title: "A"}).ID)

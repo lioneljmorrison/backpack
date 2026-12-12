@@ -371,3 +371,42 @@ func TestGetStoryShowsWhoTookItAndTheAutomaticMark(t *testing.T) {
 		t.Fatalf("story %v", s)
 	}
 }
+
+func TestGetStoryShowsItsQuestionAndAnswer(t *testing.T) {
+	b, cs := connect(t)
+	addStory(t, b, "First")
+	if s := use(t, cs, "get_story", map[string]any{"workspace": "demo", "id": "S-1"}); s["question"] != nil {
+		t.Fatalf("story %v", s)
+	}
+	if _, err := b.AskQuestion("demo", "tester", "S-1", board.NewQuestion{Text: "Which?", Options: []string{"One", "Two"}}); err != nil {
+		t.Fatal(err)
+	}
+	q, _ := use(t, cs, "get_story", map[string]any{"workspace": "demo", "id": "S-1"})["question"].(map[string]any)
+	if q["text"] != "Which?" || q["state"] != "open" || len(q["options"].([]any)) != 2 || q["answer"] != nil {
+		t.Fatalf("question %v", q)
+	}
+	for _, leaked := range []string{"asked_by", "message_id", "answered_by"} {
+		if _, ok := q[leaked]; ok {
+			t.Fatalf("question shows %s: %v", leaked, q)
+		}
+	}
+	one := 1
+	if _, err := b.AnswerQuestion("demo", "tester", "S-1", board.Answer{Option: &one}); err != nil {
+		t.Fatal(err)
+	}
+	q, _ = use(t, cs, "get_story", map[string]any{"workspace": "demo", "id": "S-1"})["question"].(map[string]any)
+	if q["state"] != "answered" || q["answer"] != "Two" {
+		t.Fatalf("question %v", q)
+	}
+}
+
+func TestWhereAreWeSaysWhichStoriesWaitOnAnswer(t *testing.T) {
+	b, cs := connect(t)
+	addStory(t, b, "First")
+	if _, err := b.AskQuestion("demo", "tester", "S-1", board.NewQuestion{Text: "Which?", Options: []string{"One", "Two"}}); err != nil {
+		t.Fatal(err)
+	}
+	if w := say(t, cs, "where_are_we", map[string]any{"workspace": "demo"}); !strings.Contains(w, "Questions for a person:\n  S-1 First — Which? (One / Two)") {
+		t.Fatalf("where:\n%s", w)
+	}
+}

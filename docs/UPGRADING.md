@@ -175,6 +175,13 @@ nothing keeps working. What is new:
   with `found_in` and `follow_up_reason` goes ahead inside the phase, up to a
   limit. The MCP has no tool for it and `add_story` does not take
   `follow_up_reason`: an agent over MCP keeps proposing.
+- **Questions.** A story's builder can ask a person a question (HTTP
+  `POST .../stories/{id}/question`): the story goes on hold, and the person
+  answers on the story page (or in Telegram, when the board's owner has set it
+  up), which returns it to the backlog with its automatic-build mark. The
+  MCP shows the question in `get_story` and "where are we" lists open ones
+  under "Questions for a person", but has no tool to ask or answer. An agent
+  that cannot ask still puts a story on hold with `set_status` and a reason.
 - **Next follows the current phase.** `whats_next` is the top ready story in
   the current phase (the first neither complete nor closed), or the top ready
   story in the backlog when that phase has none. "Where are we" lists the

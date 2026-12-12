@@ -51,6 +51,9 @@ board that can be silently rewritten or left half-changed is worse than none.
   vanished program's story to the backlog (the reason names the program), and
   recording what GitHub's webhook reports (a merged pull request, a failed
   run). Those entries are logged as `backpack` (one constant in the code).
+  The second exception is an answer given in Telegram: the one person it is
+  set up for has no Backpack name there, so the entry is logged as `telegram`
+  (one constant in the code), and its reason says it was a button or a reply.
 - **A person approves work, once per story or once per phase.** An agent's
   story is Proposed until a person approves it. A person may instead approve a
   whole phase (S-98): the stories shown move to the Backlog and are marked to

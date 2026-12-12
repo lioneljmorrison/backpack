@@ -417,6 +417,47 @@ and carry on from the kept branch; otherwise it leaves it. A late holder cannot 
 because only the current holder may. These rules are in the API contract
 (`stream_jobs`). The 15 minutes is fixed, not configurable.
 
+**Questions for a person (S-99).** A decision that is a person's, not a
+program's, used to stop the story with nothing to say who was needed. Now
+whoever is building it **asks**: `POST .../stories/{id}/question {text,
+options}` (HTTP only; the MCP shows the question in `get_story` and "where are
+we" but has no tool to ask or answer). Two to eight options, each one line of
+at most 60 characters, all different; the text at most 1000. It is allowed on
+a story in the Backlog or In progress, and a story a program holds can be
+asked on only by that program (as with review). In one query the story goes
+On hold with the question as the reason (`held_from` says where it was), its
+holder and activity are cleared, its branch and `auto_build` mark are kept,
+and a status entry is logged. Any other status, or a story with a question
+already open, is a 409.
+
+A person **answers** with `POST .../stories/{id}/answer`, with an `option`
+(counted from 0) or free text (at most 1000 characters, plain text), from the
+story page (a button per option and a text box) or, when set up, Telegram
+(below). In one query: a decision is logged ("question → answer", its reason
+saying how it was given: over the API, on the story page, or by a button or
+reply in Telegram), the question closes, and the story returns to the Backlog
+with its mark and branch, so the job stream shows it again. An answer to a
+question that is not open is a 409, so of two answers at once one wins. Every
+answer can name the question's id; the page and Telegram always do, so a
+stale page or button for an older question on the same story is refused
+instead of answering the newer one.
+
+What a story's question is is kept on the story itself (`q_*` properties), not
+as nodes: one question is open at a time and the older ones live on in the
+log, so nothing needs a new node, edge or index (looking a question up by its
+id or Telegram message scans the stories, which is cheap at this size). So no
+migration. A join copies the properties with the story.
+
+**A question left open when a person moves the story.** The one other way out
+of hold is `set_status` (resume or close), and it now **withdraws** the open
+question in the same query: its state becomes `withdrawn`, a note says so in
+the log, and it can no longer be answered (409). Resuming or closing a story
+that is on hold for another reason is unchanged. A withdrawn question stays
+shown on the story page as no longer needed.
+
+"Where are we" gains a list of open questions, ahead of everything else that
+waits on a person; those stories are listed there and not again under On hold.
+
 Not built yet: review and planning jobs.
 
 ## How it will be built
