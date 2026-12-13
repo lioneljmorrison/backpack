@@ -15,6 +15,8 @@ type Phase struct {
 	Title       string `json:"title"`
 	Description string `json:"description"`
 	Goals       []Goal `json:"goals"`
+	// Attachments are the files kept on the phase; none, none listed.
+	Attachments []AttachmentRef `json:"attachments,omitempty"`
 	// StoriesTotal leaves out closed stories.
 	StoriesTotal    int `json:"stories_total"`
 	StoriesComplete int `json:"stories_complete"`
@@ -23,11 +25,29 @@ type Phase struct {
 	Complete bool `json:"complete"`
 	// GoalsMetEarly flags a phase whose goals are all met while some of its
 	// stories are still open: something may have gone sideways.
-	GoalsMetEarly bool   `json:"goals_met_early"`
-	CreatedBy     string `json:"created_by"`
-	CreatedAt     string `json:"created_at"`
-	UpdatedBy     string `json:"updated_by,omitempty"`
-	UpdatedAt     string `json:"updated_at,omitempty"`
+	GoalsMetEarly bool `json:"goals_met_early"`
+	// Closed phases are skipped when choosing the current phase and take no
+	// new stories. Closing does not make a phase complete.
+	Closed   bool   `json:"closed"`
+	ClosedBy string `json:"closed_by,omitempty"`
+	ClosedAt string `json:"closed_at,omitempty"`
+	// Approval is set while a person's approval of the whole phase stands;
+	// none before it, and none once withdrawn.
+	Approval  *Approval `json:"approval,omitempty"`
+	CreatedBy string    `json:"created_by"`
+	CreatedAt string    `json:"created_at"`
+	UpdatedBy string    `json:"updated_by,omitempty"`
+	UpdatedAt string    `json:"updated_at,omitempty"`
+}
+
+// Approval records who approved a phase and when, how many follow-up stories
+// may go ahead inside it without a person (Limit), and how many have since
+// this approval (FollowUps).
+type Approval struct {
+	By        string `json:"by"`
+	At        string `json:"at"`
+	Limit     int    `json:"follow_up_limit"`
+	FollowUps int    `json:"follow_ups"`
 }
 
 // Goal is one outcome a phase commits to.
@@ -45,6 +65,8 @@ type Goal struct {
 type PhasePatch struct {
 	Title       *string `json:"title"`
 	Description *string `json:"description"`
+	// Closed true closes the phase and false reopens it.
+	Closed *bool `json:"closed"`
 }
 
 // AddPhase appends a phase, numbered after the last one.
@@ -85,7 +107,24 @@ func (b *Board) Phases(ws string) ([]Phase, error) {
 	return phases(g, 0)
 }
 
-// UpdatePhase edits a phase's title or description. Each field that changes
+// Phase reads one phase by number.
+func (b *Board) Phase(ws string, number int) (Phase, error) {
+	g, err := b.workspace(ws)
+	if err != nil {
+		return Phase{}, err
+	}
+	ps, err := phases(g, number)
+	if err != nil {
+		return Phase{}, err
+	}
+	if len(ps) == 0 {
+		return Phase{}, refuse(NotFound, "no phase %d", number)
+	}
+	return ps[0], nil
+}
+
+// UpdatePhase edits a phase's title or description, or closes or reopens it.
+// Each field that changes
 // is logged on the phase with its old and new value.
 func (b *Board) UpdatePhase(ws, actor string, number int, patch PhasePatch) (_ Phase, err error) {
 	defer func() { b.changed(err, Change{ws, KindPhase, phaseID(number)}) }()
@@ -102,22 +141,31 @@ func (b *Board) UpdatePhase(ws, actor string, number int, patch PhasePatch) (_ P
 	// One query: the edits are what differs from the stored values, the log
 	// entries take a block of ids from next_log, and the phase changes with
 	// them. A phase that does not exist matches nothing.
+	var closed any
+	if patch.Closed != nil {
+		closed = *patch.Closed
+	}
 	res, err := g.Query(`
 		MATCH (w:Workspace), (p:Phase {number: $n})
 		WITH w, p, coalesce(w.next_log, 1) AS first,
 			[x IN [{field: 'title', before: p.title, after: $title},
-				{field: 'description', before: coalesce(p.description, ''), after: $description}]
+				{field: 'description', before: coalesce(p.description, ''), after: $description},
+				{field: 'closed', before: CASE WHEN p.closed_at IS NULL THEN 'open' ELSE 'closed' END,
+					after: CASE WHEN $closed IS NULL THEN null WHEN $closed THEN 'closed' ELSE 'open' END}]
 				WHERE x.after IS NOT NULL AND x.after <> x.before] AS edits
+		WITH w, p, first, edits, size([x IN edits WHERE x.field = 'closed']) > 0 AS flips
 		SET w.next_log = first + size(edits),
 			p.title = coalesce($title, p.title),
 			p.description = coalesce($description, p.description),
+			p.closed_by = CASE WHEN NOT flips THEN p.closed_by WHEN $closed THEN $actor END,
+			p.closed_at = CASE WHEN NOT flips THEN p.closed_at WHEN $closed THEN $now END,
 			p.updated_by = $actor, p.updated_at = $now
 		FOREACH (i IN range(0, size(edits) - 1) |
 			CREATE (p)-[:LOGGED]->(:LogEntry {id: 'L-' + toString(first + i), at: $now, actor: $actor, kind: 'edit',
 				field: edits[i].field, from: edits[i].before, to: edits[i].after}))
 		RETURN p.number`,
 		map[string]any{"n": number, "title": opt(patch.Title), "description": opt(patch.Description),
-			"actor": actor, "now": now()}, nil)
+			"closed": closed, "actor": actor, "now": now()}, nil)
 	if err != nil {
 		return Phase{}, fmt.Errorf("update phase: %w", err)
 	}
@@ -200,16 +248,28 @@ func (b *Board) UpdateGoal(ws, actor, id, text string) (_ Goal, err error) {
 		Met: str(r, "met_at") != "", MetBy: str(r, "met_by"), MetAt: str(r, "met_at")}, nil
 }
 
-// SetGoalMet marks a goal met, recording who marked it, or unmarks it.
-func (b *Board) SetGoalMet(ws, actor, id string, met bool) (Goal, error) {
+// SetGoalMet marks a goal met, recording who marked it, or unmarks it. A
+// change is logged on the goal; setting what it already is changes and logs
+// nothing.
+func (b *Board) SetGoalMet(ws, actor, id string, met bool) (_ Goal, err error) {
+	var phase int
+	defer func() { b.changed(err, Change{ws, KindPhase, phaseID(phase)}) }()
 	g, err := b.workspace(ws)
 	if err != nil {
 		return Goal{}, err
 	}
 	res, err := g.Query(`
-		MATCH (goal:Goal {id: $id})
-		SET goal.met_by = CASE WHEN $met THEN $actor END, goal.met_at = CASE WHEN $met THEN $now END
-		RETURN goal.id AS id, goal.text AS text, goal.created_by AS by, goal.created_at AS at,
+		MATCH (w:Workspace), (p:Phase)-[:HAS_GOAL]->(goal:Goal {id: $id})
+		WITH w, p, goal, coalesce(w.next_log, 1) AS first, goal.met_at IS NOT NULL AS was,
+			CASE WHEN (goal.met_at IS NOT NULL) <> $met THEN [1] ELSE [] END AS edits
+		SET w.next_log = first + size(edits),
+			goal.met_by = CASE WHEN size(edits) = 0 THEN goal.met_by WHEN $met THEN $actor END,
+			goal.met_at = CASE WHEN size(edits) = 0 THEN goal.met_at WHEN $met THEN $now END
+		FOREACH (_ IN edits |
+			CREATE (goal)-[:LOGGED]->(:LogEntry {id: 'L-' + toString(first), at: $now, actor: $actor, kind: 'edit',
+				field: 'met', from: CASE WHEN was THEN 'met' ELSE 'not met' END,
+				to: CASE WHEN $met THEN 'met' ELSE 'not met' END}))
+		RETURN p.number AS phase, goal.id AS id, goal.text AS text, goal.created_by AS by, goal.created_at AS at,
 			goal.met_by AS met_by, goal.met_at AS met_at`,
 		map[string]any{"id": id, "met": met, "actor": actor, "now": now()}, nil)
 	if err != nil {
@@ -219,6 +279,7 @@ func (b *Board) SetGoalMet(ws, actor, id string, met bool) (Goal, error) {
 		return Goal{}, refuse(NotFound, "no goal %q", id)
 	}
 	r := res.Record()
+	phase = num(r, "phase")
 	return Goal{ID: str(r, "id"), Text: str(r, "text"), CreatedBy: str(r, "by"), CreatedAt: str(r, "at"),
 		Met: met, MetBy: str(r, "met_by"), MetAt: str(r, "met_at")}, nil
 }
@@ -233,9 +294,14 @@ func phases(g *falkordb.Graph, n int) ([]Phase, error) {
 		OPTIONAL MATCH (p)-[:HAS_GOAL]->(goal:Goal)
 		WITH p, total, done, collect({id: goal.id, text: goal.text, by: goal.created_by, at: goal.created_at,
 			met_by: goal.met_by, met_at: goal.met_at}) AS goals
+		OPTIONAL MATCH (p)-[:HAS_ATTACHMENT]->(at:Attachment)
+		WITH p, total, done, goals, collect(CASE WHEN at IS NULL THEN null ELSE {id: at.id, name: at.name, type: at.type, size: at.size} END) AS attachments
 		RETURN p.number AS number, p.title AS title, p.description AS description,
 			p.created_by AS by, p.created_at AS at,
-			p.updated_by AS updated_by, p.updated_at AS updated_at, goals, total, done
+			p.updated_by AS updated_by, p.updated_at AS updated_at,
+			p.closed_by AS closed_by, p.closed_at AS closed_at,
+			p.approved_by AS approved_by, p.approved_at AS approved_at,
+			p.follow_up_limit AS follow_up_limit, p.follow_ups AS follow_ups, goals, attachments, total, done
 		ORDER BY p.number`,
 		map[string]any{"n": n, "complete": complete}, nil)
 	if err != nil {
@@ -247,7 +313,13 @@ func phases(g *falkordb.Graph, n int) ([]Phase, error) {
 		p := Phase{Number: num(r, "number"), Title: str(r, "title"), Description: str(r, "description"),
 			CreatedBy: str(r, "by"), CreatedAt: str(r, "at"),
 			UpdatedBy: str(r, "updated_by"), UpdatedAt: str(r, "updated_at"), Goals: []Goal{},
-			StoriesTotal: num(r, "total"), StoriesComplete: num(r, "done")}
+			StoriesTotal: num(r, "total"), StoriesComplete: num(r, "done"),
+			Closed: str(r, "closed_at") != "", ClosedBy: str(r, "closed_by"), ClosedAt: str(r, "closed_at"),
+			Attachments: attachmentRefs(maps(r, "attachments"))}
+		if str(r, "approved_at") != "" {
+			p.Approval = &Approval{By: str(r, "approved_by"), At: str(r, "approved_at"),
+				Limit: num(r, "follow_up_limit"), FollowUps: num(r, "follow_ups")}
+		}
 		raw, _ := r.Get("goals")
 		list, _ := raw.([]any)
 		for _, x := range list {

@@ -58,6 +58,9 @@ description, goals and stories. Phases are numbered in order.
 - Its goals are listed alongside, each marked as met when it is. If every goal
   is met while stories are still open, Backpack flags the phase: something may
   have gone sideways.
+- A phase can be **closed** (and reopened) when it will not be finished: it
+  takes no new stories and is skipped when choosing the current phase.
+- A story can be moved into, between or out of phases.
 
 **Stories.** Each story has:
 - a description, a goal and a plan;
@@ -163,8 +166,10 @@ fixed with a correction that points to the entry it corrects. That lets an
 agent see what was done in which commit, and what was later found wrong.
 
 **Two quick reads.**
-- **What's next:** the highest-ranked backlog story whose dependencies are all
-  complete, with its description, goal and plan. It reads nothing else. With
+- **What's next:** the top backlog story whose dependencies are all complete,
+  with its description, goal and plan: the top one in the current phase if it
+  has one, otherwise the highest-ranked in the backlog ("Next follows the
+  current phase" below). With
   a `repo` (MCP `whats_next`, `GET .../next?repo=`) it is the top ready story
   in that repository, even when another repository's story ranks higher; a
   story blocked by unfinished work in another repository is still blocked, and
@@ -174,7 +179,7 @@ agent see what was done in which commit, and what was later found wrong.
   - the current phase and how far along it is;
   - what is in progress and what each story is doing;
   - what is in review;
-  - the next three in the backlog;
+  - the next three in the backlog, the current phase's ready stories first;
   - what is merged into the release branch and waiting for a release. The
     text shows one line, the count and the latest three (last in delivery
     order), for example `Merged, waiting for a release: 12 (latest: S-9 …,
@@ -242,6 +247,286 @@ the page sends the move in the background and swaps in the board the server
 returns, so the page does not reload. If something is typed on the page, or
 the reply is not the board (signed out), it falls back to a plain form post.
 
+**Attachments.** A story, an idea or a phase can carry files: images (PNG,
+JPEG, GIF, WebP) and markdown (`.md`) files, such as a screenshot of a bug or
+a design note too long for a description. Each is at most 10 MiB, and any
+other type, SVG included, is refused (SVG can run script when a browser
+opens it). The type is read from the file's bytes, never from its name or from
+what the sender claims; a markdown file must be valid text with none of the
+control characters other text refuses. A file's name is plain text of at most
+255 bytes with no `/` or `\`. Over HTTP the upload's file name loses any folder part first
+(Go's multipart reader keeps only the last element), so `dir/a.png` is stored
+as `a.png`; a name sent through MCP is checked as given.
+
+Adding a file to a story or a phase writes a log line saying who attached
+what, and removing one writes a line saying who removed which file name (never
+the content). An idea has no log, so it gets none. Reads of the story, idea
+or phase list its attachments (`id`, `name`, `type`, `size`), and leave the
+list out when there are none, like every other empty field in an agent's
+answer. Removing an attachment deletes its bytes for good: only the log keeps
+a trace. Joining workspaces carries the attachments and renumbers their
+`A-n` ids like any other id; the files themselves are shared, so none moves.
+
+Files are served only to a signed-in caller, with headers that keep a
+browser from running them (`X-Content-Type-Options: nosniff`, and
+`Content-Security-Policy: default-src 'none'; sandbox`) and every cache from
+keeping them (`Cache-Control: private, no-store`). No address ends in a file
+extension, because the service sits behind Cloudflare, which caches by
+extension. A markdown file is also sent as a download
+(`Content-Disposition: attachment`).
+
+On the web pages (S-87), the story, idea and phase pages each have an
+Attachments section: a file picker to attach, images shown as thumbnails that
+open full size, markdown files as download links (markdown is not rendered),
+and a Remove button on each. The pages fetch a file from
+`GET /w/{ws}/attachments/{aid}`, which reads the sign-in cookie (an `<img>`
+cannot send a bearer header) and sends the same locked-down headers as the
+API. Attach and remove are form posts to `/w/{ws}/{stories|ideas|phases}/{id}/attachments`
+and `.../attachments/{aid}/remove`, under the same 10 MiB limit and longer
+deadline, behind the same cross-site protection as every other form. A refusal
+shows at the top of the page like any other action's. The code that reads the
+file part and sends the headers is shared with the API (`internal/transfer`).
+The Ideas page does not update live on its own (it never has); the story and
+phase pages do.
+
+Over MCP (S-88), `get_attachment {workspace, id}` is a menu tool: it answers
+with the file itself, markdown as text and an image as MCP image content the
+agent can look at (it builds its own result, since the other tools answer with
+one text block of JSON). `attach_markdown {item, name, text}` and
+`remove_attachment {id}` are on-request changes, run through `batch`. `item` is
+`S-n`, `I-n` or a bare phase number, and both call the same board functions as
+the API, so the type rules and the one-query write are the same. An agent
+cannot send an image over MCP (bytes as JSON text would be clumsy), so an image
+is uploaded to the HTTP route with a token (`docs/ADOPTING.md`). A note is JSON
+in the request, and JSON can double its size, so the MCP handler's body limit
+is raised from the library's 4 MiB to twice the largest attachment plus 1 MiB.
+
+Known limits: 10 MiB a file; only the four image types and `.md`; no
+renaming or replacing (remove and attach again); removing deletes the bytes
+and cannot be undone; an upload or download has five minutes, longer than the
+server's usual 30 seconds; the files volume is not in the search index.
+
+### Programs and jobs
+
+A person can mark a story **Build automatically** (the story page, or `PATCH`
+`auto_build`). The mark means a program may take the story and build it. It is
+set by a person, or by a phase a person approved (below): adding a story, a
+straight-in bug included, never marks it, and an agent over MCP never can. MCP
+is unchanged here (the mark and the holder are readable in `get_story`, and the
+mark can be set through the API or the page).
+
+**Approving a phase (S-98).** Approving every story and marking each to build
+made the person the bottleneck, and every problem found while building would
+add to it. A person approves a *phase* once, with `POST .../phases/{n}/approve`
+(or the phase page's "Approve and build"), sending the ids of the stories they
+were shown and an optional `follow_up_limit` (default 10, 0 to 100). In one
+query: every named story must belong to the phase and be Proposed or Backlog,
+or the whole request is refused (409, naming them) and nothing changes;
+Proposed ones move to Backlog (the ordinary status entry, ranks and
+dependencies untouched, as any approval) and all named get the `auto_build`
+mark; the phase records `approved_by`, `approved_at`, `follow_up_limit` and a
+count `follow_ups` of 0, and gets a note in its log. A closed or complete phase
+is refused. Approving again (new stories, or the limit was reached) starts the
+count afresh; an empty list approves for follow-ups only. `POST
+.../phases/{n}/withdraw` removes the approval at any time: no more follow-ups
+go ahead, and stories already marked keep their mark. Both are HTTP and page
+only, like the mark; the HTTP `batch` route passes them on as the caller (a
+person's own token), and the MCP has no tool or action for them.
+
+A **follow-up** is a story found while building, added over HTTP by a program
+with `found_in` and `follow_up_reason`. In one query that also counts it: when
+the found-in story is in an approved, open phase whose count is under its
+limit, the story goes into that phase straight into the Backlog, marked, and
+the count rises (so two at once cannot both take the last place); the reason
+is logged as a decision by the caller. Otherwise (not approved, withdrawn,
+limit reached, phase since closed) it is added Proposed, as an agent's story
+is, in the phase the caller named or else the found-in story's phase when that is open (so it shows in the phase page's approval list, and approving again
+sends it ahead), and its reason is logged; it is never refused for that or lost, and the
+answer's `status` says which. A story with no `follow_up_reason` is added as
+before. The reason without `found_in` is a 400. It ranks right after the story
+it was found in unless `before` or `after` is given: it is the work found
+while building that story, so it is next to it, and a new story has no
+dependencies to break the ordering rule. The MCP's `add_story` does not accept
+the field (its schema refuses it, and so does `batch`); an agent over MCP keeps
+proposing. A story that becomes ready this way reaches the job stream like any
+other, because every change to the workspace makes it look again.
+
+A program **takes** a story with the ordinary status route:
+`POST .../stories/{id}/status {"to": "in_progress", "take": true}`. The take
+and the move to In progress are one query, so when several programs ask at once
+one wins and the rest get a 409 (not marked, not waiting in the backlog, blocked,
+or already taken). A take never carries a workaround, so a blocked story is
+never taken. The winner is recorded as `taken_by` and the move is one ordinary
+status entry in the log. A story started any other way has no holder.
+
+The holder is cleared by every move out of In progress (review, back to the
+backlog, hold, close). While a story is taken, only its holder can send it to
+review; anyone can put it on hold or close it. Sending it back to the backlog
+by the holder keeps the mark, so it can be taken again; by anyone else clears
+the mark as well, so a person's take-back stops a program from picking the
+story up again until the mark is set anew. (Backpack's own return of a
+vanished program's story, below, keeps the mark.) The story page shows "Taken by"
+and a "Take back" button, and Where are we names the holder.
+
+A program is told of work by **`GET /v1/workspaces/{ws}/jobs`**, a
+Server-Sent Events stream (a program opens one connection for each workspace it works in; bearer token). It gets
+the whole list at once and a fresh whole list whenever it changes. `build`
+lists stories marked and waiting, with blocked stories left out, in delivery
+order. `taken` lists the stories the program already holds. `review` lists
+stories this program sent to review, in rank order. Each review entry carries
+the story id and, after a failed run, the latest `checks_failed` note. The same
+text is readable on the story and clears on leaving review. A story gone from
+`review` has merged or been moved: read it to see which. All three lists are
+present even when empty. Migration 12 recovers the sender of each story
+already in review from its latest logged move into review; a story with no such
+log entry is left as it was. The list is worked out
+from the board each time, and Backpack looks again after any change to the
+workspace, so no route to ready can be missed (an approval, a mark, a
+dependency finishing or removed, a story back from hold or from its holder).
+The first list on reconnecting shows the board's current state. The client
+still takes the story, and a 409 means someone else won. It
+reconnects when the stream ends (it falls behind, its token is revoked, the
+server restarts) and treats a long silence, pings included (one every 25
+seconds, whatever else is sent), as a dead connection. `make join` runs in
+another process, so a program connected to a workspace that gets joined is not
+told: it points at the new workspace and restarts.
+
+**A program that vanishes.** Backpack counts a program as present while it has
+a jobs connection open on the workspace (one name may have several). When its
+last one closes, one 15-minute timer starts (no polling: the timer is the only
+mechanism); connecting again cancels it. Taking a story while the program has
+no connection open starts the same timer, if none is running, and after a
+Backpack restart each program holding a story gets a fresh 15 minutes, because
+no stream is open yet. When a timer fires, every story the program holds in
+that workspace goes back to the backlog in one query: still marked for
+automatic building, branch and pull request kept, holder, activity and
+workaround cleared as for any move back to the backlog, ranks untouched, and
+one status entry each. The entry's actor is `backpack`, the name Backpack
+itself acts under (the owner agreed to it; the GitHub webhook, decision 4
+above, is the other time), and its reason names the program ("prog-a has been gone
+for 15 minutes"). Blocked or not makes no difference. If giving back fails, it
+is tried again after another 15 minutes, and a stopping server gives nothing
+back, because its streams ending is not a program leaving.
+
+A machine that loses power or network closes nothing, so Backpack counts it as
+connected until the operating system gives up on the connection, and its 15
+minutes start then; the program's own 10-minute rule is what prevents double
+building meanwhile.
+
+The program does its part: it stops building after 10 minutes without hearing
+anything (pings included) but keeps its work. Every list it receives, the first
+after a reconnect included, is the truth about what it holds: a story it is
+building that is not in `taken` (given back, or taken back, held or closed by a
+person, even while connected) is no longer its own, so it stops, keeps the
+work and does not report it. If the story is in `build` again it may take it
+and carry on from the kept branch; otherwise it leaves it. A late holder cannot report the story to review,
+because only the current holder may. These rules are in the API contract
+(`stream_jobs`). The 15 minutes is fixed, not configurable.
+
+**Questions for a person (S-99).** A decision that is a person's, not a
+program's, used to stop the story with nothing to say who was needed. Now
+whoever is building it **asks**: `POST .../stories/{id}/question {text,
+options}` (HTTP only; the MCP shows the question in `get_story` and "where are
+we" but has no tool to ask or answer). Two to eight options, each one line of
+at most 60 characters, all different; the text at most 1000. It is allowed on
+a story in the Backlog or In progress, and a story a program holds can be
+asked on only by that program (as with review). In one query the story goes
+On hold with the question as the reason (`held_from` says where it was), its
+holder and activity are cleared, its branch and `auto_build` mark are kept,
+and a status entry is logged. Any other status, or a story with a question
+already open, is a 409.
+
+A person **answers** with `POST .../stories/{id}/answer`, with an `option`
+(counted from 0) or free text (at most 1000 characters, plain text), from the
+story page (a button per option and a text box) or, when set up, Telegram
+(below). In one query: a decision is logged ("question → answer", its reason
+saying how it was given: over the API, on the story page, or by a button or
+reply in Telegram), the question closes, and the story returns to the Backlog
+with its mark and branch, so the job stream shows it again. An answer to a
+question that is not open is a 409, so of two answers at once one wins. Every
+answer can name the question's id; the page and Telegram always do, so a
+stale page or button for an older question on the same story is refused
+instead of answering the newer one.
+
+What a story's question is is kept on the story itself (`q_*` properties), not
+as nodes: one question is open at a time and the older ones live on in the
+log, so nothing needs a new node, edge or index (looking a question up by its
+id or Telegram message scans the stories, which is cheap at this size). So no
+migration. A join copies the properties with the story.
+
+**A question left open when a person moves the story.** The one other way out
+of hold is `set_status` (resume or close), and it now **withdraws** the open
+question in the same query: its state becomes `withdrawn`, a note says so in
+the log, and it can no longer be answered (409). Resuming or closing a story
+that is on hold for another reason is unchanged. A withdrawn question stays
+shown on the story page as no longer needed.
+
+"Where are we" gains a list of open questions, ahead of everything else that
+waits on a person; those stories are listed there and not again under On hold.
+
+**Telegram (S-99).** A question that waits only on the story page waits until
+the person looks, so it can also reach them in Telegram (Google Chat was ruled
+out: its webhooks only send, and replies need a paid Workspace plus a billed
+cloud project). It lives in its own small package, `internal/telegram`, with the
+standard library only, and is **off** unless `BACKPACK_TELEGRAM_BOT_TOKEN` and
+`BACKPACK_TELEGRAM_USER_ID` are both set; then `BACKPACK_PUBLIC_URL` (https, no
+credentials or query) is required, and a missing or malformed one stops Backpack
+at start with a message naming it. The person creates the bot and sets the
+values (README); nothing else is configured by hand.
+
+- **Webhook.** At start, in the background, Backpack calls `setWebhook` with
+  `<public url>/v1/telegram`, a secret and `allowed_updates` of `message` and
+  `callback_query`, retrying with a wait that grows from 1 s to 5 minutes; it
+  serves normally while Telegram is down. The secret is the hex HMAC-SHA256 of a
+  fixed label under the token, so there is nothing to keep or lose.
+- **Sending.** When a question is asked, the story's change event wakes the
+  sender (event-driven and timers only: no polling of the board). It sends the
+  story's **title, the question and one button per option** to the person's
+  chat, with no other board content and no formatting. A button's data is the
+  question's random id and the option's number (at most 64 bytes, never names).
+  Sending happens after the change and never inside or delaying the request.
+  The message's number is stored with the question; a question with no message
+  yet is *unsent* on the board, is retried with the growing wait (a `retry_after`
+  from Telegram is honoured, a refusal Telegram would repeat, such as a blocked
+  bot, is logged and left) and is sent after a restart, which looks for
+  every unsent question once. A question already answered is never sent.
+- **Receiving.** `POST /v1/telegram` is outside the bearer token. In order: off
+  is 404; the body is capped at 256 KiB; `X-Telegram-Bot-Api-Secret-Token` is
+  compared in constant time before anything is parsed (401); then only an
+  update whose sender is the configured user *and* whose chat is that user's
+  private chat counts, and anything else (another user, a group the bot was
+  added to) is a 2xx that changes nothing. A button press answers that question
+  with that option; a **reply to the question's message** answers it in free
+  text; any other message gets a one-line hint at most. Every press is answered
+  to Telegram, so the button stops spinning. An answer goes through the board
+  like any other, so a repeated or racing update answers once and the rest are
+  told it is no longer open (2xx). A failing database is a 5xx, so Telegram
+  sends the update again.
+- **The actor.** The person Telegram is set up for has no Backpack name there,
+  so the log names the channel: the actor is `telegram` (the second exception
+  to "every change names its actor", beside `backpack`; the standard says so),
+  and the decision's reason says whether it was a button or a reply.
+- **Once answered anywhere** (here, on the page, or withdrawn because the story
+  was moved) the sender edits the message to show the answer, or that it is no
+  longer needed, and removes the buttons. A failed edit is tried a few times,
+  then logged and dropped (the board remembers it was given up on).
+- **The token is a secret.** Telegram's URL contains it and Go's `net/http` puts
+  the URL in its errors, so requests are made in one place, which drops the URL
+  from every error and cuts the token out of what is left, follows no redirect,
+  and never echoes a response's body. The token is not on a command line and
+  is never logged, shown on a page or put in an answer. Text from outside (an
+  update's data, a description from Telegram) is logged quoted.
+
+Known limits: one person, one chat; a question sent twice if Backpack stops
+between Telegram accepting it and the board recording its message number; a
+reply must be to the question's own message; an answer in Telegram cannot use
+characters the board does not store (a hint says so); the hint sends nothing
+to anyone but the configured person. `make join` runs in another
+process and announces nothing to a running Backpack, so a question a join
+brought over before it was sent goes out at the next start.
+
+Not built yet: review and planning jobs.
+
 ## How it will be built
 
 - **A Go service with three ways in:** an **MCP server** for AI agents, an
@@ -256,6 +541,10 @@ the reply is not the board (signed out), it falls back to a plain form post.
   built-in model running on our own machine, so no project's content is sent to
   an outside service. It is only an index built from FalkorDB, and can be
   rebuilt from it at any time.
+- **Files:** attachment bytes live on disk in their own Docker volume
+  (`backpack-files`), one file per attachment under a random key; the graph
+  holds the names and links. A backup of the board is FalkorDB's data **and**
+  that volume.
 - **Access:** every request carries a token. Each token belongs to an actor, a
   person or an agent, and every change records its actor. There is one person
   today. Logins for more people can be added later without changing the
@@ -288,6 +577,30 @@ Each slice is its own branch and pull request into `dev`.
 8. **The UI.** Web pages served by Backpack itself: sign in with a token,
    see the board, then act on it. Tracked in Backpack as the Visual UI phase.
 
+**Next follows the current phase** (2026-11-26, S-85). Rank is still the order
+inside a phase, and only dependencies constrain rank across phases (a later
+phase's story may rank above earlier ones). But what is *next* now prefers the
+current phase: `Next` (`whats_next`, `GET /next`, the board header) is the top
+ready backlog story (nothing blocking it) in the current phase, the first phase
+that is neither complete nor closed. With no ready story there, or no current
+phase (including every phase closed), it falls back to the top ready story in
+the whole backlog. "Where are we" lists the current phase's ready stories first
+in rank order, then fills up to three from the backlog by rank, blocked stories
+included, without repeats. The phase page's own "next" mark is unchanged.
+
+**The phase page** (2026-11-26, S-84). `/w/{ws}/phases` is an index: each
+phase's number, title, tags (Complete, Goals met, Closed), progress and a link,
+and a form to create a phase. `/w/{ws}/phases/{n}` is the phase itself: edit
+its title and description, add and edit goals and mark them met, close or
+reopen it, see **what is left** (its stories that are not complete or closed,
+in delivery order, each with its status and the stories blocking it, and the
+next ready backlog story marked: the same "blocked" the board uses), see what
+is done, and add stories with a checklist of the open stories that have no
+phase. The checklist moves each story through the board's phase move (one
+query each); a move the board refuses (the dependency rule, a closed phase)
+is reported and does not stop the rest, as with approving proposals. Both
+pages refresh live. `GET /v1/workspaces/{ws}/phases/{n}` reads one phase.
+
 **Out of scope, each needing its own approval:**
 - Moving any existing project onto Backpack. Each move is its own task in that
   project.
@@ -312,7 +625,10 @@ Each slice is its own branch and pull request into `dev`.
 - Until story logs arrive in slice 3, everything created records who created
   it and when. A move, an edit, or a removed dependency records who made it
   and when, on the story or phase it changed.
-- A story's phase is set when the story is created and can't be changed yet.
+- A story's phase is set when the story is created and can be changed at any
+  time (2026-11-26): `update_story` / `PATCH` take `phase` (0 removes it) and the
+  story page has a phase picker. The move keeps the dependency rule in both
+  directions, and is logged on the story.
 - A story is placed directly before or after a named story, or at the bottom
   of the backlog when neither is given.
 - Stories are numbered `S-1`, `S-2` … and goals `G-1` … within each
@@ -331,7 +647,24 @@ Each slice is its own branch and pull request into `dev`.
    it when it happens: the merge, with its commit, or the release. Doing so is
    part of every project's delivery rules. No webhook. (Written for the
    original Merged, Released and Deployed columns; the columns changed on
-   2026-10-13, the rule did not.)
+   2026-10-13, the rule did not.) **Reversed in part on 2026-12-12:** a
+   webhook now exists, so that a merged pull request moves its stories to
+   Merged by itself and failed checks show on the story, without anyone
+   polling GitHub or an agent being there. `POST /v1/workspaces/{ws}/github`
+   is signed (`X-Hub-Signature-256`, HMAC-SHA256 of the body under
+   `BACKPACK_GITHUB_SECRET`) instead of carrying a token, and with no secret
+   set it answers 404. `pull_request` closed and merged moves every story in
+   review with that pull request link (a pull request can carry several) to Merged, with the merge commit and the
+   base branch, by the same status rules and in one query; `workflow_run`
+   completed with `failure` or `timed_out` adds one note (never two for the
+   same run) to each in-review story on that branch in that repository and
+   stores the same text as `checks_failed` on the story in the same query.
+   The status stays in review. The log's actor is `backpack`. A delivery that can never
+   succeed (unknown pull request, a story not in review, a branch the board
+   does not know) is answered 2xx, changes nothing and is logged by the
+   server. Recording by an agent still works and still applies where no
+   webhook is set up. Nothing else is taken from GitHub: no polling, no other
+   events.
 
 **Slice 3 details** (settled 2026-10-10):
 - **Status flow.** A story moves forward one column, or back one before
@@ -362,6 +695,13 @@ Each slice is its own branch and pull request into `dev`.
   it (no stories, or all closed), it is complete once it has goals and all
   are met. A phase is flagged when it has goals, all are met, and some of its
   stories are still open.
+- **Closed phases** (2026-11-26). A phase can be closed and reopened
+  (`update_phase` / `PATCH` take `closed`; each change is logged on the phase).
+  An empty or ongoing phase would otherwise stay the current phase for good.
+  A closed phase is skipped when choosing the current phase, takes no new
+  stories (adding or moving one in is refused; moving one out is allowed) and
+  is not offered for them on the web. Closing never makes a phase complete:
+  the completion rules above are unchanged.
 - **Where are we** also lists what is on hold and why. Plain text is chosen
   with `Accept: text/plain`.
 
@@ -409,7 +749,8 @@ Each slice is its own branch and pull request into `dev`.
   `{id, title, state}` (`get_idea` has the context); `list_phases` items are
   `{number, title, description, complete, stories_complete, stories_total,
   goals}` with each goal `{id, text, met}`, plus `goals_met_early` only when
-  true; the description stays (omitted when empty) because there is no
+  true (and, since S-83 and S-86, `closed` only when true and `attachments`
+  only when there are some); the description stays (omitted when empty) because there is no
   single-phase read over MCP and it carries decisions; `list_releases` items
   are `{id, version, tag, stories}` (the count; `get_release` has the commit,
   notes and stories); `list_workspaces` and `list_branches` drop who and when.
@@ -423,7 +764,8 @@ Each slice is its own branch and pull request into `dev`.
   test. The rules the descriptions used to
   carry live in the refusals, which name the reason, and in this document: a
   story ranks below what it depends on, and a dependency points to the same or
-  an earlier phase; a story's phase is fixed at creation; `batch` takes up to
+  an earlier phase; a story's phase is fixed at creation (until S-82, when
+  `update_story` began moving a story between phases); `batch` takes up to
   100 actions and only names items that already exist, not ones an earlier
   action adds; a branch name has no whitespace and at most 100 characters;
   `into` is required on `add_branch` (one release branch exists already) and
@@ -447,9 +789,11 @@ Each slice is its own branch and pull request into `dev`.
   `read_log`, `list_phases`, `list_ideas` and `get_idea` leave the menu too and
   run through `actions`. `batch` still refuses reads. Called directly, a moved
   tool is an unknown tool (a JSON-RPC error).
-  The menu is exactly 13 tools: `where_are_we`, `whats_next`, `get_story`,
+  The menu was then exactly 13 tools: `where_are_we`, `whats_next`, `get_story`,
   `search`, `add_story`, `add_dependency`, `add_idea`, `set_status`,
   `update_story`, `log`, `batch`, `list_workspaces` and `actions`.
+  `get_attachment` became the 14th on 2026-11-26 (S-88, approved by the
+  owner), because only a tool of its own can answer with an image.
   `actions` takes `{name, args}`. One rule: a name alone describes the action
   (its description and arguments, each with its hint); a name with `args`
   (even `{}`) runs a read, and its arguments, `workspace` included, are
@@ -458,7 +802,8 @@ Each slice is its own branch and pull request into `dev`.
   `args` is refused ("run it with batch"); a change is never run here, and
   `actions` stays free of side effects. With no name it answers the list: the
   reads first (run here), then the changes (run with batch), one short line
-  each (capped by a test at 1,800 bytes). The descriptions, lines and
+  each (capped by a test at 1,800 bytes, raised to 2,000 with the owner's
+  approval in S-88 to fit the attachment actions). The descriptions, lines and
   arguments come from each action's own registered description and argument
   schema, so they cannot drift from what runs; the `actions` and `batch`
   descriptions name branches, releases, phases, goals, ideas and logs so a
@@ -532,8 +877,13 @@ Each slice is its own branch and pull request into `dev`.
    so `/proc/<pid>/io` is missing, and Typesense's bundled metrics library
    crashes at startup without it. The commands drive the remote host through
    a Docker context named by `BACKPACK_DOCKER_CONTEXT`; `make forward` brings
-   its ports here over SSH for the tests. The whole stack moved together, so
-   board content still never leaves the host it runs on.
+   its ports here over SSH. The whole stack moved together, so board content
+   still never leaves the host it runs on.
+   **2026-12-11:** the tests stopped using the stack (S-92). Their graphs had
+   grown the live append-only log to about 190,600 commands, about 640 of them
+   real, and an entry left behind by a deleted test graph crashed FalkorDB
+   each time it replayed the log after a reboot. The tests' own Typesense runs
+   on the WSL machine: kernel 6.18.58.1 has `/proc/<pid>/io` again.
 
 **Slice 6 details, placement proposals** (settled 2026-10-11, S-2):
 - **A proposal is a story** in a new status, **Proposed**, before Backlog. It
@@ -715,7 +1065,7 @@ not part of the board.
   A workspace with one repository needs none; with several, none named is
   refused (400, "demo has several repos; name the repo: api or web", before
   any other check, a straight-in bug fix included) and an unknown one is 404.
-  The repository is fixed at creation, like the phase: no update changes it,
+  The repository is fixed at creation (a phase is not, since S-82): no update changes it,
   and a `repo` on `PATCH` or `update_story` is refused as an unknown field.
   Dependencies cross repositories freely and the rank rule is unchanged,
   since there is one backlog. Over MCP a story read (`get_story`,
@@ -768,8 +1118,7 @@ not part of the board.
   gets **R-0, "Before releases"**, with no tag, linked to them and logged on
   each. It happens once; a workspace with none gets no R-0. R-0 lists after
   every real release, and cutting still starts at R-1 (`next_release` is left
-  alone). Backpack doesn't talk to GitHub; the agent records the tag as it
-  records commits.
+  alone). The agent records the release tag and commit in Backpack.
 - **Old statuses.** Setting `released` (the old "merged into main") or
   `deployed` is refused, with a message naming the new form: record a merge
   into the release branch, or cut a release.
@@ -811,20 +1160,23 @@ Questions about remaining work are logged on their stories in Backpack.
 
 `appendonly yes`, `appendfsync always` (the default `everysec` can lose up to
 one second of writes; this is the only copy of the board), plus RDB snapshots on
-the data volume. Backup copies the RDB file off the host.
+the data volume. Backup copies the RDB file off the host, together with the
+`backpack-files` volume (attachments, since S-86): the graph names each file
+and only that volume holds its bytes.
 
 ### Graph model (one graph per workspace, `ws:<slug>`)
 
 | Node | Key properties |
 |---|---|
-| `Workspace` | `slug`, `next_story`, `next_goal`, `next_log`, `next_idea` (counters for `S-n`, `G-n`, `L-n` and `I-n` IDs), and `next_release` (the `R-n` counter) once releases exist. `has_release_stage` is history: replaced by `Branch` nodes |
+| `Workspace` | `slug`, `next_story`, `next_goal`, `next_log`, `next_idea` (counters for `S-n`, `G-n`, `L-n` and `I-n` IDs), `next_release` (the `R-n` counter) once releases exist, and `next_attachment` (the `A-n` counter) once a file is attached. `has_release_stage` is history: replaced by `Branch` nodes |
 | `Repo` | `name` (the slug rule; unique in the workspace), `url` (optional), `created_by`, `created_at`. Owns the branches, stories and releases of one git repository |
 | `Branch` | `name`, `into` (the name of the branch it merges into, a property rather than an edge; none for the release branch), `alias` (display only), `created_by`, `created_at` |
-| `Phase` | `number`, `title`, `description`, `created_by`, `created_at`, `updated_by`, `updated_at` |
+| `Phase` | `number`, `title`, `description`, `created_by`, `created_at`, `updated_by`, `updated_at`, `closed_by`, `closed_at` (both absent while open), `approved_by`, `approved_at`, `follow_up_limit`, `follow_ups` (absent until a person approves the phase, and again once it is withdrawn; no index or constraint) |
 | `Goal` | `id` (`G-n`), `text`, `created_by`, `created_at`, `met_at`, `met_by` |
-| `Story` | `id` (`S-n`), `title`, `description`, `goal`, `plan`, `kind` (`bug`, absent for any other story), `straight_in` (`true` on a bug that skipped approval, absent otherwise), `rank`, `status`, `created_by`, `created_at`, `moved_by`, `moved_at`, `updated_by`, `updated_at` (an edit, or a dependency removed), `held_from`, `hold_reason`, `activity`, `waiting_on`, `branch`, `pr_url`, `workaround`, `into` (the furthest branch a merged story reached, a `Branch.name`) `upstream_id`, `upstream_at` (the upstream-changed mark, absent when none) |
+| `Story` | `id` (`S-n`), `title`, `description`, `goal`, `plan`, `kind` (`bug`, absent for any other story), `straight_in` (`true` on a bug that skipped approval, absent otherwise), `rank`, `status`, `created_by`, `created_at`, `moved_by`, `moved_at` (in review, the move into review), `updated_by`, `updated_at` (an edit, or a dependency removed), `held_from`, `hold_reason`, `activity`, `waiting_on`, `branch`, `pr_url`, `checks_failed` (the latest failed-run note during this review, absent when none), `workaround`, `into` (the furthest branch a merged story reached, a `Branch.name`) `upstream_id`, `upstream_at` (the upstream-changed mark, absent when none) |
 | `Release` | `id` (`R-n`), `version`, `tag`, `commit`, `notes`, `created_by`, `created_at` |
 | `Idea` | `id` (`I-n`), `title`, `context`, `rank`, `state` (`open`/`closed`), `drop_reason`, `created_by`, `created_at`, `moved_by`, `moved_at`, `updated_by`, `updated_at`, `closed_by`, `closed_at` |
+| `Attachment` | `id` (`A-n`, from `Workspace.next_attachment`), `key` (the file's random 128-bit hex name in the files volume; never sent to a caller), `name`, `type` (`image/png`, `image/jpeg`, `image/gif`, `image/webp` or `text/markdown; charset=utf-8`), `size`, `at`, `actor` |
 | `LogEntry` | `id` (`L-n`), `at`, `actor`, `kind`, `text`, `reason`, `commit`, `pr_url`, `branch`, `into` (the branch a merge entry reached), `field` (an edit entry: the field changed), `from`, `to` (a status entry's statuses, or an edit entry's old and new value) |
 
 | Edge | Meaning |
@@ -833,8 +1185,9 @@ the data volume. Backup copies the RDB file off the host.
 | `(Phase)-[:CONTAINS]->(Story)` | optional; a story without one sits directly in the backlog |
 | `(Story)-[:DEPENDS_ON {created_by, created_at}]->(Story)` | read in reverse as "blocks" |
 | `(Story)-[:FOUND_IN]->(Story)` | the story this one was found while building; read in reverse as what was found while building it |
-| `(Story\|Phase\|Goal)-[:LOGGED]->(LogEntry)` | phases and goals log edits only (see "Editing phases and goals") |
+| `(Story\|Phase\|Goal)-[:LOGGED]->(LogEntry)` | phases and goals log edits only (see "Editing phases and goals"), plus a phase's close and reopen, a goal's met and unmet, and files attached to or removed from a phase |
 | `(LogEntry)-[:CORRECTS]->(LogEntry)` | |
+| `(Story\|Idea\|Phase)-[:HAS_ATTACHMENT]->(Attachment)` | adding one is a single query (node, edge and, on a story or phase, a log line); so is removing one. The bytes are saved before the query and deleted after it, so a failure leaves at worst a file nothing names |
 | `(Idea)-[:BECAME]->(Story\|Phase)` | |
 | `(Story)-[:IN_RELEASE]->(Release)` | |
 | `(Repo)-[:HAS_BRANCH]->(Branch)` | every branch has exactly one repository; the branch's `repo` field is that repository's name |
@@ -908,7 +1261,8 @@ order kept and no rank ending in `0`); `Story`, `Idea`, `Goal`, `Release` and
 `Phase` gain `old_id` and `old_workspace`; every other property, text
 included, is copied as it is. The report gives, per source, its repositories,
 branches, counts and old range to new range for each kind of id, then the
-target's counters, the join notes' block, the story that would top the merged
+target's counters (`next_attachment` included, since attachments' `A-n` ids
+are renumbered too), the join notes' block, the story that would top the merged
 backlog, and warnings: stories in progress or in review that get new ids, and
 how many text fields (a story's description, goal and plan, an idea's context,
 a phase's description, a goal's text, a release's notes) name an id such as
@@ -1045,19 +1399,22 @@ GET  /v1/workspaces/{ws}/status                      where are we (JSON, or text
 GET  /v1/workspaces/{ws}/board                       stories by column, ranked
 GET  /v1/workspaces/{ws}/events                      the latest events; ?before= ?after= ?since=
 GET  /v1/workspaces/{ws}/releases                    POST (cut); GET /releases/{id}
-GET  /v1/workspaces/{ws}/phases                      POST, PATCH /phases/{n} (title, description)
+GET  /v1/workspaces/{ws}/phases                      POST, PATCH /phases/{n} (title, description, closed)
+GET  /v1/workspaces/{ws}/phases/{n}                  one phase
 POST /v1/workspaces/{ws}/stories/{id}/reviewed          clear the upstream-changed mark ({reason}; 409 when not marked)
 GET  /v1/workspaces/{ws}/phases/{n}/log              a phase's log
 POST /v1/workspaces/{ws}/phases/{n}/goals            PATCH /goals/{id} (met, or text)
 GET  /v1/workspaces/{ws}/goals/{id}/log              a goal's log
 GET  /v1/workspaces/{ws}/stories                     POST (with position)
-PATCH /v1/workspaces/{ws}/stories/{id}               fields, kind, activity, branch, pr_url
+PATCH /v1/workspaces/{ws}/stories/{id}               fields, kind, activity, branch, pr_url, phase (0 removes it)
 POST /v1/workspaces/{ws}/stories/{id}/move           new position
 POST /v1/workspaces/{ws}/stories/{id}/status         to (+ branch / pr_url / commit / reason / workaround)
 POST /v1/workspaces/{ws}/stories/{id}/dependencies   DELETE /dependencies/{dep}
 GET  /v1/workspaces/{ws}/stories/{id}/log            POST
 GET  /v1/workspaces/{ws}/ideas                       POST
 GET  /v1/workspaces/{ws}/ideas/{id}                  PATCH; POST /move, /refine, /drop
+POST /v1/workspaces/{ws}/{stories|ideas|phases}/{id}/attachments   multipart, part `file`; 413 over 10 MiB, 415 for a type not accepted
+GET  /v1/workspaces/{ws}/attachments/{aid}           the bytes, locked down (see Attachments); DELETE removes it
 GET  /v1/workspaces/{ws}/search?q=[&story=]          stories, ideas and phases by keyword and meaning; story looks near it first
 POST /v1/workspaces/{ws}/batch                       1–100 POST/PATCH/DELETE requests, each sent to its own route
 ```
@@ -1082,13 +1439,16 @@ true or false). Every tool takes `workspace`. Since slice 6, `add_story`
 proposes: the story goes in as `proposed`, with a required `reasoning`.
 Ideas add `add_idea` (open at once, with optional `context`),
 `list_ideas`, `get_idea`, `update_idea`, `move_idea`,
-`refine_idea` and `drop_idea`. Search adds `search`. `cut_release` (2026-10-13, S-31) takes a `version` and a `tag` (both required, plain text) and an optional `commit` and `notes`, answers with the release (`id`, `version`, `tag`, `commit`, `notes`, `created_by`, `created_at` and `stories`, the ids it released in delivery order), and is the same action as `POST /v1/workspaces/{ws}/releases` (201); a version already released or nothing to release is a 409, a missing version or tag or odd text a 400, and it runs inside `batch`. It is one query: it makes the Release (R-n, from the workspace's `next_release` counter), marks each story merged into the release branch Released, links it with `IN_RELEASE`, and logs a status entry (merged to released, naming the release, with the commit when given) from one block of log ids. `list_releases` and `get_release` (2026-10-13, S-32) read releases: `GET /v1/workspaces/{ws}/releases` answers `{releases}` newest first (by number, so R-10 before R-9), each as `cut_release` answers, with the ids of its stories; `GET /v1/workspaces/{ws}/releases/{id}` (tool `get_release`, with `id`) answers the release with `stories` as full stories in delivery order, and an unknown id is a 404. "Where are we" (`where_are_we`, `GET .../status`, and its text) gains `unreleased`: the stories merged into the release branch that are not in a release yet, in delivery order (an empty list when none). The web has `/w/{ws}/releases` (the list, in the navigation, newest first) and `/w/{ws}/releases/{id}` (version, tag, commit, date, notes and its stories as links), and the board's where-are-we area counts the stories waiting for a release. A story read (`get_story`, `GET .../stories/{id}`, the lists and the board, all from the one story read) carries `release` (`id` and `version`) when the story shipped in a release, and omits it otherwise, including for stories released before releases were recorded; the web story page links it to the release page (2026-10-13, S-33). `list_branches` (2026-10-13) answers with a workspace's branches in merge order, the same JSON as `GET /v1/workspaces/{ws}/branches`. `merge_branch` (2026-10-13, S-25) takes a branch and its merge commit and answers
+`refine_idea` and `drop_idea`. Search adds `search`. Attachments (S-88) add
+`get_attachment` (on the menu), `attach_markdown` and `remove_attachment`
+(see "Attachments"). `cut_release` (2026-10-13, S-31) takes a `version` and a `tag` (both required, plain text) and an optional `commit` and `notes`, answers with the release (`id`, `version`, `tag`, `commit`, `notes`, `created_by`, `created_at` and `stories`, the ids it released in delivery order), and is the same action as `POST /v1/workspaces/{ws}/releases` (201); a version already released or nothing to release is a 409, a missing version or tag or odd text a 400, and it runs inside `batch`. It is one query: it makes the Release (R-n, from the workspace's `next_release` counter), marks each story merged into the release branch Released, links it with `IN_RELEASE`, and logs a status entry (merged to released, naming the release, with the commit when given) from one block of log ids. `list_releases` and `get_release` (2026-10-13, S-32) read releases: `GET /v1/workspaces/{ws}/releases` answers `{releases}` newest first (by number, so R-10 before R-9), each as `cut_release` answers, with the ids of its stories; `GET /v1/workspaces/{ws}/releases/{id}` (tool `get_release`, with `id`) answers the release with `stories` as full stories in delivery order, and an unknown id is a 404. "Where are we" (`where_are_we`, `GET .../status`, and its text) gains `unreleased`: the stories merged into the release branch that are not in a release yet, in delivery order (an empty list when none). The web has `/w/{ws}/releases` (the list, in the navigation, newest first) and `/w/{ws}/releases/{id}` (version, tag, commit, date, notes and its stories as links), and the board's where-are-we area counts the stories waiting for a release. A story read (`get_story`, `GET .../stories/{id}`, the lists and the board, all from the one story read) carries `release` (`id` and `version`) when the story shipped in a release, and omits it otherwise, including for stories released before releases were recorded; the web story page links it to the release page (2026-10-13, S-33). `list_branches` (2026-10-13) answers with a workspace's branches in merge order, the same JSON as `GET /v1/workspaces/{ws}/branches`. `merge_branch` (2026-10-13, S-25) takes a branch and its merge commit and answers
 `{"stories": [...]}`, the ids of the stories it moved (over HTTP, the stories); it is the same action as `POST /v1/workspaces/{ws}/branches/{name}/merged` and runs inside `batch`. `add_branch` (2026-10-13, S-28) takes a `name`, the branch it merges `into` (required) and an optional `alias`, answers with the branch, and is the same action as `POST /v1/workspaces/{ws}/branches` (201); an unknown `into` is a 404, a taken name a 409, a missing `into` or a bad name a 400, and it runs inside `batch`. `update_branch` (2026-10-13, S-26, S-27, S-28) takes a branch and an optional new `name`, `alias` and `into`, answers with the branch, and is the same action as `PATCH /v1/workspaces/{ws}/branches/{name}`; `into` re-points where the branch merges (nothing moves; one query, with the cycle check a bounded walk of the branches' `into` names, since `into` is a property and not an edge), and is refused for the branch itself or one leading back to it, an unknown branch, the release branch, or empty on any other branch (409, or 404 for an unknown one); fields not given are left alone, a name already in use or with whitespace or over 100 characters is refused, and renaming to the branch's own name changes nothing. An `alias` (plain text, at most 100 characters; empty clears it) replaces only the branch name inside its web column heading, "Merged (Production)"; the story page, API, tools and logs keep the name. `remove_branch` (2026-10-13, S-29) takes a branch, answers `{"removed": true}`, and is the same action as `DELETE /v1/workspaces/{ws}/branches/{name}` (204, as removing a dependency); it is one query and runs inside `batch`. It is refused with 409 for the release branch, the only starting branch, and a branch that still has stories merged into it or branches merging into it (the reason names them), and with 404 for an unknown branch. `list_workspaces` is the
 one tool that takes no `workspace`: it answers with every workspace, the same
 JSON as `GET /v1/workspaces`.
 
 Editing phases and goals (2026-10-31, S-55): `update_phase` (`number`, and
-`title` and `description`, each optional) and `update_goal` (`id`, `text`)
+`title` and `description`, each optional; `closed` since S-83, see "Closed
+phases") and `update_goal` (`id`, `text`)
 answer with only the phase's number or the goal's id; over HTTP they are
 `PATCH /phases/{n}` and `PATCH /goals/{id}` (with `text`; one request gives
 `met` or `text`, not both), which answer with the full phase or goal. Fields
@@ -1103,8 +1463,10 @@ fields writes two entries, from one block of ids; setting a field to the value
 it has writes none. Entries are never edited. They are read with `read_log`
 (`phase` for a phase, `id` of a goal such as `G-3` for a goal; stories as
 before) and `GET /phases/{n}/log`, `GET /goals/{id}/log`. Adding a phase or
-goal is not logged. The web phases page is read-only, so these edits are
-MCP and HTTP only. No migration: the `LogEntry` id index already covers the
+goal is not logged. Marking a goal met or not met is logged on the goal
+(`field` `met`, `from`/`to` `met` or `not met`; setting what it already is
+writes none) and reports the phase as changed (2026-11-26, S-84). The web
+phase page makes these edits too (see "The phase page"). No migration: the `LogEntry` id index already covers the
 entries.
 
 `batch` makes many board changes in one call: a list of `{tool, args}`,
@@ -1140,9 +1502,17 @@ project's CLAUDE.md.
 - `backpack`;
 - `falkordb`, with its data volume;
 - `typesense`, with its data volume and the API key from the environment;
+- `backpack` also has a files volume, `backpack-files`, at `/data/files`
+  (`BACKPACK_FILES_DIR`). The image is distroless and runs as uid 65532, and a
+  new named volume is seeded from the image, owner included; the Dockerfile
+  therefore creates `/data/files` owned by 65532. Backups cover this volume as
+  well as FalkorDB's;
 - `cloudflared` (`cloudflare/cloudflared:2026.9.3`), under the `tunnel`
-  profile: `make up` leaves it off, `make tunnel` starts it with
-  `CLOUDFLARE_TOKEN`. The tunnel is token-managed; its public hostname routes
+  profile: `make tunnel` starts it with `CLOUDFLARE_TOKEN`. `make down` stops
+  the containers rather than removing them, so a stopped tunnel keeps its
+  token, and `make up` starts a stopped (exited) tunnel again through
+  `deploy/tunnel-resume.sh`, after the same guard as `make tunnel` (S-89);
+  with no tunnel container it leaves the tunnel off. The tunnel is token-managed; its public hostname routes
   to `http://backpack:8780` in the Cloudflare dashboard. `make tunnel` first
   runs `deploy/tunnel-guard.sh`, which refuses when the public address already
   answers and the tunnel isn't running on this Docker host: two copies on one
@@ -1150,8 +1520,8 @@ project's CLAUDE.md.
 
 The commands drive whichever Docker host `BACKPACK_DOCKER_CONTEXT` names (the
 local one when unset; `local.mk`, gitignored, remembers it per checkout, and an
-environment variable overrides it). Commands that exec into the container run
-`deploy/running.sh` first, which names the Docker it checked when Backpack
+environment variable overrides it). Commands that exec into the container,
+and `make logs`, run `deploy/running.sh` first, which names the Docker it checked when Backpack
 isn't running there. For a remote host reached over SSH, `make forward`
 (`deploy/forward.sh`) forwards its ports to this machine's `127.0.0.1`.
 
@@ -1164,17 +1534,31 @@ network only.
 GitHub Actions, with FalkorDB and Typesense as service containers so storage
 tests run against the real thing.
 
+On a developer's machine `make test` and `make gates` do the same through
+`deploy/with-test-dbs.sh` (S-92): it starts an empty FalkorDB and Typesense on
+the local Docker, whatever `BACKPACK_DOCKER_CONTEXT` says, on ports Docker
+picks, using the image versions in `deploy/docker-compose.yml`. It removes them
+when the run passes, fails or is stopped. Only the downloaded search
+model is kept, in the volume `backpack-test-models`. As a second line of
+defence, the test helpers list the database first and fail, before writing,
+when it holds a graph or collection whose name doesn't start with `test_`, or
+can't be listed.
+
 ### Layout
 
 ```
-cmd/backpack/        main: serve, token create|revoke, reindex
+cmd/backpack/        main: serve, token create|revoke, reindex, join
 internal/falkor/     connection and numbered migrations, applied at start-up
 internal/auth/       tokens, the actor store, the bearer middleware
 internal/health/     dependency checks
 internal/board/      the operations and their rules (Cypher)
 internal/search/     Typesense indexing and queries
+internal/files/      attachment bytes on disk (BACKPACK_FILES_DIR)
+internal/transfer/   reading an upload and serving a file, shared by the API and the pages
 internal/httpapi/    handlers
 internal/mcpserver/  tool definitions
+internal/web/        the web pages, their templates and static files
+internal/live/       live updates to open pages
 api/openapi.yaml
-deploy/              Dockerfile, docker-compose.yml, hook, tunnel guard and forward scripts
+deploy/              Dockerfile, docker-compose.yml, hook, tunnel guard and resume, running check, forward and test database scripts
 ```

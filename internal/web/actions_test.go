@@ -424,3 +424,113 @@ func TestTheBugMarkCanBeSetAndClearedOnTheStoryPage(t *testing.T) {
 		t.Fatalf("kind %q, want it cleared", k)
 	}
 }
+
+func TestAutomaticBuildingCanBeSetAndClearedOnTheStoryPage(t *testing.T) {
+	h, b := withDemo(t)
+	s := story(t, b, board.NewStory{Title: "Work"})
+	back := "/w/demo/stories/" + s.ID
+	wantPage(t, get(h, back, "bp_good"), `action="`+back+`/auto-build"`, "Build automatically")
+	if strings.Contains(get(h, back, "bp_good").Body.String(), `class="tag auto"`) {
+		t.Fatal("an unmarked story shows the tag")
+	}
+	act(t, h, back+"/auto-build", url.Values{"auto_build": {"true"}}, back)
+	if !must[board.Story](t)(b.Story("demo", s.ID)).AutoBuild {
+		t.Fatal("not marked")
+	}
+	page := get(h, back, "bp_good").Body.String()
+	if !strings.Contains(page, `value="true" checked`) || !strings.Contains(page, `class="tag auto"`) {
+		t.Fatal("the story page does not show the mark")
+	}
+	wantPage(t, get(h, "/w/demo", "bp_good"), `class="tag auto"`)
+	act(t, h, back+"/auto-build", url.Values{}, back)
+	if must[board.Story](t)(b.Story("demo", s.ID)).AutoBuild {
+		t.Fatal("not cleared")
+	}
+}
+
+func TestATakenStoryShowsWhoHoldsItAndCanBeTakenBack(t *testing.T) {
+	h, b := withDemo(t)
+	s := story(t, b, board.NewStory{Title: "Work"})
+	back := "/w/demo/stories/" + s.ID
+	yes := true
+	must[board.Story](t)(b.UpdateStory("demo", "tester", s.ID, board.StoryPatch{AutoBuild: &yes}))
+	if strings.Contains(get(h, back, "bp_good").Body.String(), "Take back") {
+		t.Fatal("a story nobody holds offers to be taken back")
+	}
+	must[board.Story](t)(b.SetStatus("demo", "prog", s.ID, board.StatusChange{To: board.InProgress, Take: true}))
+	wantPage(t, get(h, back, "bp_good"), "Taken by prog", "Take back")
+	wantPage(t, get(h, "/w/demo", "bp_good"), "Taken by prog")
+	act(t, h, back+"/status", url.Values{"to": {"backlog"}}, back)
+	got := must[board.Story](t)(b.Story("demo", s.ID))
+	if got.Status != board.Backlog || got.TakenBy != "" || got.AutoBuild {
+		t.Fatalf("after take back %+v, want the backlog, no holder, and the mark cleared (a person took it back)", got)
+	}
+}
+
+func TestAStoryCanBeMovedToAPhaseFromItsPage(t *testing.T) {
+	h, b := withDemo(t)
+	must[board.Phase](t)(b.AddPhase("demo", "tester", "Foundations", ""))
+	s := story(t, b, board.NewStory{Title: "Work"})
+	back := "/w/demo/stories/" + s.ID
+	wantPage(t, get(h, back, "bp_good"), `action="`+back+`/phase"`, "No phase", "1. Foundations")
+	act(t, h, back+"/phase", url.Values{"phase": {"1"}}, back)
+	if p := must[board.Story](t)(b.Story("demo", s.ID)).Phase; p != 1 {
+		t.Fatalf("phase %d, want 1", p)
+	}
+	act(t, h, back+"/phase", url.Values{"phase": {""}}, back)
+	if p := must[board.Story](t)(b.Story("demo", s.ID)).Phase; p != 0 {
+		t.Fatalf("phase %d, want none", p)
+	}
+}
+
+func TestAMoveToAPhaseThatBreaksADependencyShowsTheReason(t *testing.T) {
+	h, b := withDemo(t)
+	must[board.Phase](t)(b.AddPhase("demo", "tester", "One", ""))
+	must[board.Phase](t)(b.AddPhase("demo", "tester", "Two", ""))
+	on := story(t, b, board.NewStory{Title: "Target", Phase: 2})
+	dep := story(t, b, board.NewStory{Title: "Dependent", Phase: 2})
+	must[board.Story](t)(b.AddDependency("demo", "tester", dep.ID, on.ID))
+	back := "/w/demo/stories/" + dep.ID
+	page := act(t, h, back+"/phase", url.Values{"phase": {"1"}}, back)
+	if !strings.Contains(page, on.ID) || !strings.Contains(page, "later phase 2") {
+		t.Fatalf("no reason on the page")
+	}
+}
+
+func TestAStoryPageOffersOnlyPhasesThatAreNotCompleteToMoveInto(t *testing.T) {
+	h, b := withDemo(t)
+	must[board.Phase](t)(b.AddPhase("demo", "tester", "Done one", ""))
+	must[board.Phase](t)(b.AddPhase("demo", "tester", "Open two", ""))
+	must[board.Goal](t)(b.AddGoal("demo", "tester", 1, "All done"))
+	must[board.Goal](t)(b.SetGoalMet("demo", "tester", "G-1", true))
+	s := story(t, b, board.NewStory{Title: "Work"})
+	page := get(h, "/w/demo/stories/"+s.ID, "bp_good").Body.String()
+	if strings.Contains(page, "1. Done one") || !strings.Contains(page, "2. Open two") {
+		t.Fatal("the picker offers the wrong phases")
+	}
+}
+
+func TestClosedPhasesAreNotOfferedExceptTheStorysOwn(t *testing.T) {
+	h, b := withDemo(t)
+	must[board.Phase](t)(b.AddPhase("demo", "tester", "Shut one", ""))
+	must[board.Phase](t)(b.AddPhase("demo", "tester", "Shut two", ""))
+	must[board.Phase](t)(b.AddPhase("demo", "tester", "Open three", ""))
+	own := story(t, b, board.NewStory{Title: "Own", Phase: 2})
+	loose := story(t, b, board.NewStory{Title: "Loose"})
+	for _, n := range []int{1, 2} {
+		closed := true
+		must[board.Phase](t)(b.UpdatePhase("demo", "tester", n, board.PhasePatch{Closed: &closed}))
+	}
+	page := get(h, "/w/demo/stories/"+loose.ID, "bp_good").Body.String()
+	if strings.Contains(page, "1. Shut one") || strings.Contains(page, "2. Shut two") || !strings.Contains(page, "3. Open three") {
+		t.Fatal("the picker offers the wrong phases to a story with none")
+	}
+	page = get(h, "/w/demo/stories/"+own.ID, "bp_good").Body.String()
+	if strings.Contains(page, "1. Shut one") || !strings.Contains(page, "2. Shut two") {
+		t.Fatal("the picker should keep the story's own closed phase, and no other")
+	}
+	if page := get(h, "/w/demo/stories/new", "bp_good").Body.String(); strings.Contains(page, "Shut") || !strings.Contains(page, "3. Open three") {
+		t.Fatal("the new-story form offers a closed phase")
+	}
+	wantPage(t, get(h, "/w/demo/phases", "bp_good"), "Closed")
+}

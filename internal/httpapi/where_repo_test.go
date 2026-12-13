@@ -18,7 +18,7 @@ func TestStatusTakesARepositoryAndNarrowsOnlyNext(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester := func(string) (string, bool, error) { return "tester", true, nil }
-	h := New(map[string]health.Check{}, tester, b, nil, nil)
+	h := New(map[string]health.Check{}, tester, b, nil, nil, nil)
 	want(t, call(t, h, "POST", "/v1/workspaces", `{"slug": "demo", "name": "Demo", "repo": "api"}`), http.StatusCreated)
 	want(t, call(t, h, "POST", "/v1/workspaces/demo/repos", `{"name": "web"}`), http.StatusCreated)
 	for _, repo := range []string{"api", "web"} {

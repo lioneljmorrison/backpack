@@ -53,7 +53,7 @@ type addStoryIn struct {
 	Plan        string `json:"plan,omitempty"`
 	Kind        string `json:"kind,omitempty" jsonschema:"bug"`
 	FoundIn     string `json:"found_in,omitempty" jsonschema:"story it was found in"`
-	Phase       int    `json:"phase,omitempty" jsonschema:"fixed once set"`
+	Phase       int    `json:"phase,omitempty" jsonschema:"phase number; move it later with update_story"`
 	Repo        string `json:"repo,omitempty" jsonschema:"repository, fixed; needed when there are several"`
 	Reasoning   string `json:"reasoning" jsonschema:"why this spot"`
 	position
@@ -81,6 +81,7 @@ type updateStoryIn struct {
 	Branch      *string `json:"branch,omitempty"`
 	PRURL       *string `json:"pr_url,omitempty"`
 	Kind        *string `json:"kind,omitempty" jsonschema:"bug; empty clears"`
+	Phase       *int    `json:"phase,omitempty" jsonschema:"phase number; 0 removes it"`
 }
 
 type markReviewedIn struct {
@@ -210,6 +211,7 @@ type updatePhaseIn struct {
 	Number      int     `json:"number"`
 	Title       *string `json:"title,omitempty" jsonschema:"new title; not empty"`
 	Description *string `json:"description,omitempty" jsonschema:"new description; empty clears"`
+	Closed      *bool   `json:"closed,omitempty" jsonschema:"true closes, false reopens"`
 }
 
 type updateGoalIn struct {
@@ -287,12 +289,13 @@ func addTools(s *mcp.Server, t tools) {
 	r := &registry{s: s, steps: map[string]stepFunc{}}
 	tool(s, "list_workspaces", "Every workspace: slug, name, repositories (name and URL).", t.listWorkspaces)
 	laterRead(r, "list_branches", "The branches in merge order. Each has the branch it merges into.", t.listBranches)
-	tool(s, "whats_next", "The highest-ranked backlog story whose dependencies are complete, in full. Null when none is ready.", t.whatsNext)
-	tool(s, "where_are_we", "Where the project stands in brief: phase, in progress, in review, on hold, awaiting release, next up, proposals.", t.whereAreWe)
+	tool(s, "whats_next", "The top ready backlog story of the current phase, else the highest-ranked one, in full. Null when none is ready.", t.whatsNext)
+	tool(s, "where_are_we", "Where the project stands in brief: phase, questions awaiting a person, in progress, in review, on hold, awaiting release, next up (current phase first), proposals.", t.whereAreWe)
+	mcp.AddTool(s, &mcp.Tool{Name: "get_attachment", Description: "A file kept on a story, idea or phase, by id (A-n). Markdown as text, an image as an image."}, t.getAttachment)
 	tool(s, "get_story", "One story: status, what blocks it and what it blocks.", t.getStory)
 	laterRead(r, "get_context", "A story's neighbourhood in summaries. Phase and goals, source idea, dependencies and dependents (finished too) with recent decisions, found-in, found, open bugs. Detail: get_story, read_log.", t.getContext)
 	write(r, "add_story", "Propose a story, ranked before or after another (default: bottom). It stays proposed until a person approves it. Answers with id and status.", t.addStory)
-	write(r, "update_story", "Change a story's fields; others stay. A new goal or plan marks dependents upstream changed. Answers with id, fields changed and stories marked.", t.updateStory)
+	write(r, "update_story", "Change a story's fields, or move it between phases; others stay. A new goal or plan marks dependents upstream changed. Answers with id, fields changed and stories marked.", t.updateStory)
 	later(r, "add_bug_fix", "Add a clear-fix bug, no approval. Needs kind bug, found_in, the fix, all three claims true, no phase or found_in's, and before or after with reasoning; else refused. Answers with id and status.", t.addBugFix)
 	later(r, "mark_reviewed", "Clear a story's upstream-changed mark once checked. Needs a reason. Answers with id.", t.markReviewed)
 	later(r, "move_story", "Move a story before or after another, or to the bottom. Answers with id.", t.moveStory)
@@ -311,10 +314,10 @@ func addTools(s *mcp.Server, t tools) {
 	write(r, "add_dependency", "Record that a story can't be done until another is complete. Answers with id and whether it is blocked.", t.addDependency)
 	later(r, "remove_branch", "Remove a branch nothing refers to. The refusal names what still does.", t.removeBranch)
 	later(r, "remove_dependency", "Remove a story's dependency on another.", t.removeDependency)
-	laterRead(r, "list_phases", "Every phase in order: title, description, completion and its goals.", t.listPhases)
+	laterRead(r, "list_phases", "Every phase in order: title, description, completion, closed, goals, attachments.", t.listPhases)
 	later(r, "add_phase", "Add a phase after the last. Answers with its number.", t.addPhase)
 	later(r, "add_goal", "Add a goal to a phase. Answers with id and whether met.", t.addGoal)
-	later(r, "update_phase", "Change a phase's title or description; others stay. Answers with its number.", t.updatePhase)
+	later(r, "update_phase", "Edit a phase's title, description or closed; others stay. Answers with its number.", t.updatePhase)
 	later(r, "update_goal", "Change a goal's text. Answers with id.", t.updateGoal)
 	later(r, "mark_goal_met", "Mark a goal met, or not met. Answers with id and whether met.", t.markGoalMet)
 	write(r, "add_idea", "Add an idea: a rough thought, not yet work, outside the backlog. Give it context. Then break it into proposed stories yourself and refine it. Answers with id and state.", t.addIdea)
@@ -324,9 +327,11 @@ func addTools(s *mcp.Server, t tools) {
 	later(r, "move_idea", "Move an open idea before or after another, or to the bottom. Answers with id and state.", t.moveIdea)
 	later(r, "refine_idea", "Close an idea, linking the stories and phase it became (add them first). Propose the stories yourself, a phase and goals if needed, then refine. Answers with id and state.", t.refineIdea)
 	later(r, "drop_idea", "Close an idea that became nothing, with a reason. Answers with id and state.", t.dropIdea)
+	later(r, "attach_markdown", "Attach a markdown note to an item. Answers with the attachment.", t.attachMarkdown)
+	later(r, "remove_attachment", "Remove a file for good. Answers with id.", t.removeAttachment)
 	tool(s, "search", "Check whether a story, idea or phase already covers something, by keyword and meaning, closed included. Up to ten, best first. With story, looks near it first and says the scope.", t.search)
-	tool(s, "actions", "Rarer actions: branches, releases, phases, goals, ideas, logs. No name lists them; a name gives its arguments. A name with args runs a read (list_*, get_*, read_log) here. A change runs through batch.", actions(r))
-	tool(s, "batch", "Many board changes in one call: each action names a changing tool and its arguments. It also runs the rarer changes actions lists (branches, releases, phases, goals, ideas). In order; a failure doesn't stop the rest. Up to 100; no reads.", batch(r.steps))
+	tool(s, "actions", "Rarer actions: branches, releases, phases, goals, ideas, logs, attachments. No name lists them; a name gives its arguments. A name with args runs a read (list_*, get_*, read_log) here. A change runs through batch.", actions(r))
+	tool(s, "batch", "Many board changes in one call: each action names a changing tool and its arguments. It also runs the rarer changes actions lists (branches, releases, phases, goals, ideas, attachments). In order; a failure doesn't stop the rest. Up to 100; no reads.", batch(r.steps))
 }
 
 func (t tools) search(ctx context.Context, a searchIn) (any, error) {
@@ -442,7 +447,7 @@ func (t tools) add(ctx context.Context, a addStoryIn, straight *board.StraightIn
 func (t tools) updateStory(ctx context.Context, a updateStoryIn) (any, error) {
 	u, err := t.b.UpdateStoryDetail(a.Workspace, actor(ctx), a.ID, board.StoryPatch{Title: a.Title,
 		Description: a.Description, Goal: a.Goal, Plan: a.Plan, Activity: a.Activity, WaitingOn: a.WaitingOn,
-		Branch: a.Branch, PRURL: a.PRURL, Kind: a.Kind})
+		Branch: a.Branch, PRURL: a.PRURL, Kind: a.Kind, Phase: a.Phase})
 	if err != nil {
 		return nil, err
 	}
@@ -632,7 +637,7 @@ func (t tools) addGoal(ctx context.Context, a addGoalIn) (any, error) {
 }
 
 func (t tools) updatePhase(ctx context.Context, a updatePhaseIn) (any, error) {
-	p, err := t.b.UpdatePhase(a.Workspace, actor(ctx), a.Number, board.PhasePatch{Title: a.Title, Description: a.Description})
+	p, err := t.b.UpdatePhase(a.Workspace, actor(ctx), a.Number, board.PhasePatch{Title: a.Title, Description: a.Description, Closed: a.Closed})
 	return map[string]any{"number": p.Number}, err
 }
 

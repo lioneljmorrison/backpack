@@ -11,10 +11,12 @@ import (
 // upcoming is how many backlog stories "where are we" shows.
 const upcoming = 3
 
-// Next is the highest-ranked backlog story that is not blocked, or nil when
-// there is none. With a repository it is that repository's: a story is still
-// blocked by unfinished work in any repository. An unknown repository is
-// NotFound.
+// Next is the top backlog story that is not blocked in the current phase (the
+// first that is neither complete nor closed), or, when that phase has none or
+// there is no current phase, the highest-ranked one in the whole backlog; nil
+// when there is none. Rank orders the stories inside a phase. With a
+// repository it is that repository's: a story is still blocked by unfinished
+// work in any repository. An unknown repository is NotFound.
 func (b *Board) Next(ws, repo string) (*Story, error) {
 	g, err := b.workspace(ws)
 	if err != nil {
@@ -33,23 +35,75 @@ func (b *Board) Next(ws, repo string) (*Story, error) {
 	if err != nil {
 		return nil, err
 	}
-	i := slices.IndexFunc(ss, func(s Story) bool { return s.Status == Backlog && !s.Blocked && (repo == "" || s.Repo == repo) })
+	ps, err := phases(g, 0)
+	if err != nil {
+		return nil, err
+	}
+	ready := func(s Story) bool { return isReady(s, repo) }
+	i := -1
+	if cur := currentPhase(ps); cur != nil {
+		i = slices.IndexFunc(ss, func(s Story) bool { return ready(s) && s.Phase == cur.Number })
+	}
+	if i < 0 {
+		i = slices.IndexFunc(ss, ready)
+	}
 	if i < 0 {
 		return nil, nil
 	}
 	return &ss[i], nil
 }
 
+// isReady is whether s waits in the backlog with nothing blocking it, in
+// repo's when one is given. Next and Jobs both choose by it.
+func isReady(s Story, repo string) bool {
+	return s.Status == Backlog && !s.Blocked && (repo == "" || s.Repo == repo)
+}
+
+// currentPhase is the first phase that is neither complete nor closed; nil
+// when there is none.
+func currentPhase(ps []Phase) *Phase {
+	if i := slices.IndexFunc(ps, func(p Phase) bool { return !p.Complete && !p.Closed }); i >= 0 {
+		return &ps[i]
+	}
+	return nil
+}
+
+// upNext is the stories "where are we" lists as next: the current phase's
+// ready backlog stories first, in rank order, then the rest of the backlog in
+// rank order (blocked included), up to upcoming.
+func upNext(ss []Story, cur *Phase, repo string) []Story {
+	out := []Story{}
+	inBacklog := func(s Story) bool { return s.Status == Backlog && (repo == "" || s.Repo == repo) }
+	if cur != nil {
+		for _, s := range ss {
+			if len(out) < upcoming && inBacklog(s) && !s.Blocked && s.Phase == cur.Number {
+				out = append(out, s)
+			}
+		}
+	}
+	for _, s := range ss {
+		if len(out) < upcoming && inBacklog(s) && !slices.ContainsFunc(out, func(o Story) bool { return o.ID == s.ID }) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 // Where is the short answer to "where are we".
 type Where struct {
-	// Phase is the first phase that is not complete; nil when there is none.
+	// Phase is the first phase that is neither complete nor closed; nil when
+	// there is none.
 	Phase *Phase `json:"phase"`
+	// Questions is the stories on hold for a question only a person can
+	// answer, in delivery order; they are not repeated under OnHold.
+	Questions []Story `json:"questions"`
 	// Proposed is what is waiting for a person to approve it.
 	Proposed   []Story `json:"proposed"`
 	InProgress []Story `json:"in_progress"`
 	InReview   []Story `json:"in_review"`
 	OnHold     []Story `json:"on_hold"`
-	// Next is the top of the backlog, blocked stories included.
+	// Next is up to three backlog stories: the current phase's ready ones first,
+	// then the rest by rank, blocked stories included.
 	Next []Story `json:"next"`
 	// StraightIn is the bugs that skipped approval and are not yet started.
 	StraightIn []Story `json:"straight_in"`
@@ -102,10 +156,8 @@ func (b *Board) WhereFor(ws, repo string) (Where, error) {
 			release[br.Repo] = br.Name
 		}
 	}
-	w := Where{Proposed: []Story{}, InProgress: []Story{}, InReview: []Story{}, OnHold: []Story{}, Next: []Story{}, StraightIn: []Story{}, Unreleased: []Story{}, UpstreamChanged: []Story{}, several: len(rs) > 1}
-	if i := slices.IndexFunc(ps, func(p Phase) bool { return !p.Complete }); i >= 0 {
-		w.Phase = &ps[i]
-	}
+	w := Where{Questions: []Story{}, Proposed: []Story{}, InProgress: []Story{}, InReview: []Story{}, OnHold: []Story{}, Next: []Story{}, StraightIn: []Story{}, Unreleased: []Story{}, UpstreamChanged: []Story{}, several: len(rs) > 1}
+	w.Phase = currentPhase(ps)
 	for _, s := range ss {
 		if s.UpstreamChanged != nil && !slices.Contains(complete, s.Status) && s.Status != Closed {
 			w.UpstreamChanged = append(w.UpstreamChanged, s)
@@ -118,6 +170,10 @@ func (b *Board) WhereFor(ws, repo string) (Where, error) {
 		case InReview:
 			w.InReview = append(w.InReview, s)
 		case OnHold:
+			if s.Question != nil && s.Question.State == QuestionOpen {
+				w.Questions = append(w.Questions, s)
+				break
+			}
 			w.OnHold = append(w.OnHold, s)
 		case Merged:
 			if rb := release[s.Repo]; rb != "" && s.Into == rb {
@@ -127,17 +183,15 @@ func (b *Board) WhereFor(ws, repo string) (Where, error) {
 			if s.StraightIn {
 				w.StraightIn = append(w.StraightIn, s)
 			}
-			if len(w.Next) < upcoming && (repo == "" || s.Repo == repo) {
-				w.Next = append(w.Next, s)
-			}
 		}
 	}
+	w.Next = upNext(ss, w.Phase, repo)
 	return w, nil
 }
 
 // Text is "where are we" as a few lines for a session hook.
 func (w Where) Text() string {
-	if w.Phase == nil && len(w.Proposed)+len(w.InProgress)+len(w.InReview)+len(w.OnHold)+len(w.Next)+len(w.StraightIn)+len(w.Unreleased)+len(w.UpstreamChanged) == 0 {
+	if w.Phase == nil && len(w.Questions)+len(w.Proposed)+len(w.InProgress)+len(w.InReview)+len(w.OnHold)+len(w.Next)+len(w.StraightIn)+len(w.Unreleased)+len(w.UpstreamChanged) == 0 {
 		return "Nothing in progress, in review or in the backlog.\n"
 	}
 	var b strings.Builder
@@ -174,11 +228,18 @@ func (w Where) Text() string {
 		}
 	}
 	none := func(Story) []string { return nil }
+	section("Questions for a person", w.Questions, func(s Story) []string {
+		return []string{fmt.Sprintf("%s (%s)", s.Question.Text, strings.Join(s.Question.Options, " / "))}
+	})
 	section("In progress", w.InProgress, func(s Story) []string {
+		parts := []string{s.Activity}
 		if s.Activity == "waiting" && s.WaitingOn != "" {
-			return []string{"waiting on " + s.WaitingOn}
+			parts = []string{"waiting on " + s.WaitingOn}
 		}
-		return []string{s.Activity}
+		if s.TakenBy != "" {
+			parts = append(parts, "taken by "+s.TakenBy)
+		}
+		return parts
 	})
 	section("In review", w.InReview, func(s Story) []string {
 		if s.PRURL == "" {

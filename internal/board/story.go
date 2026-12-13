@@ -19,11 +19,19 @@ type Story struct {
 	Plan        string `json:"plan"`
 	// Kind is "bug" for a bug; none for any other story.
 	Kind string `json:"kind,omitempty"`
+	// AutoBuild marks a story a program may take and build by itself; set by
+	// a person, never by adding a story.
+	AutoBuild bool `json:"auto_build,omitempty"`
+	// TakenBy is the program that took the story to build it, while it is in
+	// progress; none when a person started it, and cleared on any move out.
+	TakenBy string `json:"taken_by,omitempty"`
 	// FoundIn is the story this one turned up while building; none if it
 	// was not found that way. Found is the reverse: the stories found
 	// while building this one.
 	FoundIn string   `json:"found_in,omitempty"`
 	Found   []string `json:"found"`
+	// Attachments are the files kept on the story; none, none listed.
+	Attachments []AttachmentRef `json:"attachments,omitempty"`
 	// StraightIn is set on a bug that skipped approval: it was filed with a
 	// clear fix and went straight into the backlog.
 	StraightIn bool   `json:"straight_in,omitempty"`
@@ -42,9 +50,13 @@ type Story struct {
 	Branch     string   `json:"branch,omitempty"`
 	// Into is the furthest branch a merged story reached, by name; none
 	// before it is merged. Branch is the task branch it is built on.
-	Into       string `json:"into,omitempty"`
-	PRURL      string `json:"pr_url,omitempty"`
-	Workaround string `json:"workaround,omitempty"`
+	Into         string `json:"into,omitempty"`
+	PRURL        string `json:"pr_url,omitempty"`
+	ChecksFailed string `json:"checks_failed,omitempty"`
+	Workaround   string `json:"workaround,omitempty"`
+	// Question is the last question asked on the story, open, answered or
+	// withdrawn; none when none was asked.
+	Question *Question `json:"question,omitempty"`
 	// Release is the release a released story shipped in; none before that,
 	// and none for a story released before releases were recorded.
 	Release   *ReleaseRef `json:"release,omitempty"`
@@ -97,8 +109,15 @@ type NewStory struct {
 	FoundIn string `json:"found_in"`
 	// Repo names the repository that holds the story, fixed from then on. It
 	// can be left out when the workspace has one.
-	Repo      string `json:"repo"`
-	Phase     int    `json:"phase"`
+	Repo  string `json:"repo"`
+	Phase int    `json:"phase"`
+	// FollowUp is a short text saying why this story, found while building
+	// FoundIn, may go ahead without a person. When FoundIn is in an approved
+	// phase with follow-ups left, the story goes into that phase straight into
+	// the backlog, marked for automatic building; otherwise it is proposed.
+	// Either way the text is logged as the story's decision. Over MCP it is
+	// never offered.
+	FollowUp  string `json:"follow_up_reason"`
 	Proposed  bool   `json:"-"`
 	Reasoning string `json:"-"`
 	// StraightIn asks to skip approval for a bug with a clear fix. Every
@@ -178,6 +197,11 @@ type StoryPatch struct {
 	PRURL       *string `json:"pr_url"`
 	// Kind "bug" marks the story as a bug; "" clears the mark.
 	Kind *string `json:"kind"`
+	// AutoBuild marks the story for automatic building, or clears the mark.
+	AutoBuild *bool `json:"auto_build"`
+	// Phase is the number of the phase to move the story into; 0 takes it out of
+	// its phase.
+	Phase *int `json:"phase"`
 }
 
 // kindBug is the one story kind there is. A story of no kind is just a story.
@@ -206,10 +230,23 @@ func (b *Board) AddStory(ws, actor string, s NewStory) (out Story, err error) {
 	if s.Before != "" && s.After != "" {
 		return Story{}, refuse(Invalid, "give before or after, not both")
 	}
+	if s.FollowUp != "" {
+		switch {
+		case s.FoundIn == "":
+			return Story{}, refuse(Invalid, "follow_up_reason needs found_in: the story it was found in")
+		case s.Proposed || s.StraightIn != nil || s.Reasoning != "":
+			return Story{}, refuse(Invalid, "follow_up_reason is not given with proposing or a straight-in bug")
+		}
+		// Ranked right after the story it was found in unless told otherwise.
+		if s.Before == "" && s.After == "" {
+			s.After = s.FoundIn
+		}
+		s.Reasoning = s.FollowUp
+	}
 	if s.Proposed && s.Reasoning == "" {
 		return Story{}, refuse(Invalid, "reasoning is required to propose a story")
 	}
-	if !s.Proposed && s.StraightIn == nil && s.Reasoning != "" {
+	if !s.Proposed && s.StraightIn == nil && s.FollowUp == "" && s.Reasoning != "" {
 		return Story{}, refuse(Invalid, "reasoning is given only when proposing a story")
 	}
 	if err := checkKind(s.Kind); err != nil {
@@ -233,6 +270,9 @@ func (b *Board) AddStory(ws, actor string, s NewStory) (out Story, err error) {
 	if s.Proposed {
 		status = Proposed
 	}
+	// A follow-up's placement text is decided in the query, by whether it went
+	// ahead; this is the text when it did.
+	aheadText := "Straight into the backlog" + strings.TrimPrefix(placed, "Proposed") + ", a follow-up inside the approved phase"
 	var straight any
 	if x := s.StraightIn; x != nil {
 		straight = true
@@ -260,32 +300,44 @@ func (b *Board) AddStory(ws, actor string, s NewStory) (out Story, err error) {
 			OPTIONAL MATCH (p)-[:CONTAINS]->(x:Story) WHERE x.status <> 'closed'
 			WITH w, rps, rp, p, anchor, f, fp, between, count(x) AS total,
 				toInteger(sum(CASE WHEN x.status IN $complete THEN 1 ELSE 0 END)) AS done
-			WITH w, rps, rp, p, f, 'S-' + toString(w.next_story) AS id, coalesce(w.next_log, 1) AS n, CASE
+			WITH w, rps, rp, p, anchor, f, fp, between, total, done, 'S-' + toString(w.next_story) AS id,
+				coalesce(w.next_log, 1) AS n,
+				coalesce($follow AND fp.approved_at IS NOT NULL AND fp.closed_at IS NULL
+					AND coalesce(fp.follow_ups, 0) < coalesce(fp.follow_up_limit, 0), false) AS ahead
+			WITH w, rps, rp, p, f, fp, ahead, id, n, CASE
 				WHEN size(rps) = 0 THEN 'no repo'
 				WHEN size(rps) > 1 THEN 'several repos'
 				WHEN $phase <> 0 AND p IS NULL THEN 'phase'
+				WHEN $phase <> 0 AND p.closed_at IS NOT NULL THEN 'phase_closed'
 				WHEN $found <> '' AND f IS NULL THEN 'found_in'
 				WHEN f.status = 'closed' THEN 'found_closed'
 				WHEN $straight AND $phase <> 0 AND coalesce(fp.number, 0) <> $phase THEN 'straight_phase'
 				WHEN $straight AND $phase <> 0 AND total > 0 AND done = total THEN 'straight_complete'
+				WHEN ahead AND $phase <> 0 AND $phase <> fp.number THEN 'follow_phase'
 				WHEN between > 0 OR ($anchor <> '' AND (anchor IS NULL OR anchor.rank <> $anchorRank)) THEN 'gap'
 			END AS violation
 			FOREACH (_ IN CASE WHEN violation IS NULL THEN [1] ELSE [] END |
 				SET w.next_story = w.next_story + 1
 				CREATE (s:Story {id: id, title: $title, description: $description, goal: $goal,
-					plan: $plan, kind: $kind, straight_in: $straightIn, rank: $rank, status: $status, created_by: $actor, created_at: $now})
+					plan: $plan, kind: $kind, straight_in: $straightIn, rank: $rank, created_by: $actor, created_at: $now,
+					status: CASE WHEN NOT $follow THEN $status WHEN ahead THEN 'backlog' ELSE 'proposed' END,
+					auto_build: CASE WHEN ahead THEN true END})
 				CREATE (rp)-[:HOLDS]->(s)
-				FOREACH (q IN CASE WHEN p IS NULL THEN [] ELSE [p] END | CREATE (q)-[:CONTAINS]->(s))
+				FOREACH (q IN CASE WHEN ahead OR p IS NULL THEN [] ELSE [p] END | CREATE (q)-[:CONTAINS]->(s))
+				FOREACH (q IN CASE WHEN ahead OR ($follow AND $phase = 0 AND fp IS NOT NULL AND fp.closed_at IS NULL) THEN [fp] ELSE [] END |
+					CREATE (q)-[:CONTAINS]->(s)
+					FOREACH (_a IN CASE WHEN ahead THEN [1] ELSE [] END |
+						SET q.follow_ups = coalesce(q.follow_ups, 0) + 1))
 				FOREACH (q IN CASE WHEN f IS NULL THEN [] ELSE [f] END | CREATE (s)-[:FOUND_IN]->(q))
 				FOREACH (__ IN CASE WHEN $reasoning IS NULL THEN [] ELSE [1] END |
 					SET w.next_log = n + 1
 					CREATE (s)-[:LOGGED]->(:LogEntry {id: 'L-' + toString(n), at: $now, actor: $actor,
-						kind: 'decision', text: $placed, reason: $reasoning})))
+						kind: 'decision', text: CASE WHEN ahead THEN $ahead ELSE $placed END, reason: $reasoning})))
 			RETURN violation, id, `+repoNames+``,
 			map[string]any{
 				"repo": s.Repo, "phase": s.Phase, "anchor": at.anchor, "anchorRank": at.anchorRank, "lo": at.lo, "hi": at.hi,
 				"rank": Between(at.lo, at.hi), "title": s.Title, "description": s.Description,
-				"goal": s.Goal, "plan": s.Plan, "kind": orNull(s.Kind), "found": s.FoundIn, "status": status, "placed": placed, "reasoning": orNull(s.Reasoning),
+				"goal": s.Goal, "plan": s.Plan, "kind": orNull(s.Kind), "found": s.FoundIn, "status": status, "placed": placed, "ahead": aheadText, "follow": s.FollowUp != "", "reasoning": orNull(s.Reasoning),
 				"actor": actor, "now": now(), "straight": s.StraightIn != nil, "straightIn": straight, "complete": complete,
 			}, nil)
 		if err != nil {
@@ -301,12 +353,16 @@ func (b *Board) AddStory(ws, actor string, s NewStory) (out Story, err error) {
 			return story(g, str(r, "id"))
 		case "phase":
 			return Story{}, refuse(NotFound, "no phase %d", s.Phase)
+		case "phase_closed":
+			return Story{}, refuse(Conflict, "phase %d is closed; a story cannot be added to it", s.Phase)
 		case "found_in":
 			return Story{}, refuse(NotFound, "no story %q to have been found in", s.FoundIn)
 		case "found_closed":
 			return Story{}, refuse(Conflict, "%s is closed; a story cannot be found in a closed story", s.FoundIn)
 		case "straight_phase":
 			return Story{}, refuse(Conflict, "a straight-in bug takes no phase or the phase of %s, not phase %d", s.FoundIn, s.Phase)
+		case "follow_phase":
+			return Story{}, refuse(Conflict, "a follow-up goes into the phase of %s, not phase %d", s.FoundIn, s.Phase)
 		case "straight_complete":
 			return Story{}, refuse(Conflict, "phase %d is complete; a straight-in bug cannot be added to it", s.Phase)
 		}
@@ -351,7 +407,9 @@ func (b *Board) MoveStory(ws, actor, id string, to Position) (_ Story, err error
 				WHEN size(below) > 0 THEN 'below'
 			END AS violation
 			FOREACH (_ IN CASE WHEN violation IS NULL THEN [1] ELSE [] END |
-				SET s.rank = $rank, s.moved_by = $actor, s.moved_at = $now)
+				SET s.rank = $rank,
+					s.moved_by = CASE WHEN s.status = 'in_review' THEN s.moved_by ELSE $actor END,
+					s.moved_at = CASE WHEN s.status = 'in_review' THEN s.moved_at ELSE $now END)
 			RETURN violation, above, below`,
 			map[string]any{
 				"id": id, "anchor": at.anchor, "anchorRank": at.anchorRank, "lo": at.lo, "hi": at.hi,
@@ -468,6 +526,9 @@ func (b *Board) UpdateStoryDetail(ws, actor, id string, patch StoryPatch) (_ Sto
 	if err := checkKind(deref(patch.Kind)); err != nil {
 		return StoryUpdate{}, err
 	}
+	if patch.Phase != nil && *patch.Phase < 0 {
+		return StoryUpdate{}, refuse(Invalid, "phase is a phase number, or 0 for none")
+	}
 	if err := plainText(deref(patch.Title), deref(patch.Description), deref(patch.Goal), deref(patch.Plan),
 		deref(patch.WaitingOn), deref(patch.Branch), deref(patch.PRURL)); err != nil {
 		return StoryUpdate{}, err
@@ -476,21 +537,41 @@ func (b *Board) UpdateStoryDetail(ws, actor, id string, patch StoryPatch) (_ Sto
 	if err != nil {
 		return StoryUpdate{}, err
 	}
+	var phase any
+	if patch.Phase != nil {
+		phase = *patch.Phase
+	}
 	res, err := g.Query(`
 		MATCH (w:Workspace), (s:Story {id: $id})
 		WITH w, s, coalesce($activity, s.activity) AS activity, coalesce(w.next_log, 1) AS n,
 			[coalesce(s.title, ''), coalesce(s.description, ''), coalesce(s.goal, ''), coalesce(s.plan, ''),
 				coalesce(s.activity, ''), coalesce(s.waiting_on, ''), coalesce(s.branch, ''), coalesce(s.pr_url, ''), coalesce(s.kind, '')] AS old
-		WITH w, s, activity, n, old, CASE
+		OPTIONAL MATCH (sp:Phase)-[ce:CONTAINS]->(s)
+		OPTIONAL MATCH (tp:Phase {number: $phase})
+		WITH w, s, activity, n, old, sp, ce, tp,
+			$phase IS NOT NULL AND $phase <> coalesce(sp.number, 0) AS moves
+		OPTIONAL MATCH (s)-[:DEPENDS_ON]->(up:Story)<-[:CONTAINS]-(upp:Phase)
+			WHERE moves AND $phase > 0 AND upp.number > $phase
+		WITH w, s, activity, n, old, sp, ce, tp, moves, collect(up.id)[0] AS lateOn, collect(upp.number)[0] AS lateOnPhase
+		OPTIONAL MATCH (dn:Story)-[:DEPENDS_ON]->(s), (dn)<-[:CONTAINS]-(dnp:Phase)
+			WHERE moves AND $phase > 0 AND dnp.number < $phase
+		WITH w, s, activity, n, old, sp, ce, tp, moves, lateOn, lateOnPhase,
+			collect(dn.id)[0] AS earlyDep, collect(dnp.number)[0] AS earlyDepPhase
+		WITH w, s, activity, n, old, sp, ce, tp, moves, lateOn, lateOnPhase, earlyDep, earlyDepPhase, CASE
 			WHEN $activity IS NOT NULL AND s.status <> 'in_progress' THEN 'not started'
 			WHEN $waiting IS NOT NULL AND coalesce(activity, '') <> 'waiting' THEN 'not waiting'
+			WHEN moves AND $phase > 0 AND tp IS NULL THEN 'no phase'
+			WHEN moves AND $phase > 0 AND tp.closed_at IS NOT NULL THEN 'phase closed'
+			WHEN lateOn IS NOT NULL THEN 'depends later'
+			WHEN earlyDep IS NOT NULL THEN 'depended on earlier'
 		END AS violation,
 			$goal IS NOT NULL AND $goal <> coalesce(s.goal, '') AS goalChanged,
 			$plan IS NOT NULL AND $plan <> coalesce(s.plan, '') AS planChanged
 		OPTIONAL MATCH p = (d:Story)-[:DEPENDS_ON*1..]->(s)
 			WHERE violation IS NULL AND (goalChanged OR planChanged)
 				AND all(x IN nodes(p) WHERE x = s OR NOT x.status IN $done)
-		WITH w, s, activity, n, old, violation, goalChanged, planChanged, collect(DISTINCT d) AS ds,
+		WITH w, s, activity, n, old, sp, ce, tp, moves, lateOn, lateOnPhase, earlyDep, earlyDepPhase, violation, goalChanged, planChanged,
+			collect(DISTINCT d) AS ds,
 			CASE WHEN goalChanged AND planChanged THEN 'goal and plan' WHEN goalChanged THEN 'goal' ELSE 'plan' END AS what
 		FOREACH (_ IN CASE WHEN violation IS NULL THEN [1] ELSE [] END |
 			SET s.title = coalesce($title, s.title),
@@ -502,17 +583,29 @@ func (b *Board) UpdateStoryDetail(ws, actor, id string, patch StoryPatch) (_ Sto
 				s.branch = coalesce($branch, s.branch),
 				s.pr_url = coalesce($pr, s.pr_url),
 				s.kind = CASE WHEN $kind IS NULL THEN s.kind WHEN $kind = '' THEN null ELSE $kind END,
+				s.auto_build = CASE WHEN $auto IS NULL THEN s.auto_build WHEN $auto THEN true END,
 				s.updated_by = $actor, s.updated_at = $now
 			FOREACH (__ IN CASE WHEN goalChanged OR planChanged THEN [1] ELSE [] END |
 				SET s.upstream_id = null, s.upstream_at = null, w.next_log = n + size(ds))
 			FOREACH (i IN range(0, size(ds) - 1) | FOREACH (d IN [ds[i]] |
 				SET d.upstream_id = $id, d.upstream_at = $now
 				CREATE (d)-[:LOGGED]->(:LogEntry {id: 'L-' + toString(n + i), at: $now, actor: $actor, kind: 'note',
-					text: 'The ' + what + ' of ' + $id + ' changed; review this story'}))))
-		RETURN violation, s.status AS status, [d IN ds | d.id] AS marked, old`,
+					text: 'The ' + what + ' of ' + $id + ' changed; review this story'})))
+			FOREACH (__ IN CASE WHEN moves THEN [1] ELSE [] END |
+				FOREACH (e IN CASE WHEN ce IS NULL THEN [] ELSE [ce] END | DELETE e)
+				FOREACH (q IN CASE WHEN tp IS NULL THEN [] ELSE [tp] END | CREATE (q)-[:CONTAINS]->(s))
+				SET w.next_log = n + size(ds) + 1
+				CREATE (s)-[:LOGGED]->(:LogEntry {id: 'L-' + toString(n + size(ds)), at: $now, actor: $actor, kind: 'note',
+					text: CASE
+						WHEN sp IS NULL THEN 'Moved into phase ' + toString($phase)
+						WHEN tp IS NULL THEN 'Removed from phase ' + toString(sp.number)
+						ELSE 'Moved from phase ' + toString(sp.number) + ' to phase ' + toString($phase) END})))
+		RETURN violation, s.status AS status, [d IN ds | d.id] AS marked, old,
+			moves, sp.number AS fromPhase, lateOn, lateOnPhase, earlyDep, earlyDepPhase`,
 		map[string]any{"id": id, "title": opt(patch.Title), "description": opt(patch.Description),
 			"goal": opt(patch.Goal), "plan": opt(patch.Plan), "activity": opt(patch.Activity),
 			"waiting": opt(patch.WaitingOn), "branch": opt(patch.Branch), "pr": opt(patch.PRURL), "kind": opt(patch.Kind),
+			"auto": optBool(patch.AutoBuild), "phase": phase,
 			"done": append(slices.Clone(complete), Closed), "actor": actor, "now": now()}, nil)
 	if err != nil {
 		return StoryUpdate{}, fmt.Errorf("update story: %w", err)
@@ -520,13 +613,25 @@ func (b *Board) UpdateStoryDetail(ws, actor, id string, patch StoryPatch) (_ Sto
 	if !res.Next() {
 		return StoryUpdate{}, refuse(NotFound, "no story %q", id)
 	}
+	moved, from := false, 0
 	var marked, old []string
 	switch r := res.Record(); str(r, "violation") {
 	case "not started":
 		return StoryUpdate{}, refuse(Conflict, "%s is %s; activity is set only while a story is in progress", id, label(str(r, "status")))
 	case "not waiting":
 		return StoryUpdate{}, refuse(Invalid, "waiting_on is set only while a story's activity is waiting")
+	case "no phase":
+		return StoryUpdate{}, refuse(NotFound, "no phase %d", *patch.Phase)
+	case "phase closed":
+		return StoryUpdate{}, refuse(Conflict, "phase %d is closed; %s cannot move into it", *patch.Phase, id)
+	case "depends later":
+		return StoryUpdate{}, refuse(Conflict, "%s cannot move to phase %d: it depends on %s in the later phase %d",
+			id, *patch.Phase, str(r, "lateOn"), num(r, "lateOnPhase"))
+	case "depended on earlier":
+		return StoryUpdate{}, refuse(Conflict, "%s cannot move to phase %d: %s depends on it and is in the earlier phase %d",
+			id, *patch.Phase, str(r, "earlyDep"), num(r, "earlyDepPhase"))
 	default:
+		moved, from = flag(r, "moves"), num(r, "fromPhase")
 		marked = byNumber(strs(r, "marked"))
 		for _, m := range marked {
 			b.changed(nil, Change{ws, KindStory, m})
@@ -546,6 +651,13 @@ func (b *Board) UpdateStoryDetail(ws, actor, id string, patch StoryPatch) (_ Sto
 	for i, f := range given {
 		if f.to != nil && i < len(old) && *f.to != old[i] {
 			changed = append(changed, f.name)
+		}
+	}
+	if moved {
+		changed = append(changed, "phase")
+		b.changed(nil, Change{ws, KindPhase, phaseID(*patch.Phase)})
+		if from != 0 {
+			b.changed(nil, Change{ws, KindPhase, phaseID(from)})
 		}
 	}
 	return StoryUpdate{Story: s, Changed: changed, Marked: marked}, nil
@@ -579,15 +691,21 @@ func stories(g *falkordb.Graph, id string) ([]Story, error) {
 		WITH s, rp, p, rel, blocked_by, blocks, linked, fi
 		OPTIONAL MATCH (fd:Story)-[:FOUND_IN]->(s)
 		WITH s, rp, p, rel, blocked_by, blocks, linked, fi, collect(fd.id) AS found
+		OPTIONAL MATCH (s)-[:HAS_ATTACHMENT]->(at:Attachment)
+		WITH s, rp, p, rel, blocked_by, blocks, linked, fi, found, collect(CASE WHEN at IS NULL THEN null ELSE {id: at.id, name: at.name, type: at.type, size: at.size} END) AS attachments
 		RETURN s.id AS id, rp.name AS repo, s.title AS title, s.description AS description, s.goal AS goal,
-			s.plan AS plan, s.kind AS kind, s.straight_in AS straight_in, fi.id AS found_in, found, s.status AS status, p.number AS phase, blocked_by, blocks, linked,
+			s.plan AS plan, s.kind AS kind, s.auto_build AS auto_build, s.taken_by AS taken_by, s.straight_in AS straight_in, fi.id AS found_in, found, attachments, s.status AS status, p.number AS phase, blocked_by, blocks, linked,
 			rel.id AS release_id, rel.version AS release_version,
 			s.held_from AS held_from, s.hold_reason AS hold_reason, s.activity AS activity,
 			s.waiting_on AS waiting_on, s.branch AS branch, s.into AS into, s.pr_url AS pr_url, s.workaround AS workaround,
+			s.checks_failed AS checks_failed,
 			s.created_by AS created_by, s.created_at AS created_at,
 			s.moved_by AS moved_by, s.moved_at AS moved_at,
 			s.updated_by AS updated_by, s.updated_at AS updated_at,
-			s.upstream_id AS upstream_id, s.upstream_at AS upstream_at
+			s.upstream_id AS upstream_id, s.upstream_at AS upstream_at,
+			s.q_id AS q_id, s.q_text AS q_text, s.q_options AS q_options, s.q_by AS q_by, s.q_at AS q_at,
+			s.q_state AS q_state, s.q_answer AS q_answer, s.q_answered_by AS q_answered_by,
+			s.q_answered_at AS q_answered_at, s.q_msg AS q_msg, s.q_shown AS q_shown
 		ORDER BY s.rank`,
 		map[string]any{"id": id, "complete": complete, "closed": Closed}, nil)
 	if err != nil {
@@ -607,15 +725,16 @@ func stories(g *falkordb.Graph, id string) ([]Story, error) {
 		}
 		out = append(out, Story{
 			ID: str(r, "id"), Repo: str(r, "repo"), Title: str(r, "title"), Description: str(r, "description"),
-			Goal: str(r, "goal"), Plan: str(r, "plan"), Kind: str(r, "kind"), StraightIn: flag(r, "straight_in"), FoundIn: str(r, "found_in"), Found: byNumber(strs(r, "found")), Status: str(r, "status"), Phase: num(r, "phase"),
+			Goal: str(r, "goal"), Plan: str(r, "plan"), Kind: str(r, "kind"), AutoBuild: flag(r, "auto_build"), TakenBy: str(r, "taken_by"), StraightIn: flag(r, "straight_in"), FoundIn: str(r, "found_in"), Found: byNumber(strs(r, "found")), Status: str(r, "status"), Phase: num(r, "phase"),
 			BlockedBy: blockedBy, Blocks: byNumber(strs(r, "blocks")),
 			Blocked: len(blockedBy) > 0, linked: flag(r, "linked"),
 			HeldFrom: str(r, "held_from"), HoldReason: str(r, "hold_reason"), Activity: str(r, "activity"),
 			WaitingOn: str(r, "waiting_on"), Branch: str(r, "branch"), Into: str(r, "into"), PRURL: str(r, "pr_url"),
-			Workaround: str(r, "workaround"), Release: rel,
+			ChecksFailed: str(r, "checks_failed"), Workaround: str(r, "workaround"), Release: rel,
 			CreatedBy: str(r, "created_by"), CreatedAt: str(r, "created_at"),
 			MovedBy: str(r, "moved_by"), MovedAt: str(r, "moved_at"),
 			UpdatedBy: str(r, "updated_by"), UpdatedAt: str(r, "updated_at"), UpstreamChanged: up,
+			Attachments: attachmentRefs(maps(r, "attachments")), Question: questionOf(r),
 		})
 	}
 	return out, nil
@@ -674,4 +793,12 @@ func (b *Board) MarkReviewed(ws, actor, id, reason string) (_ Story, err error) 
 		return Story{}, refuse(Conflict, "%s is not marked as upstream changed; there is nothing to review", id)
 	}
 	return story(g, id)
+}
+
+// optBool is a Cypher null for a value not given.
+func optBool(b *bool) any {
+	if b == nil {
+		return nil
+	}
+	return *b
 }

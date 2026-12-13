@@ -11,13 +11,15 @@ import (
 
 	"github.com/lioneljmorrison/backpack/internal/auth"
 	"github.com/lioneljmorrison/backpack/internal/board"
+	"github.com/lioneljmorrison/backpack/internal/live"
 	"github.com/lioneljmorrison/backpack/internal/search"
 )
 
 const maxBody = 1 << 20
 
-func routeBoard(mux *http.ServeMux, b *board.Board) {
-	a := boardAPI{b}
+func routeBoard(mux *http.ServeMux, b *board.Board, programs *live.Programs) {
+	a := boardAPI{b, programs}
+	routeAttachments(mux, a)
 	mux.HandleFunc("GET /v1/workspaces", a.listWorkspaces)
 	mux.HandleFunc("POST /v1/workspaces", a.createWorkspace)
 	mux.HandleFunc("GET /v1/workspaces/{ws}/repos", a.listRepos)
@@ -36,7 +38,10 @@ func routeBoard(mux *http.ServeMux, b *board.Board) {
 	mux.HandleFunc("GET /v1/workspaces/{ws}/board", a.board)
 	mux.HandleFunc("GET /v1/workspaces/{ws}/phases", a.listPhases)
 	mux.HandleFunc("POST /v1/workspaces/{ws}/phases", a.addPhase)
+	mux.HandleFunc("GET /v1/workspaces/{ws}/phases/{n}", a.getPhase)
 	mux.HandleFunc("PATCH /v1/workspaces/{ws}/phases/{n}", a.updatePhase)
+	mux.HandleFunc("POST /v1/workspaces/{ws}/phases/{n}/approve", a.approvePhase)
+	mux.HandleFunc("POST /v1/workspaces/{ws}/phases/{n}/withdraw", a.withdrawPhase)
 	mux.HandleFunc("GET /v1/workspaces/{ws}/phases/{n}/log", a.readPhaseLog)
 	mux.HandleFunc("POST /v1/workspaces/{ws}/phases/{n}/goals", a.addGoal)
 	mux.HandleFunc("PATCH /v1/workspaces/{ws}/goals/{id}", a.updateGoal)
@@ -48,6 +53,8 @@ func routeBoard(mux *http.ServeMux, b *board.Board) {
 	mux.HandleFunc("PATCH /v1/workspaces/{ws}/stories/{id}", a.updateStory)
 	mux.HandleFunc("POST /v1/workspaces/{ws}/stories/{id}/move", a.moveStory)
 	mux.HandleFunc("POST /v1/workspaces/{ws}/stories/{id}/status", a.setStatus)
+	mux.HandleFunc("POST /v1/workspaces/{ws}/stories/{id}/question", a.askQuestion)
+	mux.HandleFunc("POST /v1/workspaces/{ws}/stories/{id}/answer", a.answerQuestion)
 	mux.HandleFunc("POST /v1/workspaces/{ws}/stories/{id}/reviewed", a.markReviewed)
 	mux.HandleFunc("GET /v1/workspaces/{ws}/stories/{id}/log", a.readLog)
 	mux.HandleFunc("POST /v1/workspaces/{ws}/stories/{id}/log", a.addLogEntry)
@@ -62,7 +69,10 @@ func routeBoard(mux *http.ServeMux, b *board.Board) {
 	mux.HandleFunc("POST /v1/workspaces/{ws}/ideas/{id}/drop", a.dropIdea)
 }
 
-type boardAPI struct{ b *board.Board }
+type boardAPI struct {
+	b        *board.Board
+	programs *live.Programs // may be nil
+}
 
 func (a boardAPI) listWorkspaces(w http.ResponseWriter, r *http.Request) {
 	ws, err := a.b.Workspaces()
@@ -205,6 +215,15 @@ func (a boardAPI) addPhase(w http.ResponseWriter, r *http.Request) {
 	respond(w, http.StatusCreated, p, err)
 }
 
+func (a boardAPI) getPhase(w http.ResponseWriter, r *http.Request) {
+	n, ok := phaseNumber(w, r)
+	if !ok {
+		return
+	}
+	p, err := a.b.Phase(r.PathValue("ws"), n)
+	respond(w, http.StatusOK, p, err)
+}
+
 func (a boardAPI) updatePhase(w http.ResponseWriter, r *http.Request) {
 	var in board.PhasePatch
 	n, ok := phaseNumber(w, r)
@@ -212,6 +231,28 @@ func (a boardAPI) updatePhase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, err := a.b.UpdatePhase(r.PathValue("ws"), actor(r), n, in)
+	respond(w, http.StatusOK, p, err)
+}
+
+func (a boardAPI) approvePhase(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Stories []string `json:"stories"`
+		Limit   *int     `json:"follow_up_limit"`
+	}
+	n, ok := phaseNumber(w, r)
+	if !ok || !decodeBody(w, r, &in) {
+		return
+	}
+	p, err := a.b.ApprovePhase(r.PathValue("ws"), actor(r), n, in.Stories, in.Limit)
+	respond(w, http.StatusOK, p, err)
+}
+
+func (a boardAPI) withdrawPhase(w http.ResponseWriter, r *http.Request) {
+	n, ok := phaseNumber(w, r)
+	if !ok {
+		return
+	}
+	p, err := a.b.WithdrawPhase(r.PathValue("ws"), actor(r), n)
 	respond(w, http.StatusOK, p, err)
 }
 
@@ -319,6 +360,30 @@ func (a boardAPI) setStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s, err := a.b.SetStatus(r.PathValue("ws"), actor(r), r.PathValue("id"), in)
+	if err == nil && in.Take && a.programs != nil {
+		// A program that takes a story while it has no jobs connection is
+		// given its 15 minutes from now.
+		a.programs.Watch(r.PathValue("ws"), actor(r))
+	}
+	respond(w, http.StatusOK, s, err)
+}
+
+func (a boardAPI) askQuestion(w http.ResponseWriter, r *http.Request) {
+	var in board.NewQuestion
+	if !decodeBody(w, r, &in) {
+		return
+	}
+	s, err := a.b.AskQuestion(r.PathValue("ws"), actor(r), r.PathValue("id"), in)
+	respond(w, http.StatusOK, s, err)
+}
+
+func (a boardAPI) answerQuestion(w http.ResponseWriter, r *http.Request) {
+	var in board.Answer
+	if !decodeBody(w, r, &in) {
+		return
+	}
+	in.Via = board.ViaAPI
+	s, err := a.b.AnswerQuestion(r.PathValue("ws"), actor(r), r.PathValue("id"), in)
 	respond(w, http.StatusOK, s, err)
 }
 
@@ -473,9 +538,11 @@ func fail(w http.ResponseWriter, err error) {
 		return
 	}
 	status := map[board.Kind]int{
-		board.Invalid:  http.StatusBadRequest,
-		board.NotFound: http.StatusNotFound,
-		board.Conflict: http.StatusConflict,
+		board.Invalid:     http.StatusBadRequest,
+		board.NotFound:    http.StatusNotFound,
+		board.Conflict:    http.StatusConflict,
+		board.TooLarge:    http.StatusRequestEntityTooLarge,
+		board.Unsupported: http.StatusUnsupportedMediaType,
 	}[be.Kind]
 	writeJSON(w, status, map[string]string{"error": be.Msg})
 }

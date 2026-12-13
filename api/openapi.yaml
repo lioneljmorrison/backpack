@@ -2,10 +2,12 @@ openapi: 3.1.0
 info:
   title: Backpack
   version: 0.6.0
+  license: { name: MIT, identifier: MIT }
   description: >-
     A Kanban board for agentic projects. Every route under /v1, and the MCP
     server at /mcp, requires a bearer token issued with `backpack token
-    create --actor <name>`.
+    create --actor <name>`; the one exception is GitHub's webhook, which is
+    signed instead.
 servers:
   - url: http://localhost:8780
     description: Local development
@@ -14,6 +16,7 @@ security:
 paths:
   /healthz:
     get:
+      operationId: get_health
       summary: Service and dependency health
       description: >-
         The only unauthenticated route. Reports each dependency as `ok` or
@@ -32,6 +35,7 @@ paths:
               schema: { $ref: "#/components/schemas/Health" }
   /v1/whoami:
     get:
+      operationId: get_whoami
       summary: The actor the presented token belongs to
       responses:
         "200":
@@ -47,6 +51,7 @@ paths:
         "503": { $ref: "#/components/responses/Unavailable" }
   /mcp:
     post:
+      operationId: call_mcp
       summary: The MCP server, for agents
       description: >-
         MCP over streamable HTTP, stateless: no sessions are kept, and every
@@ -66,6 +71,7 @@ paths:
         "503": { $ref: "#/components/responses/Unavailable" }
   /v1/workspaces:
     get:
+      operationId: list_workspaces
       summary: Every workspace, by slug
       responses:
         "200":
@@ -81,6 +87,7 @@ paths:
                     items: { $ref: "#/components/schemas/Workspace" }
         "401": { $ref: "#/components/responses/Unauthorized" }
     post:
+      operationId: create_workspace
       summary: Create a workspace
       requestBody:
         required: true
@@ -112,9 +119,13 @@ paths:
     parameters:
       - $ref: "#/components/parameters/Workspace"
     get:
+      operationId: whats_next
       summary: What's next
       description: |
-        The highest-ranked backlog story that is not blocked. With `repo` it is
+        The top backlog story that is not blocked in the current phase (the
+        first that is neither complete nor closed); when that phase has none,
+        or there is no current phase, the highest-ranked one in the whole
+        backlog. Rank orders the stories inside a phase. With `repo` it is
         the top ready story in that repository, even when another repository's
         story ranks higher; a story blocked by unfinished work in another
         repository is still blocked. Without `repo` it is the whole
@@ -140,20 +151,107 @@ paths:
                       - type: "null"
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /v1/workspaces/{ws}/jobs:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    get:
+      operationId: stream_jobs
+      summary: Stream a program's build jobs, held stories, and reviews
+      description: |
+        A Server-Sent Events stream for a program that builds stories by itself;
+        a program opens one connection for each workspace it works in. The program gets the whole list as soon as
+        it connects, and a new whole list each time it changes (nothing is sent
+        when a change leaves the list as it was). `build` lists stories in the
+        backlog that a person marked for automatic building and
+        that nothing blocks, current phase first, then rank, the order of
+        `whats_next`. `taken` lists the stories this program (the token's
+        actor) already holds, so a reconnecting program finds its own work.
+        `review` lists the stories this program sent to review, in rank order,
+        with `checks_failed` when a failed run has been recorded during that
+        review. A story gone from `review` has merged or been moved: read it to
+        see which.
+
+        **The list is the state, not an event.** Never act on "a job arrived":
+        read the list, and take a story with
+        `POST .../stories/{id}/status {"to": "in_progress", "take": true}`. A
+        409 means someone else won, or the story is no longer ready; carry on
+        with the list. The first list after reconnecting shows everything
+        currently waiting, held, or in review for this program.
+
+        **Reconnect when the stream drops.** Backpack ends a stream that falls
+        behind, when its token is revoked, and when it shuts down; reconnect
+        and read the new full list. A line `: ping` is sent every 25 seconds,
+        whatever else is sent: treat a long silence (no bytes at all, pings
+        included, for about twice that) as a dead connection and reconnect.
+        An unknown or joined workspace is an ordinary JSON 404, and a workspace
+        being joined a 409, both sent before the stream starts. `make join`
+        runs in another process, so a program connected to a workspace that
+        gets joined is not told: point it at the new workspace and restart it.
+
+        **Rules for a connecting program.** Backpack returns the stories of a
+        program that has gone, so a program must keep to these:
+
+        - Use its own token, with its own name (the token's actor is the name
+          stories are held under), and run one copy per name. Two copies under
+          one name share a name, so each would believe the other's stories
+          are its own.
+        - Keep this connection open for as long as it holds a story. Backpack
+          counts the program as present while at least one jobs connection of
+          its name is open on the workspace.
+        - Every list that arrives, the first after a reconnect included, is
+          the truth about what you hold. If a story you are building is not in
+          `taken`, stop building it, keep the work (the branch, the commits)
+          and do not report it: a move to review is refused unless you hold
+          the story. This happens while connected too (a person took it back,
+          put it on hold or closed it, or the 15 minutes ran out just as you
+          reconnected) and after a reconnect (Backpack gave it back while you
+          were away). If it is in `build` again, you may take it and carry on
+          from the kept work; if the take is refused because another program
+          holds it, or it is not in `build`, leave it alone.
+        - If no bytes at all (pings included) arrive for 10 minutes, stop
+          building, but keep the work (the branch, the commits), and keep
+          trying to reconnect. This is shorter than the 15 minutes below, so
+          a program that cannot hear Backpack stops before its story can be
+          handed to another.
+        - 15 minutes after a program's last jobs connection on a workspace
+          closes, or 15 minutes after it takes a story while it has none
+          open, its stories in that workspace go back to the backlog, still
+          marked for automatic building and with their branch, each with a
+          status entry in the log made by `backpack` that names the program.
+          Reconnecting before then cancels it. After Backpack restarts, each
+          program holding a story is given a fresh 15 minutes to connect.
+      responses:
+        "200":
+          description: |
+            An event stream. Each message is `event: jobs` with one line of
+            JSON data, a JobList (the schema of each data line); a comment line `: ping` is a keep-alive.
+          content:
+            text/event-stream:
+              schema:
+                $ref: "#/components/schemas/JobList"
+              example: { build: [{ story: S-12, repo: backpack }], taken: [S-9], review: [{ story: S-4 }] }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /v1/workspaces/{ws}/status:
     parameters:
       - $ref: "#/components/parameters/Workspace"
     get:
+      operationId: where_are_we
       summary: Where are we
       description: >-
-        The first phase that is not complete, what is in progress, in review
-        and on hold, the top three of the backlog, and the stories and ideas
-        waiting for approval. Send
+        The first phase that is neither complete nor closed, what is in progress, in review
+        and on hold, the next three backlog stories (see below), the bugs that
+        went straight in and are not started, and the stories waiting for
+        approval. Send
         `Accept: text/plain` for a few lines of text, as the session hook does.
         With several repositories the text names each story's repository and
         waits for a release per repository. `repo` narrows only the top three
         of the backlog, by the rule of `next`; everything else stays the whole
-        workspace's.
+        workspace's. The list is the current phase's ready backlog stories
+        first, in rank order, then the rest of the backlog in rank order
+        (blocked stories included), without repeats.
       parameters:
         - name: repo
           in: query
@@ -183,6 +281,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/Workspace"
     get:
+      operationId: get_board
       summary: Every story by column, each column in delivery order
       description: >-
         Merged has one column per branch of every repository (repositories in
@@ -217,6 +316,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/Workspace"
     get:
+      operationId: list_repos
       summary: The workspace's repositories
       description: Every repository, by name.
       responses:
@@ -234,6 +334,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
     post:
+      operationId: add_repo
       summary: Add a repository
       description: >-
         Adds a repository with `main` alone, its release branch. Shape it with
@@ -251,8 +352,8 @@ paths:
               required: [name]
               additionalProperties: false
               properties:
-                name: { type: string, maxLength: 64, description: The repository's name, a slug }
-                url: { type: string, description: Where it lives, plain text }
+                name: { type: string, maxLength: 64, description: "The repository's name, a slug" }
+                url: { type: string, description: "Where it lives, plain text" }
       responses:
         "201":
           description: The new repository
@@ -267,6 +368,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/Workspace"
     get:
+      operationId: list_branches
       summary: The workspace's branches, by repository and in merge order
       description: >-
         Every repository's branches, each labelled with its `repo`: by
@@ -297,6 +399,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
     post:
+      operationId: add_branch
       summary: Add a branch
       description: >-
         Adds a branch that merges into an existing one, such as staging into
@@ -317,9 +420,9 @@ paths:
               required: [name, into]
               additionalProperties: false
               properties:
-                name: { type: string, maxLength: 100, description: The new branch's name, plain text with no whitespace }
+                name: { type: string, maxLength: 100, description: "The new branch's name, plain text with no whitespace" }
                 into: { type: string, description: The existing branch it merges into }
-                alias: { type: string, maxLength: 100, description: The web column heading's name for the branch, plain text }
+                alias: { type: string, maxLength: 100, description: "The web column heading's name for the branch, plain text" }
                 repo: { type: string, description: "The repository the branch joins, and the one `into` is looked for in. Left out when the workspace has one repository; with several, none is refused (400) and an unknown one is 404" }
       responses:
         "201":
@@ -349,6 +452,7 @@ paths:
           an unknown one is 404.
         schema: { type: string }
     patch:
+      operationId: update_branch
       summary: Change a branch
       description: >-
         Fields not given are left as they are. A new name replaces the old one
@@ -376,7 +480,7 @@ paths:
               type: object
               additionalProperties: false
               properties:
-                name: { type: string, maxLength: 100, description: The new name, plain text with no whitespace }
+                name: { type: string, maxLength: 100, description: "The new name, plain text with no whitespace" }
                 alias: { type: string, maxLength: 100, description: "The web column heading's name for the branch, plain text; an empty string clears it" }
                 into: { type: string, description: The existing branch it merges into from now on }
       responses:
@@ -390,6 +494,7 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
     delete:
+      operationId: remove_branch
       summary: Remove a branch
       description: >-
         Removes a branch only when nothing refers to it: no story is merged
@@ -423,6 +528,7 @@ paths:
           an unknown one is 404.
         schema: { type: string }
     post:
+      operationId: merge_branch
       summary: Record a branch merged into the next, moving every story on it
       description: >-
         Moves every story merged into the branch to the branch it merges into,
@@ -461,6 +567,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/Workspace"
     get:
+      operationId: list_events
       summary: The latest events, however old
       description: >-
         What happened lately, as short lines, oldest first: decisions,
@@ -510,6 +617,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/Workspace"
     get:
+      operationId: list_releases
       summary: The workspace's releases, newest first
       description: >-
         Newest first by number (R-10 before R-9), every repository's, each
@@ -537,6 +645,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
     post:
+      operationId: cut_release
       summary: Cut a release, releasing every story merged into the repository's release branch
       description: >-
         Records an official release (R-n) of one repository with a version and
@@ -563,7 +672,7 @@ paths:
               properties:
                 repo: { type: string, description: "The repository to release. Left out when the workspace has one repository; with several, none is refused (400) and an unknown one is 404" }
                 version: { type: string, example: v1.0.0 }
-                tag: { type: string, description: The git tag that marks the release, example: v1.0.0 }
+                tag: { type: string, description: "The git tag that marks the release", example: v1.0.0 }
                 commit: { type: string, description: The commit the tag points at }
                 notes: { type: string }
       responses:
@@ -584,6 +693,7 @@ paths:
         required: true
         schema: { type: string, example: R-1 }
     get:
+      operationId: get_release
       summary: One release with its stories, as a changelog
       responses:
         "200":
@@ -597,6 +707,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/Workspace"
     get:
+      operationId: list_phases
       summary: The workspace's phases in order, each with its goals
       responses:
         "200":
@@ -613,6 +724,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
     post:
+      operationId: add_phase
       summary: Add a phase, numbered after the last one
       requestBody:
         required: true
@@ -638,11 +750,27 @@ paths:
     parameters:
       - $ref: "#/components/parameters/Workspace"
       - $ref: "#/components/parameters/PhaseNumber"
+    get:
+      operationId: get_phase
+      summary: One phase, with its goals and progress
+      responses:
+        "200":
+          description: The phase
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Phase" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
     patch:
-      summary: Edit a phase's title or description
+      operationId: update_phase
+      summary: Edit a phase's title or description, or close or reopen it
       description: >-
         Fields left out are unchanged. Each field that changes is logged on
-        the phase with its old and new value (see the phase's log).
+        the phase with its old and new value (see the phase's log). `closed: true`
+        closes the phase and `false` reopens it; that is logged too. A closed
+        phase is skipped when choosing the current phase and takes no new
+        stories (409 when one is added or moved in).
       requestBody:
         required: true
         content:
@@ -653,6 +781,7 @@ paths:
               properties:
                 title: { type: string, minLength: 1 }
                 description: { type: string }
+                closed: { type: boolean }
       responses:
         "200":
           description: The phase as it is now
@@ -662,11 +791,139 @@ paths:
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /v1/workspaces/{ws}/stories/{id}/attachments:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/StoryID"
+    post:
+      operationId: add_story_attachment
+      summary: Attach a file to a story
+      description: &attach >-
+        Multipart form with the file in a part named `file`. Images (PNG, JPEG,
+        GIF, WebP, by their bytes) and markdown (a `.md` name, valid text) are
+        accepted, up to 10 MiB; anything else, SVG included, is 415, and a
+        larger file is 413. The name is plain text, at most 255 bytes; any
+        folder part of the sent file name is dropped (`dir/a.png` is stored as
+        `a.png`), and a name that is then empty, `.` or `..`, or holds a `\`
+        or a control or invisible formatting character, is 400. Writes a log
+        line on a story or phase. An upload cannot go through `batch`, which
+        sends JSON only.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: "#/components/schemas/AttachmentUpload" }
+      responses:
+        "201":
+          description: Attached
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Attachment" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedType" }
+  /v1/workspaces/{ws}/ideas/{id}/attachments:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/IdeaID"
+    post:
+      operationId: add_idea_attachment
+      summary: Attach a file to an idea
+      description: *attach
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: "#/components/schemas/AttachmentUpload" }
+      responses:
+        "201":
+          description: Attached
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Attachment" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedType" }
+  /v1/workspaces/{ws}/phases/{n}/attachments:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/PhaseNumber"
+    post:
+      operationId: add_phase_attachment
+      summary: Attach a file to a phase
+      description: *attach
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: "#/components/schemas/AttachmentUpload" }
+      responses:
+        "201":
+          description: Attached
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Attachment" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedType" }
+  /v1/workspaces/{ws}/attachments/{aid}:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - name: aid
+        in: path
+        required: true
+        schema: { type: string, example: A-3 }
+    get:
+      operationId: get_attachment
+      summary: The bytes of an attachment
+      description: >-
+        Needs a token like every route. The address has no file extension, on
+        purpose: the service sits behind Cloudflare, which caches by extension.
+        A markdown file is also sent as a download. HEAD is answered too, and
+        a `Range` request gets part of the file (206), or 416 when the range
+        cannot be met.
+      responses:
+        "200":
+          description: The file, as the type it was stored with
+          headers:
+            X-Content-Type-Options: { schema: { type: string, const: nosniff } }
+            Content-Security-Policy: { schema: { type: string, const: "default-src 'none'; sandbox" } }
+            Cache-Control: { schema: { type: string, const: "private, no-store" } }
+            Content-Disposition:
+              description: "Markdown only: attachment; filename=<name>, the name quoted when it needs it, or as filename*=utf-8''<encoded> when it is not ASCII"
+              schema: { type: string }
+          content:
+            image/png: { schema: { type: string, format: binary } }
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/gif: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+            text/markdown: { schema: { type: string, format: binary } }
+        "206": { description: "The part of the file the Range asked for" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "416": { description: "The Range cannot be met (plain text)" }
+    delete:
+      operationId: remove_attachment
+      summary: Remove an attachment and delete its bytes
+      description: >-
+        Logs who removed which file name on a story or phase (never the
+        content). The bytes are deleted for good.
+      responses:
+        "204": { description: Removed }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /v1/workspaces/{ws}/phases/{n}/goals:
     parameters:
       - $ref: "#/components/parameters/Workspace"
       - $ref: "#/components/parameters/PhaseNumber"
     post:
+      operationId: add_goal
       summary: Add a goal to a phase
       requestBody:
         required: true
@@ -695,11 +952,12 @@ paths:
         required: true
         schema: { type: string, example: G-1 }
     patch:
+      operationId: update_goal
       summary: Mark a goal met or unmark it, or change its text
       description: >-
         Give met or text, one of them. A change of text is logged on the goal
-        with the old and new text; setting the text it already has changes
-        and logs nothing.
+        with the old and new text, and a change of met with `met` / `not met`;
+        setting what it already is changes and logs nothing.
       requestBody:
         required: true
         content:
@@ -721,13 +979,80 @@ paths:
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /v1/workspaces/{ws}/phases/{n}/approve:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/PhaseNumber"
+    post:
+      operationId: approve_phase
+      summary: Approve a whole phase once, with its follow-up stories
+      description: >-
+        For a person, over HTTP and the pages only; the MCP has no such tool.
+        Every story named must belong to this phase and be proposed or in the
+        backlog, or the whole request is refused with a 409 naming those that
+        are not, and nothing changes. Proposed ones move to the backlog (an
+        ordinary status entry each, ranks untouched); all named get the
+        `auto_build` mark. The phase records the approval (who, when, and the
+        limit) and from then on a follow-up story found in it goes straight
+        into the backlog, marked, up to `follow_up_limit` (see `add_story`).
+        Approving again is allowed, takes the stories named then, and starts
+        the follow-up count afresh. An empty list approves the phase for
+        follow-ups only. A closed or complete phase is refused with a 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                stories:
+                  type: array
+                  items: { type: string, example: S-3 }
+                  description: "The ids of the stories the person was shown; none by default"
+                follow_up_limit: { type: integer, minimum: 0, maximum: 100, default: 10, description: "How many follow-up stories may go ahead before the phase is approved again" }
+      responses:
+        "200":
+          description: The phase, with its approval
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Phase" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /v1/workspaces/{ws}/phases/{n}/withdraw:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/PhaseNumber"
+    post:
+      operationId: withdraw_phase
+      summary: Withdraw a phase's approval
+      description: >-
+        No more follow-up stories go ahead in the phase; those already marked
+        keep their mark. A phase that is not approved is refused with a 409.
+        No body.
+      responses:
+        "200":
+          description: The phase, without an approval
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Phase" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /v1/workspaces/{ws}/phases/{n}/log:
     parameters:
       - $ref: "#/components/parameters/Workspace"
       - $ref: "#/components/parameters/PhaseNumber"
     get:
+      operationId: read_phase_log
       summary: The phase's log, oldest entry first
-      description: One edit entry for each field an edit changed.
+      description: >-
+        One edit entry for each field an edit changed (title, description, or
+        closed, from and to `open` / `closed`), a note for each file attached or
+        removed, and a note for each approval and withdrawal.
       responses:
         "200":
           description: The entries
@@ -751,8 +1076,9 @@ paths:
         required: true
         schema: { type: string, example: G-1 }
     get:
+      operationId: read_goal_log
       summary: The goal's log, oldest entry first
-      description: One edit entry for each change of its text.
+      description: One edit entry for each change of its text, or of whether it is met.
       responses:
         "200":
           description: The entries
@@ -771,6 +1097,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/Workspace"
     get:
+      operationId: list_stories
       summary: The backlog in delivery order, top first
       responses:
         "200":
@@ -787,12 +1114,28 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
     post:
+      operationId: add_story
       summary: Add a story
       description: >-
         Placed directly before or after a named story, or at the bottom of the
         backlog when neither is given. A story's phase and repository are set
-        here and cannot be changed later. A story added here goes straight into the backlog;
+        here; the repository cannot be changed later, the phase can (PATCH). A story added here goes straight into the backlog;
         an agent's story, added through the MCP, is proposed instead.
+
+
+        A follow-up: `follow_up_reason` (with `found_in`) says why the story
+        may go ahead without a person. When the found-in story is in a phase a
+        person has approved (`approve_phase`), the phase is open and its
+        follow-up limit is not reached, the story goes into that phase straight
+        into the backlog, marked `auto_build`, ranked right after the found-in
+        story unless `before` or `after` is given, in one write that counts it
+        against the limit. Otherwise (no approved phase, approval withdrawn, the
+        limit reached) it is added proposed, in the phase named by `phase` if
+        any, else in the found-in story's phase when that is open (so the
+        person sees it where they approve), else in none: never refused for that, and never lost; read `status` in the
+        answer. The reason is logged as a decision by the caller either way.
+        `follow_up_reason` without `found_in` is a 400, and a `phase` other
+        than the found-in story's is a 409 when the story would go ahead.
       requestBody:
         required: true
         content:
@@ -808,7 +1151,8 @@ paths:
                 plan: { type: string }
                 kind: { type: string, enum: [bug], description: "Mark the story as a bug; omit for any other story" }
                 found_in: { type: string, example: S-3, description: "The story this one was found while building; 404 if unknown, 409 if closed" }
-                phase: { type: integer, minimum: 1, description: "Omit for a story with no phase" }
+                follow_up_reason: { type: string, example: "The export test is missing a case", description: "Why this story, found while building found_in, may go ahead in an approved phase. Needs found_in" }
+                phase: { type: integer, minimum: 1, description: "Omit for a story with no phase; 404 if unknown, 409 if the phase is closed" }
                 repo: { type: string, description: "The repository that holds the story, fixed from then on. Left out when the workspace has one repository; with several, none is refused (400, naming the choices) and an unknown one is 404" }
                 before: { type: string, example: S-3 }
                 after: { type: string, example: S-2 }
@@ -827,6 +1171,7 @@ paths:
       - $ref: "#/components/parameters/Workspace"
       - $ref: "#/components/parameters/StoryID"
     get:
+      operationId: get_story
       summary: One story, with its dependencies in both directions
       responses:
         "200":
@@ -837,11 +1182,17 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
     patch:
+      operationId: update_story
       summary: Edit a story, or say what it is doing
       description: >-
         Fields left out are unchanged. Activity is set only while the story is
         in progress (409 otherwise), and waiting_on only while its activity is
-        waiting. Setting another activity clears waiting_on.
+        waiting. Setting another activity clears waiting_on. Setting phase moves
+        the story into that phase (0 takes it out); it is refused with 404 when
+        the phase does not exist, and with 409 when the move would put a story
+        in a later phase than one it depends on, or earlier than one that
+        depends on it, or into a closed phase (moving out of one is allowed).
+        The move is logged on the story.
       requestBody:
         required: true
         content:
@@ -859,6 +1210,8 @@ paths:
                 branch: { type: string }
                 pr_url: { type: string }
                 kind: { type: string, enum: [bug, ""], description: "bug marks the story as a bug; an empty string clears the mark" }
+                auto_build: { type: boolean, description: "true marks the story for a program to build; false clears the mark; omit to leave it" }
+                phase: { type: integer, minimum: 0, description: "The phase to move the story into; 0 takes it out of its phase" }
       responses:
         "200":
           description: The story as it is now
@@ -874,6 +1227,7 @@ paths:
       - $ref: "#/components/parameters/Workspace"
       - $ref: "#/components/parameters/StoryID"
     post:
+      operationId: move_story
       summary: Move a story in the backlog
       description: >-
         Refused when the story would rank above something it depends on, or
@@ -898,6 +1252,7 @@ paths:
       - $ref: "#/components/parameters/Workspace"
       - $ref: "#/components/parameters/StoryID"
     post:
+      operationId: set_status
       summary: Move a story to another column
       description: >-
         Forward one column, or back one before Merged: Backlog, In progress,
@@ -913,10 +1268,14 @@ paths:
         the release branch.
         From Proposed, Backlog, In progress or In review a story can be put on hold,
         and resumes in the column it left (a held proposal resumes to Proposed, to be approved as usual); from those and On hold it can be
-        closed. Released and Closed are final. Starting a blocked story needs
+        closed. Released and Closed are final. Starting with `take` records the
+        caller as the story's holder (see `taken_by`). Starting a blocked story needs
         a workaround, which is logged as a decision; a blocked story is never
         merged. Closing is refused while any story depends on this one. Every
-        change writes a status entry in the story's log.
+        change writes a status entry in the story's log. Resuming or closing a
+        story that is on hold for a question withdraws the question (its
+        state becomes `withdrawn`, with a note in the log), so it can no
+        longer be answered.
       requestBody:
         required: true
         content:
@@ -933,9 +1292,93 @@ paths:
                 commit: { type: string, description: "Only when merging" }
                 into: { type: string, description: "Only when merging: the branch merged into; none means the only branch nothing merges into; with several, name one" }
                 reason: { type: string, description: "Required when holding or closing, and only then" }
+                take: { type: boolean, description: "Only when starting (to in_progress), never with a workaround: take a story marked for automatic building as the caller, who then holds it (taken_by). Refused (409) when the story is not marked, not waiting in the backlog, blocked, or already taken, so of several callers asking at once only one wins" }
       responses:
         "200":
           description: The story as it is now
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Story" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /v1/workspaces/{ws}/stories/{id}/question:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/StoryID"
+    post:
+      operationId: ask_question
+      summary: Ask a person a question on a story
+      description: >-
+        For a decision that is a person's. Allowed on a story in the Backlog
+        or In progress; a story a program holds (`taken_by`) can be asked on
+        only by that program, as with sending it to review. The story goes On
+        hold with the question as the reason, its holder is cleared, and its
+        branch and automatic-build mark are kept. The question is logged on
+        the story (a status entry). Anything else is refused with 409,
+        including a story with a question already open. When Telegram is set
+        up (see the README) the person is also sent the question there, with a
+        button per option; the question can always be answered here or on the
+        story's page.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text, options]
+              additionalProperties: false
+              properties:
+                text: { type: string, maxLength: 1000, description: "The question; plain text" }
+                options:
+                  type: array
+                  minItems: 2
+                  maxItems: 8
+                  description: The choices, each a single line of at most 60 characters, all different
+                  items: { type: string, maxLength: 60 }
+      responses:
+        "200":
+          description: The story as it is now, on hold, with its question
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Story" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /v1/workspaces/{ws}/stories/{id}/answer:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/StoryID"
+    post:
+      operationId: answer_question
+      summary: Answer a story's open question
+      description: >-
+        Answers with one of the options or free text. The answer is logged on
+        the story as a decision ("question → answer", the reason saying it was
+        given over the API), the question is closed and the story returns to
+        the Backlog with its automatic-build mark and branch, ready for a
+        program to take again. Refused with 409 when the story has no open
+        question (none asked, already answered, or withdrawn because the story
+        was moved out of hold another way) or when `question` names a
+        question that is no longer the story's. One query: of two answers at
+        once only one goes through.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              description: Give `option` or `text`, not both
+              properties:
+                question: { type: string, description: "The id of the question being answered; when given, an answer to any other is refused" }
+                option: { type: integer, minimum: 0, description: "Which option, counted from 0, in the order the question lists them" }
+                text: { type: string, maxLength: 1000, description: "An answer in the person's own words; plain text" }
+      responses:
+        "200":
+          description: The story as it is now, back in the backlog
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Story" }
@@ -948,6 +1391,7 @@ paths:
       - $ref: "#/components/parameters/Workspace"
       - $ref: "#/components/parameters/StoryID"
     post:
+      operationId: mark_reviewed
       summary: Clear the story's upstream-changed mark
       description: >-
         Says the story was looked at after a story it depends on changed its
@@ -979,6 +1423,7 @@ paths:
       - $ref: "#/components/parameters/Workspace"
       - $ref: "#/components/parameters/StoryID"
     get:
+      operationId: get_context
       summary: A story's neighbourhood in summaries
       description: >-
         One read in place of many: the story's phase with its goals, the idea
@@ -1001,6 +1446,7 @@ paths:
       - $ref: "#/components/parameters/Workspace"
       - $ref: "#/components/parameters/StoryID"
     get:
+      operationId: read_story_log
       summary: The story's log, oldest entry first
       responses:
         "200":
@@ -1017,6 +1463,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
     post:
+      operationId: log
       summary: Append an entry to the story's log
       description: >-
         Entries are never edited or deleted. A note needs text; a decision,
@@ -1052,6 +1499,7 @@ paths:
       - $ref: "#/components/parameters/Workspace"
       - $ref: "#/components/parameters/StoryID"
     post:
+      operationId: add_dependency
       summary: Record that this story depends on another
       description: >-
         The story depended on must rank above this one, be in the same or an
@@ -1087,6 +1535,7 @@ paths:
         required: true
         schema: { type: string, example: S-1 }
     delete:
+      operationId: remove_dependency
       summary: Remove a dependency
       responses:
         "204": { description: Removed }
@@ -1096,6 +1545,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/Workspace"
     get:
+      operationId: list_ideas
       summary: The ideas that are not closed, in order, top first
       responses:
         "200":
@@ -1112,6 +1562,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
     post:
+      operationId: add_idea
       summary: Add an idea
       description: >-
         Placed directly before or after a named idea, or at the bottom of the
@@ -1150,6 +1601,7 @@ paths:
       - $ref: "#/components/parameters/Workspace"
       - $ref: "#/components/parameters/IdeaID"
     get:
+      operationId: get_idea
       summary: One idea, closed or not
       responses:
         "200":
@@ -1160,6 +1612,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
     patch:
+      operationId: update_idea
       summary: Edit an idea that is not closed
       description: Fields not given are left as they are.
       requestBody:
@@ -1187,6 +1640,7 @@ paths:
       - $ref: "#/components/parameters/Workspace"
       - $ref: "#/components/parameters/IdeaID"
     post:
+      operationId: move_idea
       summary: Move an idea that is not closed
       requestBody:
         required: true
@@ -1208,6 +1662,7 @@ paths:
       - $ref: "#/components/parameters/Workspace"
       - $ref: "#/components/parameters/IdeaID"
     post:
+      operationId: refine_idea
       summary: Close an open idea, linking it to what it became
       description: >-
         The stories and the phase are added first, the usual way. At least
@@ -1239,6 +1694,7 @@ paths:
       - $ref: "#/components/parameters/Workspace"
       - $ref: "#/components/parameters/IdeaID"
     post:
+      operationId: drop_idea
       summary: Close an idea that became nothing, with the reason
       requestBody:
         required: true
@@ -1264,6 +1720,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/Workspace"
     get:
+      operationId: search
       summary: Find stories, ideas and phases by keyword and by meaning
       description: >-
         Answers "do we already have something about this?". Keywords match
@@ -1317,10 +1774,124 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /v1/workspaces/{ws}/github:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    post:
+      operationId: github_webhook
+      summary: GitHub's webhook for this workspace
+      security: []
+      description: |
+        Where GitHub tells Backpack that a pull request merged or that checks
+        failed, so no one has to poll GitHub. It takes no bearer token. A
+        delivery is trusted only when `X-Hub-Signature-256` is `sha256=` and
+        the hex HMAC-SHA256 of the raw body under the secret in
+        `BACKPACK_GITHUB_SECRET`, compared in constant time. With no secret
+        set the route answers 404. A missing or wrong signature is a 401 that
+        does not say whether the workspace exists. The body is read whole,
+        and one over 1 MiB is a 413. Answers are plain text, not the JSON
+        error.
+
+        Two events are used (set the webhook's content type to
+        `application/json`); every other event, and `ping`, is answered 2xx
+        and changes nothing.
+
+        - `pull_request`, action `closed` with `merged` true: every story of
+          this workspace that is in review with a pull request link equal to
+          `pull_request.html_url` (a pull request can carry several) moves
+          to Merged, one by one, with `merge_commit_sha` as
+          the commit and `base.ref` as the branch, exactly as `set_status`
+          would, logged by the actor `backpack`.
+        - `workflow_run`, action `completed` with conclusion `failure` or
+          `timed_out`: one note is added to the log of every story of this
+          workspace that is in review on `head_branch`, when its repository's
+          URL equals `repository.html_url` (ignoring case, `.git` and a trailing
+          slash) or its pull request is one of that repository's. The note
+          gives the workflow's name and the link to the run. Each new note also
+          replaces the story's `checks_failed` text during review. A repeated
+          delivery changes nothing. The status stays in review.
+
+        A delivery that can never succeed is answered 2xx, changes nothing
+        and is logged by the server with the reason: a closed but unmerged
+        pull request, a pull request no story in this workspace has, a story
+        not in review (a repeated delivery; the others on the same pull request
+        still merge, and a story the rules refuse does not stop them), a base branch the story's
+        repository does not have, a run that is not a failure. Text from
+        GitHub is stored by the same plain-text rules as any other log text
+        (a workflow name's control characters are written escaped). Each change
+        reaches open pages and connected programs like any other board change.
+      parameters:
+        - name: X-GitHub-Event
+          in: header
+          required: true
+          schema: { type: string, enum: [ping, pull_request, workflow_run] }
+        - name: X-Hub-Signature-256
+          in: header
+          required: true
+          schema: { type: string, example: "sha256=0000000000000000000000000000000000000000000000000000000000000000" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: GitHub's own payload for the event; only the fields above are read
+      responses:
+        "204": { description: "Received; the board changed or, as logged, nothing needed to" }
+        "400": { description: The body is not JSON }
+        "401": { description: The signature is missing or wrong }
+        "404": { description: "No secret is set, or (for a signed delivery) no such workspace" }
+        "413": { description: The body is over 1 MiB }
+        "500": { description: "The board could not record the change; GitHub shows the delivery as failed" }
+  /v1/telegram:
+    post:
+      operationId: telegram_webhook
+      summary: Telegram's webhook, for questions
+      security: []
+      description: |
+        Where Telegram sends a button press or a message when a question is
+        asked in Telegram (see the README). It takes no bearer token. With
+        Telegram off (no bot token and user id set) the route answers 404.
+        An update is trusted only when `X-Telegram-Bot-Api-Secret-Token` equals
+        the secret Backpack registered with Telegram (derived from the bot
+        token), compared in constant time before the body is parsed; a missing
+        or wrong one is a 401. The body is read whole and one over 256 KiB is a
+        413. Answers are plain text, not the JSON error.
+
+        Only an update from the configured user, in their private chat with
+        the bot, counts; every other (another user, a group) is answered 2xx and
+        changes nothing. A button press answers its question with that option
+        and a reply to the question's message answers it in free text, both as
+        the actor `telegram`; any other message gets a one-line hint sent back
+        to the person. A question that is already answered or no longer
+        open, a button that is not Backpack's, and an update of a kind not
+        asked for are 2xx and change nothing, so a repeated or racing update
+        answers once. Only a failing database is a 5xx, which makes Telegram
+        send the update again.
+      parameters:
+        - name: X-Telegram-Bot-Api-Secret-Token
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Telegram's own Update; only message and callback_query are read
+      responses:
+        "200": { description: "Received; the board changed or, as above, nothing needed to" }
+        "400": { description: The body is not JSON }
+        "401": { description: The secret is missing or wrong }
+        "404": { description: Telegram is not set up }
+        "413": { description: The body is over 256 KiB }
+        "500": { description: "The board could not record the answer; Telegram sends the update again" }
   /v1/workspaces/{ws}/batch:
     parameters:
       - $ref: "#/components/parameters/Workspace"
     post:
+      operationId: batch
       summary: Make many board changes in one call
       description: >-
         Sends each request, in order, to its own route in this workspace, as
@@ -1329,7 +1900,8 @@ paths:
         the rest; nothing is undone. Only POST, PATCH and DELETE requests can
         be batched, and each path is relative to the workspace. A request can
         name only items that already exist, not one an earlier request in the
-        batch adds. A batch holds 1 to 100 requests.
+        batch adds. A batch holds 1 to 100 requests. Each request is sent as
+        JSON, so a file upload cannot be batched (removing one can).
       requestBody:
         required: true
         content:
@@ -1480,9 +2052,33 @@ components:
           type: array
           description: The stories it released, in full, in delivery order
           items: { $ref: "#/components/schemas/Story" }
+    AttachmentUpload:
+      type: object
+      required: [file]
+      properties:
+        file: { type: string, format: binary }
+    AttachmentRef:
+      type: object
+      description: An attachment as a read of its story, idea or phase lists it
+      required: [id, name, type, size]
+      properties:
+        id: { type: string, example: A-3 }
+        name: { type: string }
+        type: { type: string, example: image/png }
+        size: { type: integer, description: Bytes }
+    Attachment:
+      type: object
+      required: [id, name, type, size, at, actor]
+      properties:
+        id: { type: string, example: A-3 }
+        name: { type: string }
+        type: { type: string, enum: [image/png, image/jpeg, image/gif, image/webp, "text/markdown; charset=utf-8"] }
+        size: { type: integer, description: Bytes }
+        at: { type: string, format: date-time }
+        actor: { type: string }
     Phase:
       type: object
-      required: [number, title, description, goals, stories_total, stories_complete, complete, goals_met_early, created_by, created_at]
+      required: [number, title, description, goals, stories_total, stories_complete, complete, goals_met_early, closed, created_by, created_at]
       properties:
         number: { type: integer }
         title: { type: string }
@@ -1493,7 +2089,23 @@ components:
         stories_total: { type: integer, description: "Its stories, leaving out closed ones" }
         stories_complete: { type: integer, description: "Its stories that are merged or released" }
         complete: { type: boolean, description: "Every story left is complete; with nothing left in it, every goal is met" }
+        closed: { type: boolean, description: "A closed phase is skipped when choosing the current phase and takes no new stories. Closing does not make it complete" }
+        closed_by: { type: string, description: "Who closed it; absent while open" }
+        closed_at: { type: string, format: date-time, description: "When it was closed; absent while open" }
         goals_met_early: { type: boolean, description: "Every goal is met but some stories are still open" }
+        approval:
+          type: object
+          description: "Present while a person's approval of the whole phase stands; absent before it and once withdrawn"
+          required: [by, at, follow_up_limit, follow_ups]
+          properties:
+            by: { type: string }
+            at: { type: string, format: date-time }
+            follow_up_limit: { type: integer, description: "How many follow-up stories may go ahead" }
+            follow_ups: { type: integer, description: "How many have, since this approval" }
+        attachments:
+          type: array
+          description: Files kept on it, in id order; absent when there are none
+          items: { $ref: "#/components/schemas/AttachmentRef" }
         created_by: { type: string }
         created_at: { type: string, format: date-time }
         updated_by: { type: string, description: "Who last edited it" }
@@ -1509,6 +2121,33 @@ components:
         met_at: { type: string, format: date-time }
         created_by: { type: string }
         created_at: { type: string, format: date-time }
+    JobList:
+      type: object
+      description: A program's build jobs, held stories, and stories in review. Each list is always present, with an empty array when it has no entries.
+      required: [build, taken, review]
+      properties:
+        build:
+          type: array
+          description: Build jobs waiting to be taken, in delivery order
+          items:
+            type: object
+            required: [story, repo]
+            properties:
+              story: { type: string, example: S-12 }
+              repo: { type: string, description: The repository that holds the story }
+        taken:
+          type: array
+          description: Stories in progress that this program holds
+          items: { type: string, example: S-9 }
+        review:
+          type: array
+          description: Stories in review that this program sent there, in rank order
+          items:
+            type: object
+            required: [story]
+            properties:
+              story: { type: string, example: S-4 }
+              checks_failed: { type: string, description: "The latest failed-run note from this review, when present" }
     Story:
       type: object
       required: [id, title, description, goal, plan, status, blocked, blocked_by, blocks, created_by, created_at]
@@ -1520,6 +2159,8 @@ components:
         goal: { type: string }
         plan: { type: string }
         kind: { type: string, enum: [bug], description: "Absent unless the story is a bug" }
+        auto_build: { type: boolean, description: "Present (true) only when a person marked the story for a program to build" }
+        taken_by: { type: string, description: "The caller that took the story to build it; present only while it is in progress, and cleared by every move out of it. Only the holder can send a taken story to review; anyone can hold or close it. A move to the backlog by anyone else also clears auto_build; Backpack's own return of a vanished program's story keeps it" }
         phase: { type: integer, description: "Absent for a story with no phase" }
         status: { $ref: "#/components/schemas/Status" }
         blocked: { type: boolean, description: "A story it depends on is not yet complete" }
@@ -1536,10 +2177,14 @@ components:
           type: array
           description: Stories found while building this one
           items: { type: string }
+        attachments:
+          type: array
+          description: Files kept on it, in id order; absent when there are none
+          items: { $ref: "#/components/schemas/AttachmentRef" }
         created_by: { type: string }
         created_at: { type: string, format: date-time }
-        moved_by: { type: string }
-        moved_at: { type: string, format: date-time }
+        moved_by: { type: string, description: "The actor who most recently sent the story to review or changed its rank outside review" }
+        moved_at: { type: string, format: date-time, description: "When the move recorded in moved_by happened" }
         updated_by: { type: string, description: "Who last edited it or removed one of its dependencies" }
         updated_at: { type: string, format: date-time }
         held_from: { $ref: "#/components/schemas/Status" }
@@ -1549,7 +2194,9 @@ components:
         branch: { type: string }
         into: { type: string, description: "A merged story: the furthest branch it reached" }
         pr_url: { type: string }
+        checks_failed: { type: string, description: "The latest failed-run note from this review, present only after a failure is recorded and cleared when the story leaves review" }
         workaround: { type: string, description: "How it was started while blocked" }
+        question: { $ref: "#/components/schemas/Question" }
         upstream_changed:
           type: object
           description: >-
@@ -1587,7 +2234,7 @@ components:
       required: [id, at, kind, line]
       properties:
         id: { type: string, example: L-41, description: Its position. }
-        at: { type: string, example: "2026-10-29T14:03:09Z", description: When, in UTC to the second. }
+        at: { type: string, example: "2026-10-29T14:03:09Z", description: "When, in UTC to the second." }
         kind: { type: string, enum: [decision, correction, status, story, idea, release] }
         story: { type: string, example: S-50, description: The story a log entry belongs to. }
         to: { type: string, example: merged, description: The status a status entry moved to. }
@@ -1646,6 +2293,10 @@ components:
               title: { type: string }
               status: { type: string }
               found_in: { type: string, description: The story the bug was found in }
+        attachments:
+          type: array
+          description: Files kept on the story, in id order; absent when there are none
+          items: { $ref: "#/components/schemas/AttachmentRef" }
     ContextStory:
       type: object
       required: [id, title, status]
@@ -1679,7 +2330,7 @@ components:
         at: { type: string, format: date-time }
         actor: { type: string }
         kind: { type: string, enum: [note, decision, commit, pr, status, correction, edit] }
-        field: { type: string, enum: [title, description, text], description: "An edit entry: the field changed" }
+        field: { type: string, enum: [title, description, text, closed, met], description: "An edit entry: the field changed (closed on a phase, met on a goal)" }
         text: { type: string }
         reason: { type: string }
         commit: { type: string }
@@ -1697,15 +2348,36 @@ components:
           type: array
           description: Entries that correct this one
           items: { type: string }
+    Question:
+      type: object
+      description: >-
+        The last question asked on the story; absent when none was. A story has
+        at most one open: it is on hold for it. Answered, the story is back in
+        the backlog; withdrawn, a person moved it out of hold without an answer.
+      required: [id, text, options, asked_by, asked_at, state]
+      properties:
+        id: { type: string, description: "Names this question, so an answer to an older one is refused" }
+        text: { type: string }
+        options: { type: array, items: { type: string } }
+        asked_by: { type: string }
+        asked_at: { type: string, format: date-time }
+        state: { type: string, enum: [open, answered, withdrawn] }
+        answer: { type: string, description: "The option's text or the free text; once answered" }
+        answered_by: { type: string, description: "The caller who answered; `telegram` for an answer given in Telegram" }
+        answered_at: { type: string, format: date-time }
     Where:
       type: object
-      required: [phase, proposed, in_progress, in_review, on_hold, next, unreleased, upstream_changed]
+      required: [phase, questions, proposed, in_progress, in_review, on_hold, next, straight_in, unreleased, upstream_changed]
       properties:
         phase:
-          description: The first phase that is not complete; null when there is none
+          description: The first phase that is neither complete nor closed; null when there is none
           oneOf:
             - $ref: "#/components/schemas/Phase"
             - type: "null"
+        questions:
+          type: array
+          description: Stories on hold for an open question only a person can answer, in delivery order; listed here and not under on_hold
+          items: { $ref: "#/components/schemas/Story" }
         proposed:
           type: array
           description: What is waiting for a person to approve it
@@ -1721,7 +2393,11 @@ components:
           items: { $ref: "#/components/schemas/Story" }
         next:
           type: array
-          description: The top three of the backlog, blocked stories included
+          description: "Up to three: the current phase's ready backlog stories first, then the rest of the backlog by rank (blocked stories included)"
+          items: { $ref: "#/components/schemas/Story" }
+        straight_in:
+          type: array
+          description: Bugs that skipped approval (add_bug_fix) and are still in the backlog, in delivery order
           items: { $ref: "#/components/schemas/Story" }
         unreleased:
           type: array
@@ -1748,6 +2424,10 @@ components:
           description: The stories a refined idea became
           items: { type: string }
         became_phase: { type: integer, description: "The phase a refined idea became" }
+        attachments:
+          type: array
+          description: Files kept on it, in id order; absent when there are none
+          items: { $ref: "#/components/schemas/AttachmentRef" }
         drop_reason: { type: string }
         created_by: { type: string }
         created_at: { type: string, format: date-time }
@@ -1795,12 +2475,22 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     NotFound:
-      description: No such workspace, phase, goal, story, log entry or dependency. A workspace that was joined into another is a 404 too, and the error names the workspace and repository to use instead
+      description: No such workspace, phase, goal, story, idea, attachment, log entry or dependency. A workspace that was joined into another is a 404 too, and the error names the workspace and repository to use instead
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     Conflict:
       description: The change would break a board rule; the error says which
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    TooLarge:
+      description: The file is over 10 MiB
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    UnsupportedType:
+      description: The file is not a PNG, JPEG, GIF or WebP image or a .md file
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }

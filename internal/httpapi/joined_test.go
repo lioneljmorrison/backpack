@@ -19,7 +19,7 @@ func withJoined(t *testing.T) http.Handler {
 		t.Fatal(err)
 	}
 	tester := func(string) (string, bool, error) { return "tester", true, nil }
-	h := New(map[string]health.Check{}, tester, b, nil, nil)
+	h := New(map[string]health.Check{}, tester, b, nil, nil, nil)
 	for _, s := range []string{"demo", "demo-api", "demo-web"} {
 		want(t, call(t, h, "POST", "/v1/workspaces", `{"slug": "`+s+`", "name": "`+s+`"}`), http.StatusCreated)
 	}

@@ -2,9 +2,11 @@
 #   backpack 8780, FalkorDB 16379, Typesense 18108.
 # The stack runs on the local Docker unless BACKPACK_DOCKER_CONTEXT names
 # another Docker host (a `docker context`); every command below then drives
-# that host, and `make forward` brings its ports here for the tests. Remember
+# that host, and `make forward` brings its ports here for a browser. Remember
 # it for this checkout with `BACKPACK_DOCKER_CONTEXT ?= <context>` in local.mk
-# (gitignored); an environment variable overrides it.
+# (gitignored); an environment variable overrides it. The tests are the
+# exception: they never use the stack, only databases of their own, started
+# on this machine's Docker and removed afterwards.
 COMPOSE := docker compose -f deploy/docker-compose.yml
 PORTS   := 8780 16379 18108
 -include local.mk
@@ -12,18 +14,19 @@ ifdef BACKPACK_DOCKER_CONTEXT
 export DOCKER_CONTEXT := $(BACKPACK_DOCKER_CONTEXT)
 endif
 export TYPESENSE_API_KEY ?= local-dev-only
-
-TEST_ENV := BACKPACK_TEST_FALKORDB=falkor://localhost:16379 \
-            BACKPACK_TEST_TYPESENSE=http://localhost:18108 \
-            BACKPACK_TEST_TYPESENSE_KEY=$(TYPESENSE_API_KEY)
+# Optional, passed through to the stack when set in the environment (never
+# defaulted, never echoed): BACKPACK_GITHUB_SECRET turns on GitHub's webhook;
+# TELEGRAM_BOT_TOKEN and TELEGRAM_USER_ID (and BACKPACK_PUBLIC_URL) turn on
+# questions in Telegram.
 
 # The lowest total test coverage, in percent, the gates accept.
 COVERAGE_MIN := 70
 
-.PHONY: up tunnel down logs forward test gates coverage token reindex join-preview join join-abort
+.PHONY: up tunnel down logs forward test gates lint-api coverage token reindex join-preview join join-abort
 
 up:            ## start the whole stack, rebuilding the service
 	$(COMPOSE) up -d --build
+	@deploy/tunnel-resume.sh
 
 tunnel:        ## start the stack and the Cloudflare tunnel (needs CLOUDFLARE_TOKEN)
 	@test -n "$$CLOUDFLARE_TOKEN" || (echo "tunnel: set CLOUDFLARE_TOKEN" && exit 1)
@@ -31,7 +34,7 @@ tunnel:        ## start the stack and the Cloudflare tunnel (needs CLOUDFLARE_TO
 	$(COMPOSE) --profile tunnel up -d --build
 
 down:          ## stop the stack (data volumes are kept)
-	$(COMPOSE) --profile tunnel down
+	$(COMPOSE) --profile tunnel stop
 
 logs:
 	@deploy/running.sh
@@ -40,15 +43,19 @@ logs:
 forward:       ## bring a remote stack's ports to this machine over SSH
 	@deploy/forward.sh $(PORTS)
 
-test:          ## all tests, against the stack's FalkorDB and Typesense on this machine's ports
-	$(TEST_ENV) go test -race ./...
+test:          ## all tests, against a FalkorDB and Typesense of their own
+	deploy/with-test-dbs.sh go test -race ./...
 
 gates:         ## every gate in docs/ENGINEERING-STANDARD.md §7.3
 	@test -z "$$(gofmt -l .)" || (gofmt -l . && echo "gofmt: files need formatting" && exit 1)
 	go vet ./...
-	$(TEST_ENV) go test -race -coverprofile=coverage.out ./...
+	deploy/with-test-dbs.sh go test -race -coverprofile=coverage.out ./...
 	@$(MAKE) --no-print-directory coverage
 	go build ./...
+	@$(MAKE) --no-print-directory lint-api
+
+lint-api:      ## lint api/openapi.yaml with Redocly (needs Node and npx)
+	npx --yes @redocly/cli@1.34.3 lint api/openapi.yaml
 
 coverage:      ## fail if total coverage in coverage.out is below COVERAGE_MIN
 	@go tool cover -func=coverage.out | awk -v min=$(COVERAGE_MIN) \

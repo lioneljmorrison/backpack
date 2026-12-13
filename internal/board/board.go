@@ -9,6 +9,7 @@ import (
 
 	"github.com/FalkorDB/falkordb-go/v2"
 	"github.com/lioneljmorrison/backpack/internal/falkor"
+	"github.com/lioneljmorrison/backpack/internal/files"
 )
 
 // migrations for every workspace graph. Append only. Story.rank is not
@@ -91,15 +92,23 @@ var migrations = []string{
 		FOREACH (b IN bs | CREATE (r)-[:HAS_BRANCH]->(b))
 		FOREACH (s IN ss | CREATE (r)-[:HOLDS]->(s))
 		FOREACH (x IN xs | CREATE (r)-[:HAS_RELEASE]->(x))`,
+	// In review, moved_by and moved_at identify the move into review.
+	`MATCH (s:Story {status: 'in_review'})
+		MATCH (s)-[:LOGGED]->(l:LogEntry {kind: 'status', to: 'in_review'})
+		WITH s, l ORDER BY toInteger(substring(l.id, 2)) DESC
+		WITH s, collect(l)[0] AS review
+		SET s.moved_by = review.actor, s.moved_at = review.at`,
 }
 
 // Kind says why the board refused a request.
 type Kind int
 
 const (
-	Invalid  Kind = iota + 1 // the request itself is malformed
-	NotFound                 // a workspace, phase or story does not exist
-	Conflict                 // the change would break a board rule
+	Invalid     Kind = iota + 1 // the request itself is malformed
+	NotFound                    // a workspace, phase or story does not exist
+	Conflict                    // the change would break a board rule
+	TooLarge                    // a file is over the size limit
+	Unsupported                 // a file is of a type that is not accepted
 )
 
 // Error is a refusal, with a reason fit to show the caller.
@@ -121,6 +130,7 @@ type Board struct {
 	system   *falkordb.Graph
 	prefix   string
 	onChange func(Change)
+	files    *files.Store
 }
 
 // New opens the board and brings every registered workspace's graph up to

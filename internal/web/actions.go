@@ -24,9 +24,21 @@ func (s *site) routeActions(mux *http.ServeMux) {
 	mux.HandleFunc("POST /w/{ws}/stories", s.addStory)
 	mux.HandleFunc("POST /w/{ws}/stories/{id}/move", s.moveStory)
 	mux.HandleFunc("POST /w/{ws}/stories/{id}/status", s.setStatus)
+	mux.HandleFunc("POST /w/{ws}/stories/{id}/answer", s.answerQuestion)
 	mux.HandleFunc("POST /w/{ws}/stories/{id}/activity", s.setActivity)
 	mux.HandleFunc("POST /w/{ws}/stories/{id}/kind", s.setKind)
+	mux.HandleFunc("POST /w/{ws}/stories/{id}/auto-build", s.setAutoBuild)
+	mux.HandleFunc("POST /w/{ws}/stories/{id}/phase", s.setPhase)
 	mux.HandleFunc("POST /w/{ws}/stories/{id}/log", s.addLog)
+	mux.HandleFunc("POST /w/{ws}/phases", s.addPhase)
+	mux.HandleFunc("POST /w/{ws}/phases/{n}/edit", s.editPhase)
+	mux.HandleFunc("POST /w/{ws}/phases/{n}/closed", s.setPhaseClosed)
+	mux.HandleFunc("POST /w/{ws}/phases/{n}/approve", s.approvePhase)
+	mux.HandleFunc("POST /w/{ws}/phases/{n}/withdraw", s.withdrawPhase)
+	mux.HandleFunc("POST /w/{ws}/phases/{n}/goals", s.addGoal)
+	mux.HandleFunc("POST /w/{ws}/phases/{n}/goals/{id}/text", s.editGoal)
+	mux.HandleFunc("POST /w/{ws}/phases/{n}/goals/{id}/met", s.setGoalMet)
+	mux.HandleFunc("POST /w/{ws}/phases/{n}/stories", s.addPhaseStories)
 	mux.HandleFunc("POST /w/{ws}/ideas", s.addIdea)
 	mux.HandleFunc("POST /w/{ws}/ideas/{id}/refine", s.refineIdea)
 	mux.HandleFunc("POST /w/{ws}/ideas/{id}/drop", s.dropIdea)
@@ -109,6 +121,24 @@ func (s *site) moveStory(w http.ResponseWriter, r *http.Request) {
 	s.done(w, r, boardURL(r), err)
 }
 
+// answerQuestion answers a story's open question with a button (an option's
+// number) or the text box. The question's id comes back with the form, so a
+// page left open while the question moved on is refused, not applied.
+func (s *site) answerQuestion(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	a := board.Answer{Question: r.PostFormValue("question"), Text: r.PostFormValue("text"), Via: board.ViaPage}
+	if o := r.PostFormValue("option"); o != "" {
+		n, err := strconv.Atoi(o)
+		if err != nil {
+			s.done(w, r, storyURL(r, id), &board.Error{Kind: board.Invalid, Msg: "Choose one of the options."})
+			return
+		}
+		a.Option = &n
+	}
+	_, err := s.board.AnswerQuestion(r.PathValue("ws"), actor(r), id, a)
+	s.done(w, r, storyURL(r, id), err)
+}
+
 func (s *site) setStatus(w http.ResponseWriter, r *http.Request) {
 	c := board.StatusChange{
 		To:         r.PostFormValue("to"),
@@ -185,6 +215,30 @@ func (s *site) setKind(w http.ResponseWriter, r *http.Request) {
 	kind := r.PostFormValue("kind")
 	_, err := s.board.UpdateStory(r.PathValue("ws"), actor(r), r.PathValue("id"), board.StoryPatch{Kind: &kind})
 	s.done(w, r, storyURL(r, r.PathValue("id")), err)
+}
+
+// setAutoBuild marks a story for automatic building, or clears the mark. The
+// form is one checkbox, so an unticked box sends nothing and means "clear".
+func (s *site) setAutoBuild(w http.ResponseWriter, r *http.Request) {
+	on := r.PostFormValue("auto_build") == "true"
+	_, err := s.board.UpdateStory(r.PathValue("ws"), actor(r), r.PathValue("id"), board.StoryPatch{AutoBuild: &on})
+	s.done(w, r, storyURL(r, r.PathValue("id")), err)
+}
+
+// setPhase moves a story into a phase, or out of any (an empty choice).
+func (s *site) setPhase(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	phase := 0
+	if v := r.PostFormValue("phase"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			s.done(w, r, storyURL(r, id), &board.Error{Kind: board.Invalid, Msg: "phase is a phase number"})
+			return
+		}
+		phase = n
+	}
+	_, err := s.board.UpdateStory(r.PathValue("ws"), actor(r), id, board.StoryPatch{Phase: &phase})
+	s.done(w, r, storyURL(r, id), err)
 }
 
 func (s *site) addLog(w http.ResponseWriter, r *http.Request) {
@@ -284,4 +338,98 @@ func (s *site) refineIdea(w http.ResponseWriter, r *http.Request) {
 func (s *site) dropIdea(w http.ResponseWriter, r *http.Request) {
 	_, err := s.board.DropIdea(r.PathValue("ws"), actor(r), r.PathValue("id"), strings.TrimSpace(r.PostFormValue("reason")))
 	s.done(w, r, ideasURL(r), err)
+}
+
+func (s *site) addPhase(w http.ResponseWriter, r *http.Request) {
+	_, err := s.board.AddPhase(r.PathValue("ws"), actor(r), strings.TrimSpace(r.PostFormValue("title")), strings.TrimSpace(r.PostFormValue("description")))
+	s.done(w, r, boardURL(r)+"/phases", err)
+}
+
+// phaseURL is the page of the phase in the request's path. A path that is not
+// a number gets the board's refusal when the action runs.
+func phaseURL(r *http.Request) string {
+	return boardURL(r) + "/phases/" + url.PathEscape(r.PathValue("n"))
+}
+
+// phaseNumber reads the phase in the request's path; 0 is no phase, which the
+// board refuses.
+func phaseNumber(r *http.Request) int {
+	n, _ := strconv.Atoi(r.PathValue("n"))
+	return n
+}
+
+func (s *site) editPhase(w http.ResponseWriter, r *http.Request) {
+	title, description := strings.TrimSpace(r.PostFormValue("title")), strings.TrimSpace(r.PostFormValue("description"))
+	_, err := s.board.UpdatePhase(r.PathValue("ws"), actor(r), phaseNumber(r), board.PhasePatch{Title: &title, Description: &description})
+	s.done(w, r, phaseURL(r), err)
+}
+
+func (s *site) setPhaseClosed(w http.ResponseWriter, r *http.Request) {
+	closed := r.PostFormValue("closed") == "true"
+	_, err := s.board.UpdatePhase(r.PathValue("ws"), actor(r), phaseNumber(r), board.PhasePatch{Closed: &closed})
+	s.done(w, r, phaseURL(r), err)
+}
+
+// approvePhase approves the phase for exactly the stories the page showed,
+// which it sends back as they were; the board refuses the whole request if
+// any has changed since.
+func (s *site) approvePhase(w http.ResponseWriter, r *http.Request) {
+	r.ParseForm()
+	var limit *int
+	if v := strings.TrimSpace(r.PostForm.Get("follow_up_limit")); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			s.done(w, r, phaseURL(r), &board.Error{Kind: board.Invalid, Msg: "follow_up_limit is a whole number"})
+			return
+		}
+		limit = &n
+	}
+	_, err := s.board.ApprovePhase(r.PathValue("ws"), actor(r), phaseNumber(r), r.PostForm["id"], limit)
+	s.done(w, r, phaseURL(r), err)
+}
+
+func (s *site) withdrawPhase(w http.ResponseWriter, r *http.Request) {
+	_, err := s.board.WithdrawPhase(r.PathValue("ws"), actor(r), phaseNumber(r))
+	s.done(w, r, phaseURL(r), err)
+}
+
+func (s *site) addGoal(w http.ResponseWriter, r *http.Request) {
+	_, err := s.board.AddGoal(r.PathValue("ws"), actor(r), phaseNumber(r), strings.TrimSpace(r.PostFormValue("text")))
+	s.done(w, r, phaseURL(r), err)
+}
+
+func (s *site) editGoal(w http.ResponseWriter, r *http.Request) {
+	_, err := s.board.UpdateGoal(r.PathValue("ws"), actor(r), r.PathValue("id"), strings.TrimSpace(r.PostFormValue("text")))
+	s.done(w, r, phaseURL(r), err)
+}
+
+func (s *site) setGoalMet(w http.ResponseWriter, r *http.Request) {
+	_, err := s.board.SetGoalMet(r.PathValue("ws"), actor(r), r.PathValue("id"), r.PostFormValue("met") == "true")
+	s.done(w, r, phaseURL(r), err)
+}
+
+// addPhaseStories moves every chosen story into the phase. Each is answered
+// on its own, so one refusal doesn't stop the rest.
+func (s *site) addPhaseStories(w http.ResponseWriter, r *http.Request) {
+	r.ParseForm()
+	ws, ids, phase := r.PathValue("ws"), r.PostForm["id"], phaseNumber(r)
+	if len(ids) == 0 {
+		s.done(w, r, phaseURL(r), &board.Error{Kind: board.Invalid, Msg: "Choose at least one story."})
+		return
+	}
+	var refused []string
+	for _, id := range ids {
+		if _, err := s.board.UpdateStory(ws, actor(r), id, board.StoryPatch{Phase: &phase}); err != nil {
+			if e := (*board.Error)(nil); !errors.As(err, &e) {
+				s.done(w, r, phaseURL(r), err)
+				return
+			}
+			refused = append(refused, id+": "+err.Error())
+		}
+	}
+	var err error
+	if len(refused) > 0 {
+		err = &board.Error{Kind: board.Conflict, Msg: strings.Join(refused, "; ")}
+	}
+	s.done(w, r, phaseURL(r), err)
 }

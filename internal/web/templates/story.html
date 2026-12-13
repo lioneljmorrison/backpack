@@ -10,7 +10,9 @@
   {{with $.Data.Tone}}<span class="tag repo {{.}}">{{$.Data.Story.Repo}}</span>{{end}}
   {{if eq .Kind "bug"}}<span class="tag bug">Bug</span>{{end}}
   {{if .StraightIn}}<span class="tag warn" title="Skipped approval">Straight in</span>{{end}}
-  {{if .Phase}}<a class="tag" href="/w/{{$ws}}/phases#phase-{{.Phase}}">Phase {{.Phase}}</a>{{end}}
+  {{if .AutoBuild}}<span class="tag auto" title="A program may build this story">Automatic</span>{{end}}
+  {{with .TakenBy}}<span class="tag auto">Taken by {{.}}</span>{{end}}
+  {{if .Phase}}<a class="tag" href="/w/{{$ws}}/phases/{{.Phase}}">Phase {{.Phase}}</a>{{end}}
   {{if .Activity}}<span class="tag activity">{{label .Activity}}{{with .WaitingOn}}: {{.}}{{end}}</span>{{end}}
   {{if .Blocked}}<span class="tag bad">Blocked</span>{{end}}
   {{with .HoldReason}}<span class="tag warn">On hold: {{.}}</span>{{end}}
@@ -21,6 +23,29 @@
 </div>
 <div class="detail">
   {{with .UpstreamChanged}}<p class="text warn-text">Upstream changed: the goal or plan of <a href="/w/{{$ws}}/stories/{{.Story}}"><span class="id">{{.Story}}</span> {{index $titles .Story}}</a> changed <time datetime="{{.At}}">{{when .At}}</time>. Check this story's plan still holds.</p>{{end}}
+  {{with .Question}}
+  <h2>Question</h2>
+  <div class="question {{.State}}">
+    <p class="text">{{.Text}}</p>
+    <p class="muted">Asked by {{.AskedBy}} <time datetime="{{.AskedAt}}">{{when .AskedAt}}</time></p>
+    {{if eq .State "open"}}
+    <form method="post" action="/w/{{$ws}}/stories/{{$.Data.Story.ID}}/answer" class="choices">
+      <input type="hidden" name="question" value="{{.ID}}">
+      {{range $i, $o := .Options}}<button type="submit" name="option" value="{{$i}}">{{$o}}</button>{{end}}
+    </form>
+    <form method="post" action="/w/{{$ws}}/stories/{{$.Data.Story.ID}}/answer">
+      <input type="hidden" name="question" value="{{.ID}}">
+      <label>Or answer in your own words <textarea name="text" rows="3" required></textarea></label>
+      <button type="submit">Answer</button>
+    </form>
+    {{else if eq .State "answered"}}
+    <p class="text"><strong>Answered:</strong> {{.Answer}}</p>
+    <p class="muted">By {{.AnsweredBy}} <time datetime="{{.AnsweredAt}}">{{when .AnsweredAt}}</time></p>
+    {{else}}
+    <p class="muted">No longer needed: the story left hold without an answer.</p>
+    {{end}}
+  </div>
+  {{end}}
   {{with .Description}}<h2>Description</h2><p class="text">{{.}}</p>{{end}}
   {{with .Goal}}<h2>Goal</h2><p class="text">{{.}}</p>{{end}}
   {{with .Plan}}<h2>Plan</h2><p class="text">{{.}}</p>{{end}}
@@ -67,6 +92,26 @@
     <label class="check"><input type="checkbox" name="kind" value="bug"{{if eq .Story.Kind "bug"}} checked{{end}}> Bug</label>
     <button type="submit">Save</button>
   </form>
+  {{if .Story.TakenBy}}
+  <form class="panel" method="post" action="/w/{{$ws}}/stories/{{$id}}/status">
+    <h2>Taken by {{.Story.TakenBy}}</h2>
+    <input type="hidden" name="to" value="backlog">
+    <button type="submit">Take back</button>
+  </form>
+  {{end}}
+  <form class="panel" method="post" action="/w/{{$ws}}/stories/{{$id}}/auto-build">
+    <h2>Automatic building</h2>
+    <label class="check"><input type="checkbox" name="auto_build" value="true"{{if .Story.AutoBuild}} checked{{end}}> Build automatically</label>
+    <button type="submit">Save</button>
+  </form>
+  <form class="panel" method="post" action="/w/{{$ws}}/stories/{{$id}}/phase">
+    <h2>Phase</h2>
+    <select name="phase" aria-label="Phase">
+      <option value="">No phase</option>
+      {{range .Phases}}{{if or (not (or .Complete .Closed)) (eq .Number $.Data.Story.Phase)}}<option value="{{.Number}}"{{if eq .Number $.Data.Story.Phase}} selected{{end}}>{{.Number}}. {{.Title}}</option>{{end}}{{end}}
+    </select>
+    <button type="submit">Save</button>
+  </form>
   {{if eq .Story.Status "in_progress"}}
   <form class="panel" method="post" action="/w/{{$ws}}/stories/{{$id}}/activity">
     <h2>Doing</h2>
@@ -78,6 +123,8 @@
   </form>
   {{end}}
 </section>
+
+{{template "attachments" (attachments $ws (print "stories/" $id) .Story.Attachments)}}
 
 <h2>Log</h2>
 <ol class="log">

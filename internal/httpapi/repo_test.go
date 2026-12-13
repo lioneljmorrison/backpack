@@ -48,7 +48,7 @@ func twoRepoAPI(t *testing.T) http.Handler {
 		t.Fatal(err)
 	}
 	tester := func(string) (string, bool, error) { return "tester", true, nil }
-	h := New(map[string]health.Check{}, tester, b, nil, nil)
+	h := New(map[string]health.Check{}, tester, b, nil, nil, nil)
 	want(t, call(t, h, "POST", "/v1/workspaces", `{"slug": "demo", "name": "Demo", "repo": "api", "has_release_stage": true}`), http.StatusCreated)
 	want(t, call(t, h, "POST", "/v1/workspaces/demo/repos", `{"name": "web"}`), http.StatusCreated)
 	want(t, call(t, h, "POST", "/v1/workspaces/demo/branches", `{"repo": "web", "name": "dev", "into": "main"}`), http.StatusCreated)

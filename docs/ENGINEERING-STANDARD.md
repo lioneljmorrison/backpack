@@ -47,10 +47,32 @@ board that can be silently rewritten or left half-changed is worse than none.
   mistake is fixed by a correction entry that points to the one it corrects.
   Every status change writes a log entry.
 - **Every change names its actor:** the person or agent whose token made it.
+  The exception is Backpack itself acting without a caller: returning a
+  vanished program's story to the backlog (the reason names the program), and
+  recording what GitHub's webhook reports (a merged pull request, a failed
+  run). Those entries are logged as `backpack` (one constant in the code).
+  The second exception is an answer given in Telegram: the one person it is
+  set up for has no Backpack name there, so the entry is logged as `telegram`
+  (one constant in the code), and its reason says it was a button or a reply.
+- **A person approves work, once per story or once per phase.** An agent's
+  story is Proposed until a person approves it. A person may instead approve a
+  whole phase (S-98): the stories shown move to the Backlog and are marked to
+  build, and follow-up stories a program finds while building go ahead inside
+  that phase, up to a limit the person set, counted in the same query as the
+  write. Nothing else lets a story skip approval but a bug with a clear fix
+  (`add_bug_fix`).
 - **Every request is authenticated.** The service is reachable from the
-  internet through the tunnel; there is no unauthenticated route except health.
+  internet through the tunnel; there is no unauthenticated route except health,
+  GitHub's webhook, which is authenticated by its signature and is off when no
+  secret is set, and Telegram's (`POST /v1/telegram`), which is authenticated
+  by a secret header derived from the bot token, accepts updates only from the
+  one configured user in their private chat, and is off (404) unless
+  Telegram is set up.
 - **Secrets come from the environment.** Never in code, tests, fixtures or any
-  file the repository tracks.
+  file the repository tracks. The Telegram bot token is part of every URL
+  Telegram is called on, and Go's `net/http` puts the URL in its errors, so it
+  is cut out where requests are made and a test with failing servers checks it
+  never reaches a log or an error.
 
 ---
 
@@ -92,7 +114,11 @@ Tests are part of the specification and should remain direct and readable.
 - Table-driven tests for equivalent input/output cases.
 - Storage tests run against real FalkorDB and Typesense — never a mock of the
   store. They skip unless `BACKPACK_TEST_FALKORDB` (and, for search,
-  `BACKPACK_TEST_TYPESENSE`) is set; CI sets both, using service containers.
+  `BACKPACK_TEST_TYPESENSE`) is set. `make test` and `make gates` set both to
+  empty databases started for that run; CI does the same with service
+  containers.
+- Tests never run against a stack's databases. The test helpers refuse one that
+  holds any graph or collection not named `test_…`.
 - Each storage test uses its own uniquely named graph and collection, and drops
   them afterwards.
 - HTTP handlers are tested through `net/http/httptest`; MCP tools through an
@@ -173,6 +199,7 @@ Do not claim a task is tested when a required check was skipped or failed.
 | `go test -race ./...` | pass |
 | total test coverage | at least 70% |
 | `go build ./...` | pass |
+| API spec lint, `make lint-api` | 0 errors, 0 warnings |
 
 ### 7.4 Commit boundaries
 

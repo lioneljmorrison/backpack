@@ -1,6 +1,7 @@
 package mcpserver_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -330,4 +331,82 @@ func TestGetStoryWithOnlyCompleteDependenciesLeavesOutBlockedFields(t *testing.T
 	}
 	s := use(t, cs, "get_story", map[string]any{"workspace": "demo", "id": "S-2"})
 	absent(t, s, "blocked_by", "blocks", "blocked")
+}
+
+func TestUpdateStoryMovesAStoryIntoAndOutOfAPhase(t *testing.T) {
+	b, cs := connect(t)
+	if _, err := b.AddPhase("demo", "tester", "One", ""); err != nil {
+		t.Fatal(err)
+	}
+	addStory(t, b, "First")
+	got := use(t, cs, "update_story", map[string]any{"workspace": "demo", "id": "S-1", "phase": 1})
+	if fmt.Sprint(got["changed"]) != "[phase]" {
+		t.Fatalf("answered %v", got)
+	}
+	if s := readStory(t, cs, "S-1"); s["phase"] != float64(1) {
+		t.Fatalf("story %v", s)
+	}
+	use(t, cs, "update_story", map[string]any{"workspace": "demo", "id": "S-1", "phase": 0})
+	if s := readStory(t, cs, "S-1"); s["phase"] != nil {
+		t.Fatalf("story %v", s)
+	}
+	refused(t, cs, "update_story", map[string]any{"workspace": "demo", "id": "S-1", "phase": 7})
+}
+
+func TestGetStoryShowsWhoTookItAndTheAutomaticMark(t *testing.T) {
+	b, cs := connect(t)
+	addStory(t, b, "First")
+	if bare := use(t, cs, "get_story", map[string]any{"workspace": "demo", "id": "S-1"}); bare["taken_by"] != nil || bare["auto_build"] != nil {
+		t.Fatalf("story %v", bare)
+	}
+	yes := true
+	if _, err := b.UpdateStory("demo", "tester", "S-1", board.StoryPatch{AutoBuild: &yes}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.SetStatus("demo", "prog", "S-1", board.StatusChange{To: board.InProgress, Take: true}); err != nil {
+		t.Fatal(err)
+	}
+	s := use(t, cs, "get_story", map[string]any{"workspace": "demo", "id": "S-1"})
+	if s["taken_by"] != "prog" || s["auto_build"] != true {
+		t.Fatalf("story %v", s)
+	}
+}
+
+func TestGetStoryShowsItsQuestionAndAnswer(t *testing.T) {
+	b, cs := connect(t)
+	addStory(t, b, "First")
+	if s := use(t, cs, "get_story", map[string]any{"workspace": "demo", "id": "S-1"}); s["question"] != nil {
+		t.Fatalf("story %v", s)
+	}
+	if _, err := b.AskQuestion("demo", "tester", "S-1", board.NewQuestion{Text: "Which?", Options: []string{"One", "Two"}}); err != nil {
+		t.Fatal(err)
+	}
+	q, _ := use(t, cs, "get_story", map[string]any{"workspace": "demo", "id": "S-1"})["question"].(map[string]any)
+	if q["text"] != "Which?" || q["state"] != "open" || len(q["options"].([]any)) != 2 || q["answer"] != nil {
+		t.Fatalf("question %v", q)
+	}
+	for _, leaked := range []string{"asked_by", "message_id", "answered_by"} {
+		if _, ok := q[leaked]; ok {
+			t.Fatalf("question shows %s: %v", leaked, q)
+		}
+	}
+	one := 1
+	if _, err := b.AnswerQuestion("demo", "tester", "S-1", board.Answer{Option: &one}); err != nil {
+		t.Fatal(err)
+	}
+	q, _ = use(t, cs, "get_story", map[string]any{"workspace": "demo", "id": "S-1"})["question"].(map[string]any)
+	if q["state"] != "answered" || q["answer"] != "Two" {
+		t.Fatalf("question %v", q)
+	}
+}
+
+func TestWhereAreWeSaysWhichStoriesWaitOnAnswer(t *testing.T) {
+	b, cs := connect(t)
+	addStory(t, b, "First")
+	if _, err := b.AskQuestion("demo", "tester", "S-1", board.NewQuestion{Text: "Which?", Options: []string{"One", "Two"}}); err != nil {
+		t.Fatal(err)
+	}
+	if w := say(t, cs, "where_are_we", map[string]any{"workspace": "demo"}); !strings.Contains(w, "Questions for a person:\n  S-1 First — Which? (One / Two)") {
+		t.Fatalf("where:\n%s", w)
+	}
 }

@@ -22,13 +22,19 @@ func newAPI(t *testing.T) http.Handler {
 // newAPIWithBoard is newAPI, and also the board behind it.
 func newAPIWithBoard(t *testing.T) (http.Handler, *board.Board) {
 	t.Helper()
+	b := newBoardOnly(t)
+	tester := func(string) (string, bool, error) { return "tester", true, nil }
+	return New(map[string]health.Check{}, tester, b, nil, nil, nil), b
+}
+
+func newBoardOnly(t *testing.T) *board.Board {
+	t.Helper()
 	db, prefix := falkortest.Prefix(t)
 	b, err := board.New(db, prefix+"system", prefix+"ws:")
 	if err != nil {
 		t.Fatal(err)
 	}
-	tester := func(string) (string, bool, error) { return "tester", true, nil }
-	return New(map[string]health.Check{}, tester, b, nil, nil), b
+	return b
 }
 
 func call(t *testing.T, h http.Handler, method, path, body string) *httptest.ResponseRecorder {
@@ -133,6 +139,13 @@ func TestStoriesOverHTTP(t *testing.T) {
 	if s["plan"] != "do it" || s["goal"] != "g" {
 		t.Fatalf("patched %v", s)
 	}
+	if s["auto_build"] != nil {
+		t.Fatalf("marked without being asked %v", s)
+	}
+	s = want(t, call(t, h, "PATCH", "/v1/workspaces/demo/stories/S-1", `{"auto_build": true}`), http.StatusOK)
+	if s["auto_build"] != true || s["plan"] != "do it" {
+		t.Fatalf("marked %v", s)
+	}
 	s = want(t, call(t, h, "POST", "/v1/workspaces/demo/stories/S-1/move", `{"before": "S-2"}`), http.StatusOK)
 	if s["moved_by"] != "tester" {
 		t.Fatalf("moved %v", s)
@@ -182,6 +195,20 @@ func TestStatusChangesOverHTTP(t *testing.T) {
 	if s["blocked"] != true {
 		t.Fatalf("S-2 %v", s)
 	}
+}
+
+func TestATakeOverHTTP(t *testing.T) {
+	h := withDemo(t)
+	want(t, call(t, h, "POST", "/v1/workspaces/demo/stories", `{"title": "A"}`), http.StatusCreated)
+	take := `{"to": "in_progress", "take": true}`
+	want(t, call(t, h, "POST", "/v1/workspaces/demo/stories/S-1/status", take), http.StatusConflict) // not marked
+	want(t, call(t, h, "PATCH", "/v1/workspaces/demo/stories/S-1", `{"auto_build": true}`), http.StatusOK)
+	want(t, call(t, h, "POST", "/v1/workspaces/demo/stories/S-1/status", `{"to": "closed", "reason": "x", "take": true}`), http.StatusBadRequest)
+	s := want(t, call(t, h, "POST", "/v1/workspaces/demo/stories/S-1/status", take), http.StatusOK)
+	if s["taken_by"] != "tester" || s["status"] != "in_progress" {
+		t.Fatalf("taken %v", s)
+	}
+	want(t, call(t, h, "POST", "/v1/workspaces/demo/stories/S-1/status", take), http.StatusConflict) // already taken
 }
 
 func TestStoryLogsOverHTTP(t *testing.T) {
@@ -701,4 +728,45 @@ func TestTheBoardsMergedColumnsNameTheirRepositoryAndBranch(t *testing.T) {
 			t.Errorf("merged column %v, want repo demo and branch main", col)
 		}
 	}
+}
+
+func TestAStoryMovesBetweenPhasesOverHTTP(t *testing.T) {
+	h := withDemo(t)
+	want(t, call(t, h, "POST", "/v1/workspaces/demo/phases", `{"title": "One"}`), http.StatusCreated)
+	want(t, call(t, h, "POST", "/v1/workspaces/demo/stories", `{"title": "A"}`), http.StatusCreated)
+	s := want(t, call(t, h, "PATCH", "/v1/workspaces/demo/stories/S-1", `{"phase": 1}`), http.StatusOK)
+	if s["phase"] != float64(1) {
+		t.Fatalf("moved in %v", s)
+	}
+	want(t, call(t, h, "PATCH", "/v1/workspaces/demo/stories/S-1", `{"phase": 9}`), http.StatusNotFound)
+	s = want(t, call(t, h, "PATCH", "/v1/workspaces/demo/stories/S-1", `{"phase": 0}`), http.StatusOK)
+	if s["phase"] != nil {
+		t.Fatalf("moved out %v", s)
+	}
+}
+
+func TestAPhaseIsClosedAndReopenedOverHTTP(t *testing.T) {
+	h := withDemo(t)
+	want(t, call(t, h, "POST", "/v1/workspaces/demo/phases", `{"title": "One"}`), http.StatusCreated)
+	p := want(t, call(t, h, "PATCH", "/v1/workspaces/demo/phases/1", `{"closed": true}`), http.StatusOK)
+	if p["closed"] != true || p["closed_by"] != "tester" || p["title"] != "One" {
+		t.Fatalf("closed %v", p)
+	}
+	want(t, call(t, h, "POST", "/v1/workspaces/demo/stories", `{"title": "A", "phase": 1}`), http.StatusConflict)
+	p = want(t, call(t, h, "PATCH", "/v1/workspaces/demo/phases/1", `{"closed": false}`), http.StatusOK)
+	if p["closed"] != false {
+		t.Fatalf("reopened %v", p)
+	}
+	want(t, call(t, h, "POST", "/v1/workspaces/demo/stories", `{"title": "A", "phase": 1}`), http.StatusCreated)
+}
+
+func TestOnePhaseIsReadOverHTTP(t *testing.T) {
+	h := withDemo(t)
+	want(t, call(t, h, "POST", "/v1/workspaces/demo/phases", `{"title": "One"}`), http.StatusCreated)
+	p := want(t, call(t, h, "GET", "/v1/workspaces/demo/phases/1", ""), http.StatusOK)
+	if p["number"] != float64(1) || p["title"] != "One" {
+		t.Fatalf("phase %v", p)
+	}
+	want(t, call(t, h, "GET", "/v1/workspaces/demo/phases/9", ""), http.StatusNotFound)
+	want(t, call(t, h, "GET", "/v1/workspaces/demo/phases/one", ""), http.StatusBadRequest)
 }

@@ -24,32 +24,44 @@ current state is hard to find. Backpack replaces that document: agents ask it
   append-only log. The web board ends at the last Merged column, then Closed;
   released stories are read on the Releases pages, one release at a time (the
   API and MCP board listings still carry them). A story an agent
-  adds is Proposed until a person approves it.
+  adds is Proposed until a person approves it, one story or a whole phase at
+  a time.
 - Dependencies are explicit, and a story always ranks below what it depends on.
+- Stories can be grouped into **phases** (epics with a description and goals).
+  "What's next" is the top ready story in the current phase (the first that is
+  neither complete nor closed), or the top ready story in the backlog when
+  that phase has none.
+- A story, idea or phase can carry **attachments**: images and markdown files.
 - Agents can **search** stories, ideas and phases by keyword or by meaning,
   to check whether something is already covered before adding it.
 - Agents use it through an **MCP server**, people through **web pages** at
   `/`, and scripts through the **HTTP API** (`api/openapi.yaml`). Every
-  request needs a token; in a browser you paste it once to sign in.
+  request needs a token; in a browser you paste it once to sign in. Each phase
+  has its own page there, to see what is left and to manage it.
 
 The full design is in [docs/PLAN.md](docs/PLAN.md).
 
 ## Running it
 
-You need Docker. The stack is Backpack, FalkorDB (the store) and Typesense (the
-search index).
+You need Docker. Running `make gates` also needs Go, Node (for `npx`) and
+Docker on this machine, even when the stack runs on another. The stack is
+Backpack, FalkorDB (the store) and Typesense (the search index).
 
 ```bash
-make up                  # build and start the stack
+make up                  # build and start the stack (and a stopped tunnel)
 make tunnel              # the same, plus the Cloudflare tunnel (needs CLOUDFLARE_TOKEN)
 make down                # stop (data volumes are kept)
-make forward             # bring a remote stack's ports here over SSH
+make logs                # follow Backpack's log
+make forward             # bring a remote stack's ports here over SSH, for a local browser
 make token ACTOR=<name>  # issue a token for a person or agent (shown once)
 make reindex             # rebuild the search index from the board
 make join-preview INTO=<slug> NAME=<name> ACTOR=<who> FROM="a b"  # what joining workspaces would do; writes nothing
 make join INTO=<slug> NAME=<name> ACTOR=<who> FROM="a b"          # join workspaces into a new one, search included (preview first)
 make join-abort INTO=<slug>                                         # undo an interrupted join
-make gates               # gofmt, vet, tests, build
+make gates               # gofmt, vet, tests, build, API spec lint
+make test                # the tests alone, with databases of their own (never the stack's)
+make coverage            # fail when coverage.out is under the minimum (run by make gates)
+make lint-api            # lint api/openapi.yaml with Redocly (run by make gates; needs Node and npx)
 ```
 
 The search index is rebuilt from the board at every start. The first start on
@@ -60,6 +72,15 @@ and the log says a reindex is needed; `make reindex`, or the next start,
 catches search up. A join rebuilds the new workspace's
 index itself and drops the old ones.
 
+Backpack keeps attachments (images and markdown files on a story, idea or
+phase) in its own Docker volume, `backpack-files`, mounted at `/data/files`
+(`BACKPACK_FILES_DIR`). The image creates that directory owned by the
+service's user, so a fresh volume is writable. Back the volume up together
+with FalkorDB's: the board names each file, and the volume holds its bytes.
+On the pages, each story, idea and phase has an Attachments section to attach,
+view and remove them. Agents attach markdown with `attach_markdown` and read
+any attachment with `get_attachment`; an image is uploaded over the HTTP API.
+
 Locally, Backpack answers on `http://127.0.0.1:8780`.
 
 The stack can also run on another machine. Make it a Docker context, for
@@ -67,8 +88,15 @@ example `docker context create box --docker "host=ssh://box"`, and set
 `BACKPACK_DOCKER_CONTEXT ?= box` in `local.mk` (gitignored, kept for this
 checkout; an environment variable of the same name overrides it): every
 `make` command then builds and runs the stack there. Its ports stay bound to that machine's
-`127.0.0.1`; `make forward` brings them to this machine over SSH, which the
-tests (`make gates`) and a local browser need.
+`127.0.0.1`; `make forward` brings them to this machine over SSH, which a
+local browser needs.
+
+The tests never use the stack, so they can't write to a live board.
+`make test` and `make gates` start an empty FalkorDB and Typesense on this
+machine's Docker and remove them afterwards, even when a test fails or you
+stop the run. Only the search model is kept between runs, in the Docker volume
+`backpack-test-models`. If the tests are pointed at a database that holds
+anything but test data, they fail before writing to it.
 
 To reach Backpack from other machines, `make tunnel` starts `cloudflared` with a token-managed Cloudflare
 tunnel. In the Cloudflare dashboard, route the tunnel's public hostname to the
@@ -78,18 +106,91 @@ container it means the tunnel itself. Before starting, `make tunnel` checks
 the public address in `.backpack.json`: if Backpack already answers there and
 the tunnel isn't running on the Docker host being started, it refuses, since
 two copies on one tunnel would split requests between two boards.
+`make down` stops the tunnel with the rest of the stack, and `make up` starts a
+stopped tunnel again after the same check. If the check fails, the stack is up
+and only the tunnel stays stopped.
+
+### GitHub webhook (optional)
+
+With `BACKPACK_GITHUB_SECRET` set, GitHub can tell Backpack when a pull
+request merges or its checks fail. Stories move to Merged automatically and
+failed runs appear in their logs. The jobs stream also reports review changes
+to the program that sent the story to review. Unset (the default), the
+route is off and answers 404. The secret is a long random string you make up;
+set it in the environment where you run `make up` (or `make tunnel`), and
+never commit it. To add the webhook, in each GitHub repository:
+
+1. Settings, Webhooks, Add webhook.
+2. Payload URL: `https://<your Backpack>/v1/workspaces/<workspace slug>/github`.
+3. Content type: `application/json`. Secret: the same string.
+4. Choose individual events: **Pull requests** and **Workflow runs**, nothing
+   else. Save; GitHub's first delivery is a ping that Backpack accepts.
+
+A merged pull request moves every story that is in review with that pull request
+link; a failed or timed-out run adds one note to each story in review on that
+branch (a story of a repository whose URL is set must match it, or have its
+pull request there). Deliveries that match nothing change nothing, and the
+server log says why. See `api/openapi.yaml`.
+
+### Questions in Telegram (optional)
+
+A story that needs a person's decision can ask a question (see
+`api/openapi.yaml`, `ask_question`), and goes on hold until it is answered.
+Without anything below, the person answers on the story's page. With
+Telegram set up, the question also arrives in their Telegram, with a button
+for each option; a press, or a reply to the message in their own words,
+answers it and the story carries on. The message holds only the story's title,
+the question and the choices. Once the question is answered anywhere, the
+message is edited to show the answer and loses its buttons. Telegram needs
+to reach Backpack, so this works where Backpack has a public https address
+(the tunnel above).
+
+1. In Telegram, talk to **@BotFather**, send `/newbot` and follow its two
+   questions. It answers with the bot's **token**; treat it like a password.
+2. Open a chat with your new bot and send it any message (a bot cannot write
+   to someone who has not written first).
+3. Find your **numeric user id**: send a message to **@userinfobot**, which
+   replies with it. It is a number such as `123456789`, not your username.
+4. Set three values in the environment where you run `make up` (or `make
+   tunnel`), and never commit them: `TELEGRAM_BOT_TOKEN` (step 1),
+   `TELEGRAM_USER_ID` (step 3) and `BACKPACK_PUBLIC_URL`, the address Telegram
+   reaches Backpack at, such as `https://backpack.example.com` (https only,
+   no path).
+5. Start Backpack. At start it tells Telegram where to send updates (the
+   webhook, with a secret it derives from the token, so there is nothing
+   more to set); the log says `telegram: webhook registered`. If Telegram is
+   unreachable then, it keeps trying with a growing wait and Backpack serves
+   meanwhile.
+
+It is off unless the token and the user id are both set. Once they are, a
+missing or malformed `BACKPACK_PUBLIC_URL` stops Backpack at start with a
+message naming it. Only you can answer: updates from anyone else, or from a
+group the bot was added to, change nothing. A question that could not be sent
+(Telegram down) is kept and sent when it is back, or after a restart; it can
+always be answered on the story's page.
 
 ## Using the pages
 
 Open Backpack's address in a browser (`http://127.0.0.1:8780` locally) and
 paste a token from `make token ACTOR=<your name>`. The browser keeps it until
 you sign out or the token is revoked. Each workspace has its board, with where
-it stands above, and pages for each story, its phases, its ideas and search.
+it stands above, and pages for each story, its phases (an index and a page for
+each phase), its releases, its ideas and search.
 From the pages you can approve or decline proposed stories, re-rank the
 backlog (drag a card, or use its arrows), move a story across the board, say
-what it is doing, add to its log, add stories and ideas, and refine or drop
-ideas. Every change is recorded under the token's actor, and the board's
-rules apply exactly as they do for agents.
+what it is doing, mark it a bug, move it into, between or out of phases, add
+to its log, add stories and ideas, and refine or drop ideas. On the phases
+pages you create a phase, and on a phase's own page see what is left (with
+what blocks each story) and what is done, edit its title, description and
+goals, mark goals met, close or reopen it, approve the whole phase once (the
+stories shown move to the backlog and are marked to build, and follow-up
+stories a program finds while building go ahead inside it, up to a limit; you
+can withdraw it), and add stories to it from a
+checklist. A closed phase takes no new stories and is skipped when Backpack
+picks the current phase. Each story, idea and phase also has an Attachments
+section to attach PNG, JPEG, GIF or WebP images and `.md` files (up to 10 MiB),
+view them and remove them. Every change is recorded under the token's actor,
+and the board's rules apply exactly as they do for agents.
 
 On the board with a mouse, a card can be dragged to the columns it may go to,
 which light up while you drag: drop a proposed story in the backlog where it

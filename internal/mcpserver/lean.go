@@ -13,6 +13,8 @@ type leanStory struct {
 	Goal        string `json:"goal,omitempty"`
 	Plan        string `json:"plan,omitempty"`
 	Kind        string `json:"kind,omitempty"`
+	AutoBuild   bool   `json:"auto_build,omitempty"`
+	TakenBy     string `json:"taken_by,omitempty"`
 	FoundIn     string `json:"found_in,omitempty"`
 	StraightIn  bool   `json:"straight_in,omitempty"`
 	Phase       int    `json:"phase,omitempty"`
@@ -20,30 +22,46 @@ type leanStory struct {
 	Repo   string `json:"repo,omitempty"`
 	Status string `json:"status"`
 	// Blocked is sent only when true.
-	Blocked         bool               `json:"blocked,omitempty"`
-	BlockedBy       []string           `json:"blocked_by,omitempty"`
-	Blocks          []string           `json:"blocks,omitempty"`
-	Found           []string           `json:"found,omitempty"`
-	HeldFrom        string             `json:"held_from,omitempty"`
-	HoldReason      string             `json:"hold_reason,omitempty"`
-	Activity        string             `json:"activity,omitempty"`
-	WaitingOn       string             `json:"waiting_on,omitempty"`
-	Branch          string             `json:"branch,omitempty"`
-	Into            string             `json:"into,omitempty"`
-	PRURL           string             `json:"pr_url,omitempty"`
-	Workaround      string             `json:"workaround,omitempty"`
-	Release         *board.ReleaseRef  `json:"release,omitempty"`
-	UpstreamChanged *board.UpstreamRef `json:"upstream_changed,omitempty"`
+	Blocked         bool                  `json:"blocked,omitempty"`
+	BlockedBy       []string              `json:"blocked_by,omitempty"`
+	Blocks          []string              `json:"blocks,omitempty"`
+	Found           []string              `json:"found,omitempty"`
+	HeldFrom        string                `json:"held_from,omitempty"`
+	HoldReason      string                `json:"hold_reason,omitempty"`
+	Activity        string                `json:"activity,omitempty"`
+	WaitingOn       string                `json:"waiting_on,omitempty"`
+	Branch          string                `json:"branch,omitempty"`
+	Into            string                `json:"into,omitempty"`
+	PRURL           string                `json:"pr_url,omitempty"`
+	Workaround      string                `json:"workaround,omitempty"`
+	Release         *board.ReleaseRef     `json:"release,omitempty"`
+	UpstreamChanged *board.UpstreamRef    `json:"upstream_changed,omitempty"`
+	Attachments     []board.AttachmentRef `json:"attachments,omitempty"`
+	Question        *leanQuestion         `json:"question,omitempty"`
+}
+
+// leanQuestion is a story's question without who asked and answered, when,
+// and anything of Telegram's. It is read-only here: questions are asked and
+// answered over HTTP.
+type leanQuestion struct {
+	Text    string   `json:"text"`
+	Options []string `json:"options"`
+	State   string   `json:"state"`
+	Answer  string   `json:"answer,omitempty"`
 }
 
 // lean is the agent's view of s.
 func lean(s board.Story) leanStory {
-	return leanStory{
-		ID: s.ID, Title: s.Title, Description: s.Description, Goal: s.Goal, Plan: s.Plan, Kind: s.Kind, FoundIn: s.FoundIn, StraightIn: s.StraightIn, Found: s.Found,
+	var q *leanQuestion
+	if s.Question != nil {
+		q = &leanQuestion{Text: s.Question.Text, Options: s.Question.Options, State: s.Question.State, Answer: s.Question.Answer}
+	}
+	return leanStory{Question: q,
+		ID: s.ID, Title: s.Title, Description: s.Description, Goal: s.Goal, Plan: s.Plan, Kind: s.Kind, AutoBuild: s.AutoBuild, TakenBy: s.TakenBy, FoundIn: s.FoundIn, StraightIn: s.StraightIn, Found: s.Found,
 		Phase: s.Phase, Status: s.Status, Blocked: s.Blocked, BlockedBy: s.BlockedBy, Blocks: s.Blocks,
 		HeldFrom: s.HeldFrom, HoldReason: s.HoldReason, Activity: s.Activity, WaitingOn: s.WaitingOn,
 		Branch: s.Branch, Into: s.Into, PRURL: s.PRURL, Workaround: s.Workaround,
-		Release: s.Release, UpstreamChanged: s.UpstreamChanged,
+		Release: s.Release, UpstreamChanged: s.UpstreamChanged, Attachments: s.Attachments,
 	}
 }
 
@@ -91,6 +109,9 @@ type phaseSummary struct {
 	Goals           []goalSummary `json:"goals"`
 	// GoalsMetEarly is sent only when true.
 	GoalsMetEarly bool `json:"goals_met_early,omitempty"`
+	// Closed is sent only when true.
+	Closed      bool                  `json:"closed,omitempty"`
+	Attachments []board.AttachmentRef `json:"attachments,omitempty"`
 }
 
 func phaseSummaries(ps []board.Phase) []phaseSummary {
@@ -101,7 +122,7 @@ func phaseSummaries(ps []board.Phase) []phaseSummary {
 			gs = append(gs, goalSummary{ID: g.ID, Text: g.Text, Met: g.Met})
 		}
 		out = append(out, phaseSummary{Number: p.Number, Title: p.Title, Description: p.Description, Complete: p.Complete,
-			StoriesComplete: p.StoriesComplete, StoriesTotal: p.StoriesTotal, Goals: gs, GoalsMetEarly: p.GoalsMetEarly})
+			StoriesComplete: p.StoriesComplete, StoriesTotal: p.StoriesTotal, Goals: gs, GoalsMetEarly: p.GoalsMetEarly, Closed: p.Closed, Attachments: p.Attachments})
 	}
 	return out
 }
@@ -196,16 +217,17 @@ func branchSummaries(bs []board.Branch) []branchSummary {
 // leanContext is a story's neighbourhood as an agent reads it: the board's
 // summaries with every empty section left out.
 type leanContext struct {
-	ID           string               `json:"id"`
-	Title        string               `json:"title"`
-	Status       string               `json:"status"`
-	Phase        *board.ContextPhase  `json:"phase,omitempty"`
-	Idea         *board.ContextIdea   `json:"idea,omitempty"`
-	DependsOn    []leanLink           `json:"depends_on,omitempty"`
-	DependedOnBy []leanLink           `json:"depended_on_by,omitempty"`
-	FoundIn      *board.ContextStory  `json:"found_in,omitempty"`
-	Found        []board.ContextStory `json:"found,omitempty"`
-	Bugs         []board.ContextBug   `json:"bugs,omitempty"`
+	ID           string                `json:"id"`
+	Title        string                `json:"title"`
+	Status       string                `json:"status"`
+	Phase        *board.ContextPhase   `json:"phase,omitempty"`
+	Idea         *board.ContextIdea    `json:"idea,omitempty"`
+	DependsOn    []leanLink            `json:"depends_on,omitempty"`
+	DependedOnBy []leanLink            `json:"depended_on_by,omitempty"`
+	FoundIn      *board.ContextStory   `json:"found_in,omitempty"`
+	Found        []board.ContextStory  `json:"found,omitempty"`
+	Bugs         []board.ContextBug    `json:"bugs,omitempty"`
+	Attachments  []board.AttachmentRef `json:"attachments,omitempty"`
 }
 
 type leanLink struct {
@@ -218,7 +240,7 @@ type leanLink struct {
 func leanContextOf(c board.StoryContext) leanContext {
 	return leanContext{ID: c.ID, Title: c.Title, Status: c.Status, Phase: c.Phase, Idea: c.Idea,
 		DependsOn: leanLinks(c.DependsOn), DependedOnBy: leanLinks(c.DependedOnBy),
-		FoundIn: c.FoundIn, Found: c.Found, Bugs: c.Bugs}
+		FoundIn: c.FoundIn, Found: c.Found, Bugs: c.Bugs, Attachments: c.Attachments}
 }
 
 func leanLinks(ls []board.ContextLink) []leanLink {

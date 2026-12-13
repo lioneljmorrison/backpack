@@ -25,10 +25,12 @@ import (
 	"github.com/lioneljmorrison/backpack/internal/auth"
 	"github.com/lioneljmorrison/backpack/internal/board"
 	"github.com/lioneljmorrison/backpack/internal/falkor"
+	"github.com/lioneljmorrison/backpack/internal/files"
 	"github.com/lioneljmorrison/backpack/internal/health"
 	"github.com/lioneljmorrison/backpack/internal/httpapi"
 	"github.com/lioneljmorrison/backpack/internal/live"
 	"github.com/lioneljmorrison/backpack/internal/search"
+	"github.com/lioneljmorrison/backpack/internal/telegram"
 )
 
 const usage = `usage:
@@ -50,6 +52,14 @@ type config struct {
 	TypesenseURL string
 	TypesenseKey string
 	SystemGraph  string
+	// FilesDir holds the bytes of attachments.
+	FilesDir string
+	// GitHubSecret signs GitHub's webhook deliveries; with none the webhook
+	// route is off. It is never printed or logged.
+	GitHubSecret string
+	// The three settings of the Telegram integration, as given: it is off
+	// unless the token and the user id are both set (package telegram).
+	TelegramToken, TelegramUserID, PublicURL string
 	// WorkspacePrefix names each workspace's graph, ws:<slug>, and
 	// CollectionPrefix its search collection, ws_<slug>. They are fixed;
 	// only tests change them.
@@ -70,6 +80,11 @@ func loadConfig(getenv func(string) string) config {
 		TypesenseURL:     or("BACKPACK_TYPESENSE_URL", "http://localhost:8108"),
 		TypesenseKey:     getenv("BACKPACK_TYPESENSE_API_KEY"),
 		SystemGraph:      or("BACKPACK_SYSTEM_GRAPH", "backpack"),
+		FilesDir:         or("BACKPACK_FILES_DIR", "/data/files"),
+		GitHubSecret:     getenv("BACKPACK_GITHUB_SECRET"),
+		TelegramToken:    getenv("BACKPACK_TELEGRAM_BOT_TOKEN"),
+		TelegramUserID:   getenv("BACKPACK_TELEGRAM_USER_ID"),
+		PublicURL:        getenv("BACKPACK_PUBLIC_URL"),
 		WorkspacePrefix:  "ws:",
 		CollectionPrefix: "ws_",
 	}
@@ -295,13 +310,35 @@ func serve(cfg config) error {
 	if err != nil {
 		return err
 	}
+	fs, err := files.New(cfg.FilesDir)
+	if err != nil {
+		return err
+	}
+	b.SetFiles(fs)
+	tg, err := newTelegram(cfg, b)
+	if err != nil {
+		return err
+	}
+	defer tg.Close()
 	x := search.New(cfg.TypesenseURL, cfg.TypesenseKey, cfg.CollectionPrefix, b)
 	// Pages hear of a change first; updating search can take a while.
 	hub := live.New()
 	b.OnChange(func(c board.Change) {
 		hub.Publish(c)
 		x.Report(c)
+		tg.Changed(c)
 	})
+	// A program that has been gone for 15 minutes has its stories returned
+	// to the backlog. Stopping the server ends every stream, which is not a
+	// program going away. Shutdown hooks run in no set order, but a timer set
+	// by an ending stream is 15 minutes out and the process exits first, and
+	// Close stops them all anyway.
+	programs := live.NewPrograms(func(ws, program string) error {
+		_, err := b.GiveBack(ws, program)
+		return err
+	}, live.GiveBackAfter)
+	watchHolders(b, programs)
+	tg.Start() // in the background: Backpack serves while Telegram is down
 	rebuild(x)
 	checks := map[string]health.Check{
 		"falkordb":  func(context.Context) error { return falkor.Ping(db) },
@@ -309,13 +346,14 @@ func serve(cfg config) error {
 	}
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           httpapi.New(checks, store.ActorFor, b, x, hub),
+		Handler:           httpapi.New(checks, store.ActorFor, b, x, hub, programs, httpapi.WithGitHubSecret(cfg.GitHubSecret), httpapi.WithTelegram(tg.Handler())),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 	}
 	// Shutdown waits for open requests; live pages' streams never finish.
+	srv.RegisterOnShutdown(programs.Close)
 	srv.RegisterOnShutdown(hub.Close)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -355,4 +393,37 @@ func rebuild(x *search.Index) {
 		return
 	}
 	log.Print("search: index rebuilt")
+}
+
+// watchHolders gives every program holding a story a fresh 15 minutes to
+// connect, for after a restart: no program has a stream open yet. A failure
+// is logged and the service starts anyway; a program that reconnects and
+// leaves again is still covered.
+func watchHolders(b *board.Board, programs *live.Programs) {
+	hs, err := b.Holders()
+	if err != nil {
+		log.Printf("programs: listing the stories programs hold failed, those whose program is gone will stay taken: %v", err)
+		return
+	}
+	for _, h := range hs {
+		programs.Watch(h.Workspace, h.Program)
+	}
+}
+
+// newTelegram is the Telegram integration, or nil when it is off. A token and
+// user id with no usable public address is an error, so a half-set-up Backpack
+// says so at start-up instead of never reaching anyone. The error never holds
+// the token.
+func newTelegram(cfg config, b telegram.Board) (*telegram.Service, error) {
+	c, err := telegram.ConfigFromEnv(func(k string) string {
+		return map[string]string{
+			"BACKPACK_TELEGRAM_BOT_TOKEN": cfg.TelegramToken, "BACKPACK_TELEGRAM_USER_ID": cfg.TelegramUserID,
+			"BACKPACK_PUBLIC_URL": cfg.PublicURL,
+		}[k]
+	})
+	if err != nil || c == nil {
+		return nil, err
+	}
+	log.Print("telegram: on; questions are sent to the configured user")
+	return telegram.New(*c, b), nil
 }

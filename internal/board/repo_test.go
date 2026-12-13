@@ -89,8 +89,8 @@ func TestAWorkspaceFromBeforeRepositoriesIsMigratedAtStartUp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("restart: %v", err)
 	}
-	if v, _ := falkor.Version(g); v != 11 {
-		t.Fatalf("version %d, want 11", v)
+	if v, _ := falkor.Version(g); v != 12 {
+		t.Fatalf("version %d, want 12", v)
 	}
 	if got := reposOf(t, b, "demo"); len(got) != 1 || got[0].Name != "demo" || got[0].URL != "https://example.com/demo" {
 		t.Fatalf("repositories %+v", got)
@@ -247,8 +247,8 @@ On hold:
 Merged, waiting for a release: 1 (latest: S-1 Done)
 Next:
   S-6 Next one
-  S-7 Then — blocked by S-6
   S-8 After
+  S-9 Later
 `
 	if got := w.Text(); got != wantText {
 		t.Fatalf("where are we changed:\n%s\nwant:\n%s", got, wantText)

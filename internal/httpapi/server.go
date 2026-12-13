@@ -19,20 +19,50 @@ import (
 
 const healthTimeout = 2 * time.Second
 
+// Option sets something New does not take as an argument.
+type Option func(*options)
+
+type options struct {
+	githubSecret string
+	telegram     http.Handler
+}
+
+// WithGitHubSecret turns on the webhook route with the secret GitHub signs
+// its deliveries with. With none, the route answers 404.
+func WithGitHubSecret(secret string) Option { return func(o *options) { o.githubSecret = secret } }
+
+// WithTelegram mounts Telegram's webhook, POST /v1/telegram, which has no
+// bearer token: the handler checks the secret Telegram sends. Without it the
+// route answers 404.
+func WithTelegram(h http.Handler) Option { return func(o *options) { o.telegram = h } }
+
 // New returns the API handler. /healthz is the only route open without a
 // token; everything under /v1/, and the MCP server at /mcp, requires one.
 // Every other path is the pages for people, which sign in with a cookie.
 // Searches go to x, the index of b, and the pages hear of b's changes from
-// hub.
-func New(checks map[string]health.Check, lookup auth.LookupFunc, b *board.Board, x *search.Index, hub *live.Hub) http.Handler {
+// hub. programs, when given, tracks the programs connected to the jobs
+// stream, to give back the stories of one that has gone.
+//
+// The other routes open without a token are GitHub's webhook,
+// POST /v1/workspaces/{ws}/github, which is signed instead (github.go), and
+// Telegram's, POST /v1/telegram, which carries a secret header (package
+// telegram).
+func New(checks map[string]health.Check, lookup auth.LookupFunc, b *board.Board, x *search.Index, hub *live.Hub, programs *live.Programs, opts ...Option) http.Handler {
+	var o options
+	for _, f := range opts {
+		f(&o)
+	}
 	v1 := http.NewServeMux()
 	v1.HandleFunc("GET /v1/whoami", whoami)
-	routeBoard(v1, b)
+	routeBoard(v1, b, programs)
 	v1.HandleFunc("GET /v1/workspaces/{ws}/search", searchHandler(x))
+	v1.HandleFunc("GET /v1/workspaces/{ws}/jobs", jobs(b, hub, programs, lookup))
 	v1.HandleFunc("POST /v1/workspaces/{ws}/batch", batchHandler(v1))
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", healthz(checks))
+	mux.Handle("POST /v1/workspaces/{ws}/github", githubHandler(o.githubSecret, b))
+	mux.Handle("POST /v1/telegram", telegramRoute(o.telegram))
 	mux.Handle("/v1/", auth.Require(lookup)(v1))
 	mux.Handle("/mcp", auth.Require(lookup)(mcpserver.New(b, x)))
 	mux.Handle("/", web.New(lookup, b, x, hub))
@@ -70,4 +100,12 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(v)
+}
+
+// telegramRoute is the webhook's handler, or a 404 when Telegram is off.
+func telegramRoute(h http.Handler) http.Handler {
+	if h == nil {
+		return http.NotFoundHandler()
+	}
+	return h
 }

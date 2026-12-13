@@ -22,7 +22,8 @@ dependency of the code.
 - Stories move: (Proposed →) Backlog → In progress → In review → Merged
   (complete, one column per branch: Merged (dev), Merged (main)) → Released
   (in an official release, cut with `cut_release`). A story an agent adds is
-  Proposed until a person approves it.
+  Proposed until a person approves it (or approves its whole phase; follow-ups
+  found by a program inside an approved phase go ahead up to a limit).
 - Every story keeps an **append-only log**.
 
 Three ways in: an **MCP server** for AI agents, an **HTTP API**, and **web
@@ -66,11 +67,15 @@ standard or the API contract, stop and ask.
 ## Commands
 
 ```bash
-make up                  # build and start backpack, FalkorDB and Typesense
+make up                  # build and start backpack, FalkorDB and Typesense (and a stopped tunnel)
 make tunnel              # the same, plus the Cloudflare tunnel (needs CLOUDFLARE_TOKEN)
 make down                # stop (data volumes are kept)
-make forward             # bring a remote stack's ports here over SSH
-make gates               # gofmt, vet, tests against the stack's ports here, build
+make logs                # follow Backpack's log
+make forward             # bring a remote stack's ports here over SSH, for a local browser
+make gates               # gofmt, vet, tests, build, API spec lint
+make test                # the tests alone, with databases of their own (never the stack's)
+make coverage            # fail when coverage.out is under the minimum (run by make gates)
+make lint-api            # lint api/openapi.yaml with Redocly (run by make gates; needs Node and npx)
 make token ACTOR=<name>  # issue a bearer token (shown once)
 make reindex             # rebuild the search index from the board
 make join-preview INTO=<slug> NAME=<name> ACTOR=<who> FROM="a b"  # what joining workspaces would do; writes nothing
@@ -83,12 +88,28 @@ Typesense 18108. The commands drive the local Docker unless
 `BACKPACK_DOCKER_CONTEXT` names another Docker host (a `docker context`; set
 `BACKPACK_DOCKER_CONTEXT ?= <context>` in the gitignored `local.mk`, never in
 a tracked file; an environment variable overrides it). Commands that run
-inside the container first check Backpack is running on that Docker and say
-how to fix it if not. With a remote stack, run
-`make forward` before `make gates`. `make tunnel` refuses to start when the
-public address is already served from another host. Configuration is environment variables: `BACKPACK_ADDR`,
+inside the container, and `make logs`, first check Backpack is running on that
+Docker and say how to fix it if not. The tests never use the stack:
+`make test` and `make gates` start an empty FalkorDB and Typesense on this
+machine's Docker and remove them afterwards (`deploy/with-test-dbs.sh`), and
+the test helpers refuse a database that holds anything but test data. A bare
+`go test` skips every storage test. `make tunnel` refuses to start when the
+public address is already served from another host. `make down` stops the
+containers, tunnel included, and `make up` starts a stopped tunnel again after
+the same check; when the check fails, the stack is up and only the tunnel is
+left stopped. The stack's Typesense key is `TYPESENSE_API_KEY` (the Makefile
+defaults it to `local-dev-only`; set a real one where the stack is reachable). Configuration is environment variables: `BACKPACK_ADDR`,
 `BACKPACK_FALKORDB_URL`, `BACKPACK_TYPESENSE_URL`,
-`BACKPACK_TYPESENSE_API_KEY`, `BACKPACK_SYSTEM_GRAPH`.
+`BACKPACK_TYPESENSE_API_KEY`, `BACKPACK_SYSTEM_GRAPH`, `BACKPACK_FILES_DIR`
+(where attachments are kept, default `/data/files`; the stack gives it its own
+volume), `BACKPACK_GITHUB_SECRET` (optional: signs GitHub's webhook at
+`POST /v1/workspaces/{ws}/github`; unset, that route answers 404; never print
+or log it) and, for questions in Telegram (optional, off unless the first two
+are set), `BACKPACK_TELEGRAM_BOT_TOKEN` (a secret: never print, log or put in
+a URL on a command line), `BACKPACK_TELEGRAM_USER_ID` (the one person's
+numeric id) and `BACKPACK_PUBLIC_URL` (the https address Telegram calls,
+required once the other two are set). The stack passes them from
+`TELEGRAM_BOT_TOKEN`, `TELEGRAM_USER_ID` and `BACKPACK_PUBLIC_URL`.
 `ENVs.txt` (gitignored, never read into context unless needed) holds deploy
 secrets.
 
@@ -155,22 +176,29 @@ the code. For each story:
 4. Hand the story to the `executor`, one at a time, never in parallel. Give
    it the story's id, goal and plan, the branch, and these rules: follow the
    plan and `docs/ENGINEERING-STANDARD.md`; tests first; `make gates` must
-   pass (after `make forward` when the stack runs on another host); if the
-   change alters how Backpack is built, run, configured or used, or adds a
-   known limitation, update README.md, CLAUDE.md or `docs/` to match and list
-   the doc changes in the report; commit on the branch (don't push); log
-   decisions and add found work on the board; report what changed, any
-   deviation from the plan and why, any gap, and the ids it added. Keep the
+   pass; if the change alters how Backpack is built, run, configured or used,
+   or adds a known limitation, update README.md, CLAUDE.md or `docs/` to match
+   and list the doc changes in the report; commit on the branch (don't push); log
+   decisions and add found work on the board; hand back as soon as the work is
+   committed and the gates pass, without running or watching anything longer;
+   report what changed, any deviation from the plan and why, any gap, the ids it
+   added, and the command for each longer test run still to do. Keep the
    story's activity current with `update_story` as it moves.
-5. Review the diff against the goal (`git diff origin/dev...`) and check the
+5. On hand-back, start those longer runs in the background and, while they run,
+   review the diff against the goal (`git diff origin/dev...`) and check the
    docs match. Send it back to the same sub-agent (`SendMessage`) for fixes.
-6. Push, open the pull request into `dev` (`in_review`), merge it once the
-   gates pass (`merged`, with the merge commit). Log decisions and deviations.
+6. Push, open the pull request into `dev` (`in_review`) without waiting for the
+   longer runs; merge it once they and the gates pass (`merged`, with the merge
+   commit). Log decisions and deviations.
 7. New work the sub-agent found: check what it added and its found-in link,
    rather than adding it again. Don't wait for approval; continue with the
    next ready story.
 8. If the build fails twice or the plan doesn't hold, `on_hold` with the
    reason and move on.
+
+Never sit idle: before waiting on anything, do every step that doesn't depend
+on it. When only waiting is left, tell the person what it is, where it runs and
+about how long it will take.
 
 When a story needs a decision from the person, ask them then, log the question
 on the story, and only then set it waiting.
