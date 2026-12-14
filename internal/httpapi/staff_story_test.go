@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -128,12 +129,25 @@ func wantStaffRoster(t *testing.T, rosters map[string][]map[string]any, actor st
 	}
 }
 
+// wantStaffFieldError wants a 400 whose error names field as what is wrong:
+// after an optional "staff[n]: " position, the message starts with the field
+// (bare or quoted) or with "missing/unknown/repeated field" and then the field.
+// Containing the field's letters is not enough: "invalid JSON body" does not
+// name id. An empty field wants any error at all.
 func wantStaffFieldError(t *testing.T, w *httptest.ResponseRecorder, field string) {
 	t.Helper()
 	body := want(t, w, http.StatusBadRequest)
 	message, ok := body["error"].(string)
-	if !ok || message == "" || !strings.Contains(message, field) {
-		t.Fatalf("refusal %v should name %q", body, field)
+	if !ok || message == "" {
+		t.Fatalf("refusal %v has no error message", body)
+	}
+	if field == "" {
+		return
+	}
+	names := regexp.MustCompile(`^(staff\[\d+\]: )?((missing|unknown|repeated) field )?"?` +
+		regexp.QuoteMeta(field) + `"?([ :\[]|$)`)
+	if !names.MatchString(message) {
+		t.Fatalf("refusal %q should name %q", message, field)
 	}
 }
 

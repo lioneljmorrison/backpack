@@ -527,6 +527,23 @@ brought over before it was sent goes out at the next start.
 
 Not built yet: review and planning jobs.
 
+**A program's staff (S-105).** Backpack knew a program only by its token's
+actor, so no page could show the agents working inside it. A program now sends
+its whole roster with `PUT /v1/programs/staff {staff: [...]}` and its own
+token; each agent has an `id`, `name`, `role`, `model`, `colour` (`#RRGGBB`)
+and `answers_chat` (whether it answers chat, for phase 10). Sending again
+replaces the list, and an agent left out is gone; an empty list is kept, and the
+program is still listed. `GET /v1/programs/staff` lists every program's roster
+for the pages. It is HTTP only: no MCP tool, so the fixed tool set stays as it
+is. Limits: at most 32 agents; `id`, `name` and `role` nonempty, one line, at
+most 40 characters; `model` at most 60; ids unique in the roster; text plain
+(the board's rule) and kept as supplied, so pages escape it. A missing, null or
+unknown field, a repeated member name, text that is not valid UTF-8 (or an
+unpaired `\u` surrogate escape), and anything after the object are all refused
+with a 400 naming the field where there is one, and the saved roster is left as
+it was. Each program's roster is one node in the system graph, under its
+actor, so it survives a restart and spans workspaces.
+
 ## How it will be built
 
 - **A Go service with three ways in:** an **MCP server** for AI agents, an
@@ -1417,6 +1434,7 @@ POST /v1/workspaces/{ws}/{stories|ideas|phases}/{id}/attachments   multipart, pa
 GET  /v1/workspaces/{ws}/attachments/{aid}           the bytes, locked down (see Attachments); DELETE removes it
 GET  /v1/workspaces/{ws}/search?q=[&story=]          stories, ideas and phases by keyword and meaning; story looks near it first
 POST /v1/workspaces/{ws}/batch                       1–100 POST/PATCH/DELETE requests, each sent to its own route
+GET  /v1/programs/staff                              every program's staff roster; PUT replaces the caller's own
 ```
 
 Auth: `Authorization: Bearer <token>`. Tokens (`bp_` + 32 random bytes) are
