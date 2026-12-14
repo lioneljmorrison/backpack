@@ -190,7 +190,7 @@ func (a boardAPI) where(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	io.WriteString(w, where.Text())
+	_, _ = io.WriteString(w, where.Text()) // the response is already under way
 }
 
 func (a boardAPI) board(w http.ResponseWriter, r *http.Request) {

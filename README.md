@@ -58,9 +58,10 @@ make reindex             # rebuild the search index from the board
 make join-preview INTO=<slug> NAME=<name> ACTOR=<who> FROM="a b"  # what joining workspaces would do; writes nothing
 make join INTO=<slug> NAME=<name> ACTOR=<who> FROM="a b"          # join workspaces into a new one, search included (preview first)
 make join-abort INTO=<slug>                                         # undo an interrupted join
-make gates               # gofmt, vet, tests, build, API spec lint
+make gates               # gofmt, vet, error check, tests, build, API spec lint
 make test                # the tests alone, with databases of their own (never the stack's)
 make coverage            # fail when coverage.out is under the minimum (run by make gates)
+make lint-errors         # fail on an ignored error in production code (errcheck; run by make gates)
 make lint-api            # lint api/openapi.yaml with Redocly (run by make gates; needs Node and npx)
 ```
 

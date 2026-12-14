@@ -1,0 +1,21 @@
+// Names errcheck leaves out, with the reason each is safe to ignore.
+// A deliberate discard anywhere else is written `_ = f() // reason`.
+
+// Command-line and event-stream output: a failed write has nowhere to go.
+fmt.Fprint
+fmt.Fprintf
+fmt.Fprintln
+
+// Close called through an interface (errcheck names every such call this way).
+// Today that is closing HTTP response bodies, where nothing is lost. Close on a
+// concrete type, such as *os.File, is still checked.
+(io.Closer).Close
+
+// The FalkorDB connection (db.Conn.Close), closed at exit: nothing to recover.
+(github.com/redis/go-redis/v9.UniversalClient).Close
+
+// Deadlines and flushes on a response: these fail only when the writer does
+// not support them or the client is gone.
+(*net/http.ResponseController).SetReadDeadline
+(*net/http.ResponseController).SetWriteDeadline
+(*net/http.ResponseController).Flush

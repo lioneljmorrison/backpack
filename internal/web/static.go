@@ -19,7 +19,7 @@ type assets struct {
 // newAssets reads every file in fsys once, to work out its version.
 func newAssets(fsys fs.FS) *assets {
 	a := &assets{fsys: fsys, versions: map[string]string{}}
-	fs.WalkDir(fsys, ".", func(name string, d fs.DirEntry, err error) error {
+	_ = fs.WalkDir(fsys, ".", func(name string, d fs.DirEntry, err error) error { // the walk function never returns an error
 		if err != nil || d.IsDir() {
 			return nil
 		}

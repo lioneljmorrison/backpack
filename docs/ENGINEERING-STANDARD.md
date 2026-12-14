@@ -196,10 +196,15 @@ Do not claim a task is tested when a required check was skipped or failed.
 |---|---|
 | `gofmt -l .` | print nothing |
 | `go vet ./...` | pass |
+| error check, `make lint-errors` (errcheck) | print nothing |
 | `go test -race ./...` | pass |
 | total test coverage | at least 70% |
 | `go build ./...` | pass |
 | API spec lint, `make lint-api` | 0 errors, 0 warnings |
+
+The error check covers production code and leaves out only the names in
+`errcheck-excludes.txt`, each with its reason. A deliberate discard is written
+`_ = f() // reason`.
 
 ### 7.4 Commit boundaries
 

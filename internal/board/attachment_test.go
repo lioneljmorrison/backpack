@@ -287,3 +287,52 @@ func TestWithoutAFilesDirectoryAttachingFails(t *testing.T) {
 		t.Fatal("attached with nowhere to keep the file")
 	}
 }
+
+// When the add fails and the saved bytes cannot be removed either, the refusal
+// keeps its kind and the failed clean-up is not lost.
+//
+// The key is random and the delete follows the save within one call, so the
+// files directory is made read-only by a watcher the moment the saved file
+// appears. The watcher can lose that race now and then; the attempt is then
+// repeated with a fresh directory, and only an error that never mentions the
+// delete in any attempt fails the test.
+func TestAFailedCleanUpIsReportedBesideTheRefusal(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root ignores directory permissions, so the delete cannot be made to fail")
+	}
+	b := newWorkspace(t)
+	var last error
+	for attempt := 0; attempt < 30; attempt++ {
+		dir := withFiles(t, b)
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+		stop, locked := make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(locked)
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				if es, err := os.ReadDir(dir); err == nil {
+					for _, e := range es {
+						if !strings.HasPrefix(e.Name(), "incoming-") {
+							_ = os.Chmod(dir, 0o500)
+							return
+						}
+					}
+				}
+			}
+		}()
+		_, err := b.AddAttachment("demo", actor, board.KindStory, "S-9", "a.png", pngBytes)
+		close(stop)
+		<-locked
+		wantKind(t, err, board.NotFound)
+		if strings.Contains(err.Error(), "delete") {
+			return
+		}
+		last = err
+		_ = os.Chmod(dir, 0o700)
+	}
+	t.Fatalf("the clean-up failure is never in the error: %v", last)
+}

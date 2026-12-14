@@ -49,10 +49,14 @@ test:          ## all tests, against a FalkorDB and Typesense of their own
 gates:         ## every gate in docs/ENGINEERING-STANDARD.md §7.3
 	@test -z "$$(gofmt -l .)" || (gofmt -l . && echo "gofmt: files need formatting" && exit 1)
 	go vet ./...
+	@$(MAKE) --no-print-directory lint-errors
 	deploy/with-test-dbs.sh go test -race -coverprofile=coverage.out ./...
 	@$(MAKE) --no-print-directory coverage
 	go build ./...
 	@$(MAKE) --no-print-directory lint-api
+
+lint-errors:   ## fail on an ignored error in production code (errcheck, pinned; names left out are in errcheck-excludes.txt)
+	@go run github.com/kisielk/errcheck@v1.30.0 -ignoretests -exclude errcheck-excludes.txt ./...
 
 lint-api:      ## lint api/openapi.yaml with Redocly (needs Node and npx)
 	npx --yes @redocly/cli@1.34.3 lint api/openapi.yaml
