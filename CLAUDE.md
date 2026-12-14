@@ -59,6 +59,17 @@ For each item: **what's wrong → why it happens → how we'll fix it**, in plai
 language with no file paths or internals in the main body. Files, commands and
 tests go in a "Technical appendix" at the end.
 
+## Stories are reviewable slices
+
+A story is one reviewable slice of a feature: one branch, one review, one pull
+request. A whole feature is several stories joined by dependencies. The
+runner's planning model breaks each story into tasks before any build.
+
+Every story's plan ends with **What could go wrong**: only the risks this work
+actually has, such as a failed or half-finished write, two refusals that both
+apply, malformed or repeated input, or a crash part-way, each with the
+behaviour wanted. There is no standard list. The tests are written from it.
+
 ## Never guess
 
 If requirements, scope or intent are not settled by the plan, the engineering

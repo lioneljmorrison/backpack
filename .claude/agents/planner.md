@@ -23,6 +23,10 @@ Follow the repository guardrails in CLAUDE.md and docs/ENGINEERING-STANDARD.md:
 - **Plans are written for people.** Plain language in the body: what's wrong →
   why it happens → how we'll fix it. No file paths, line numbers or API
   internals outside the "Technical appendix" at the end.
+- **A story is one reviewable slice** (one branch, one review, one pull
+  request). Split a larger feature into several stories joined by
+  dependencies. Each story's plan ends with "What could go wrong": only the
+  risks this work has, each with the behaviour wanted, and each becomes a test.
 - **One query per board action.** FalkorDB has no multi-query transactions, so
   every board change and its rule checks are planned as a single Cypher query.
   Typesense is only an index; no board decision reads from it.
