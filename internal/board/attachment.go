@@ -1,6 +1,7 @@
 package board
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -138,7 +139,9 @@ func (b *Board) AddAttachment(ws, actor, kind, id, name string, data []byte) (_ 
 		err = refuse(NotFound, "no %s %q", kind, id)
 	}
 	if err != nil {
-		b.files.Delete(key)
+		if derr := b.files.Delete(key); derr != nil {
+			err = errors.Join(err, fmt.Errorf("delete the saved file: %w", derr))
+		}
 		return Attachment{}, err
 	}
 	a.ID = str(res.Record(), "id")

@@ -49,7 +49,7 @@ func (s *Store) Save(data []byte) (string, error) {
 		werr = os.Rename(tmp.Name(), filepath.Join(s.dir, key))
 	}
 	if werr != nil {
-		os.Remove(tmp.Name())
+		_ = os.Remove(tmp.Name()) // best effort: the save error is what is returned
 		return "", fmt.Errorf("save file: %w", werr)
 	}
 	return key, nil

@@ -79,6 +79,16 @@ func (s *site) takeFlash(w http.ResponseWriter, r *http.Request) string {
 	return msg
 }
 
+// formRead parses the form body. A body that cannot be read is refused whole,
+// so nothing is acted on from the part that could.
+func (s *site) formRead(w http.ResponseWriter, r *http.Request, back string) bool {
+	if err := r.ParseForm(); err != nil {
+		s.done(w, r, back, &board.Error{Kind: board.Invalid, Msg: "The form could not be read."})
+		return false
+	}
+	return true
+}
+
 func boardURL(r *http.Request) string { return "/w/" + url.PathEscape(r.PathValue("ws")) }
 
 func storyURL(r *http.Request, id string) string {
@@ -88,7 +98,9 @@ func storyURL(r *http.Request, id string) string {
 // approve approves or declines every chosen proposed story. Each is answered
 // on its own, so one refusal doesn't stop the rest.
 func (s *site) approve(w http.ResponseWriter, r *http.Request) {
-	r.ParseForm()
+	if !s.formRead(w, r, boardURL(r)) {
+		return
+	}
 	ws, ids := r.PathValue("ws"), r.PostForm["id"]
 	c := board.StatusChange{To: board.Backlog}
 	if r.PostFormValue("decision") == "decline" {
@@ -374,7 +386,9 @@ func (s *site) setPhaseClosed(w http.ResponseWriter, r *http.Request) {
 // which it sends back as they were; the board refuses the whole request if
 // any has changed since.
 func (s *site) approvePhase(w http.ResponseWriter, r *http.Request) {
-	r.ParseForm()
+	if !s.formRead(w, r, phaseURL(r)) {
+		return
+	}
 	var limit *int
 	if v := strings.TrimSpace(r.PostForm.Get("follow_up_limit")); v != "" {
 		n, err := strconv.Atoi(v)
@@ -411,7 +425,9 @@ func (s *site) setGoalMet(w http.ResponseWriter, r *http.Request) {
 // addPhaseStories moves every chosen story into the phase. Each is answered
 // on its own, so one refusal doesn't stop the rest.
 func (s *site) addPhaseStories(w http.ResponseWriter, r *http.Request) {
-	r.ParseForm()
+	if !s.formRead(w, r, phaseURL(r)) {
+		return
+	}
 	ws, ids, phase := r.PathValue("ws"), r.PostForm["id"], phaseNumber(r)
 	if len(ids) == 0 {
 		s.done(w, r, phaseURL(r), &board.Error{Kind: board.Invalid, Msg: "Choose at least one story."})

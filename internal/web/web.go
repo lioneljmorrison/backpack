@@ -128,7 +128,7 @@ func (s *site) render(w http.ResponseWriter, r *http.Request, status int, name s
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	buf.WriteTo(w)
+	_, _ = buf.WriteTo(w) // the response is already under way
 }
 
 func (s *site) signInPage(w http.ResponseWriter, r *http.Request) {

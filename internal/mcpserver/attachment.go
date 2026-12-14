@@ -52,7 +52,7 @@ func (t tools) getAttachment(_ context.Context, _ *mcp.CallToolRequest, a attach
 	if err != nil {
 		return nil, nil, public(err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }() // read-only: nothing is lost
 	data, err := io.ReadAll(f)
 	if err != nil {
 		return nil, nil, public(err)

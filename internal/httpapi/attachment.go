@@ -37,7 +37,7 @@ func (a boardAPI) getAttachment(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }() // read-only: nothing is lost
 	transfer.Serve(w, r, att, f)
 }
 
