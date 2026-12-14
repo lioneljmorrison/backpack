@@ -64,6 +64,22 @@ make coverage            # fail when coverage.out is under the minimum (run by m
 make lint-api            # lint api/openapi.yaml with Redocly (run by make gates; needs Node and npx)
 ```
 
+For `make up`, the optional GitHub and Telegram settings can also live in a
+gitignored `.env.deploy` at the repository root instead of being exported in
+the caller's shell. From the repository root, provision it with
+`(umask 077 && touch .env.deploy && chmod 600 .env.deploy)` — the `umask 077`
+keeps the file private from the moment it is created — then add one
+`NAME=value` per line, using `BACKPACK_GITHUB_SECRET`, `TELEGRAM_BOT_TOKEN`,
+`TELEGRAM_USER_ID` and `BACKPACK_PUBLIC_URL`. It must be a readable regular
+file (not a symlink) you own, with no group or other permission bits. Values are read
+literally, so no quotes or expansion are needed. A variable already set in the
+environment takes precedence over the file, even when it is explicitly empty;
+an input absent from both is passed to Compose as empty. Before rebuilding,
+`make up` checks the running container and refuses if a setting would go from
+nonempty to empty, naming each missing input and where to supply it, without
+changing the stack or starting a stopped tunnel. Keep real values in the
+environment or `.env.deploy`, never in a tracked file.
+
 The search index is rebuilt from the board at every start. The first start on
 a new Typesense volume also downloads the small embedding model search uses
 for matching by meaning. It runs inside the stack, so nothing tracked is sent
@@ -117,8 +133,9 @@ request merges or its checks fail. Stories move to Merged automatically and
 failed runs appear in their logs. The jobs stream also reports review changes
 to the program that sent the story to review. Unset (the default), the
 route is off and answers 404. The secret is a long random string you make up;
-set it in the environment where you run `make up` (or `make tunnel`), and
-never commit it. To add the webhook, in each GitHub repository:
+set it in the environment where you run `make up` (or `make tunnel`), or in
+`.env.deploy` for `make up` (mode `0600`), and never commit it. To add the
+webhook, in each GitHub repository:
 
 1. Settings, Webhooks, Add webhook.
 2. Payload URL: `https://<your Backpack>/v1/workspaces/<workspace slug>/github`.
@@ -152,7 +169,8 @@ to reach Backpack, so this works where Backpack has a public https address
 3. Find your **numeric user id**: send a message to **@userinfobot**, which
    replies with it. It is a number such as `123456789`, not your username.
 4. Set three values in the environment where you run `make up` (or `make
-   tunnel`), and never commit them: `TELEGRAM_BOT_TOKEN` (step 1),
+   tunnel`), or in `.env.deploy` for `make up` (mode `0600`, one `NAME=value`
+   per line), and never commit them: `TELEGRAM_BOT_TOKEN` (step 1),
    `TELEGRAM_USER_ID` (step 3) and `BACKPACK_PUBLIC_URL`, the address Telegram
    reaches Backpack at, such as `https://backpack.example.com` (https only,
    no path).

@@ -14,10 +14,11 @@ ifdef BACKPACK_DOCKER_CONTEXT
 export DOCKER_CONTEXT := $(BACKPACK_DOCKER_CONTEXT)
 endif
 export TYPESENSE_API_KEY ?= local-dev-only
-# Optional, passed through to the stack when set in the environment (never
-# defaulted, never echoed): BACKPACK_GITHUB_SECRET turns on GitHub's webhook;
-# TELEGRAM_BOT_TOKEN and TELEGRAM_USER_ID (and BACKPACK_PUBLIC_URL) turn on
-# questions in Telegram.
+# Optional deployment inputs (never echoed): BACKPACK_GITHUB_SECRET turns on
+# GitHub's webhook; TELEGRAM_BOT_TOKEN and TELEGRAM_USER_ID (and
+# BACKPACK_PUBLIC_URL) turn on questions in Telegram. `make up` reads them from
+# a gitignored .env.deploy file (mode 0600) at the repository root; a variable
+# already set in the caller's environment wins, even when empty. See up.sh.
 
 # The lowest total test coverage, in percent, the gates accept.
 COVERAGE_MIN := 70
@@ -25,8 +26,7 @@ COVERAGE_MIN := 70
 .PHONY: up tunnel down logs forward test gates lint-api coverage token reindex join-preview join join-abort
 
 up:            ## start the whole stack, rebuilding the service
-	$(COMPOSE) up -d --build
-	@deploy/tunnel-resume.sh
+	@deploy/up.sh
 
 tunnel:        ## start the stack and the Cloudflare tunnel (needs CLOUDFLARE_TOKEN)
 	@test -n "$$CLOUDFLARE_TOKEN" || (echo "tunnel: set CLOUDFLARE_TOKEN" && exit 1)
