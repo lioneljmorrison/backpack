@@ -31,11 +31,22 @@ func makeUp(t *testing.T, config string, mode os.FileMode, running []string, env
 		t.Fatal(err)
 	}
 	if mode != 0 {
-		if err := os.WriteFile(filepath.Join(dir, ".env.deploy"), []byte(config), mode); err != nil {
+		// With os.ModeSymlink, the settings go in a private file that
+		// .env.deploy only links to.
+		file := filepath.Join(dir, ".env.deploy")
+		if mode&os.ModeSymlink != 0 {
+			file = filepath.Join(dir, "private-deploy")
+		}
+		if err := os.WriteFile(file, []byte(config), mode.Perm()); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Chmod(filepath.Join(dir, ".env.deploy"), mode); err != nil {
+		if err := os.Chmod(file, mode.Perm()); err != nil {
 			t.Fatal(err)
+		}
+		if mode&os.ModeSymlink != 0 {
+			if err := os.Symlink("private-deploy", filepath.Join(dir, ".env.deploy")); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 
@@ -123,5 +134,19 @@ func TestMakeUpRefusesToLoseTheRunningWebhook(t *testing.T) {
 	}
 	if strings.Contains(r.output, secret) {
 		t.Error("the refusal printed the running webhook secret")
+	}
+}
+
+func TestMakeUpRejectsASymlinkedDeploymentFile(t *testing.T) {
+	const secret = "pretend-hook-link"
+	r := makeUp(t, "BACKPACK_GITHUB_SECRET="+secret+"\n", os.ModeSymlink|0o600, nil)
+	if r.code == 0 || !strings.Contains(r.output, ".env.deploy") || !strings.Contains(r.output, "symlink") {
+		t.Fatalf("exit %d, output %q", r.code, r.output)
+	}
+	if r.calls != "" || r.settings != "" {
+		t.Errorf("make up ran Docker for a symlinked .env.deploy: %q", r.calls)
+	}
+	if strings.Contains(r.output, secret) {
+		t.Error("the refusal printed a value from the linked file")
 	}
 }
