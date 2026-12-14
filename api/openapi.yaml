@@ -49,6 +49,54 @@ paths:
                   actor: { type: string, example: lionel }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/programs/staff:
+    put:
+      operationId: put_program_staff
+      summary: Replace the calling program's staff roster
+      description: >-
+        The token's actor names the program whose whole roster is replaced in
+        one write. Agents left out of the new roster are removed; an empty
+        array clears the roster while the program stays listed. Text is kept
+        as supplied, so pages escape it before display. A refused request
+        leaves the previous roster intact. An empty body and content after the
+        staff object are refused with 400. Object members are read in order:
+        a repeated member name, at either the request or agent level, is a
+        400 naming that field rather than the later value silently winning;
+        a value that fails to parse after its name is also blamed on that
+        field.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StaffRequest" }
+      responses:
+        "204":
+          description: The roster was replaced; no body is returned
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    get:
+      operationId: list_program_staff
+      summary: Every program's staff roster
+      description: >-
+        Each actor that submitted a roster is listed once, including one with
+        an empty roster. Neither workspaces nor an open jobs feed affect the
+        result. The order of programs and agents is unspecified.
+      responses:
+        "200":
+          description: The submitted rosters, or an empty programs array
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [programs]
+                additionalProperties: false
+                properties:
+                  programs:
+                    type: array
+                    items: { $ref: "#/components/schemas/ProgramStaff" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /mcp:
     post:
       operationId: call_mcp
@@ -2461,6 +2509,95 @@ components:
           description: >-
             A story's status, or an idea's state (open or closed). A
             phase has none.
+    Agent:
+      type: object
+      required: [id, name, role, model, colour, answers_chat]
+      additionalProperties: false
+      description: >-
+        A person or agent on a program's staff roster. All four text fields
+        follow the board's plain-text rule: printable Unicode characters and
+        horizontal tabs are allowed, while controls such as NUL and
+        non-printable Unicode characters such as U+2028 are rejected. Text is
+        kept exactly as supplied and pages escape it before display. Only
+        `model` also permits carriage returns and line feeds; `id`, `name` and
+        `role` must each be a single line. Members are read in order and a
+        repeated name is refused (400) naming the field, never overwritten by
+        the later value.
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 40
+          pattern: '^[^\r\n]+$'
+          description: >-
+            Unique within the roster, nonempty and one line, of at most 40
+            Unicode code points. Plain text: printable characters and
+            horizontal tabs are allowed; controls such as NUL and
+            non-printable Unicode characters such as U+2028 are rejected, as
+            are carriage returns and line feeds.
+          example: lead
+        name:
+          type: string
+          minLength: 1
+          maxLength: 40
+          pattern: '^[^\r\n]+$'
+          description: >-
+            Nonempty and one line, of at most 40 Unicode code points, stored as
+            supplied. Plain text: printable characters and horizontal tabs are
+            allowed; controls such as NUL and non-printable Unicode characters
+            such as U+2028 are rejected, as are carriage returns and line feeds.
+          example: Iona Vale
+        role:
+          type: string
+          minLength: 1
+          maxLength: 40
+          pattern: '^[^\r\n]+$'
+          description: >-
+            Nonempty and one line, of at most 40 Unicode code points. Plain
+            text: printable characters and horizontal tabs are allowed;
+            controls such as NUL and non-printable Unicode characters such as
+            U+2028 are rejected, as are carriage returns and line feeds.
+          example: Planner
+        model:
+          type: string
+          maxLength: 60
+          description: >-
+            Up to 60 Unicode code points. Plain text: printable characters and
+            horizontal tabs are allowed; this is the only staff text field that
+            also permits carriage returns and line feeds. Controls such as NUL
+            and non-printable Unicode characters such as U+2028 are rejected.
+          example: quartz-2
+        colour:
+          type: string
+          pattern: "^#[0-9a-fA-F]{6}$"
+          description: A hash followed by six hexadecimal digits, in either letter case.
+          example: "#6A38E0"
+        answers_chat:
+          type: boolean
+          description: Whether this agent answers chat; always returned, including when false.
+    StaffRequest:
+      type: object
+      required: [staff]
+      additionalProperties: false
+      description: >-
+        A program's whole roster; unknown fields, nulls and repeated member
+        names are refused, each naming the offending field.
+      properties:
+        staff:
+          type: array
+          maxItems: 32
+          description: Up to 32 agents with unique ids; an empty array clears the roster.
+          items: { $ref: "#/components/schemas/Agent" }
+    ProgramStaff:
+      type: object
+      required: [actor, staff]
+      additionalProperties: false
+      description: One program's roster, owned by the actor whose token submitted it.
+      properties:
+        actor: { type: string, example: copper-crew }
+        staff:
+          type: array
+          items: { $ref: "#/components/schemas/Agent" }
     Error:
       type: object
       required: [error]
