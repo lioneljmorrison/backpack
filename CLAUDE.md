@@ -95,9 +95,10 @@ make join INTO=<slug> NAME=<name> ACTOR=<who> FROM="a b"          # join workspa
 make join-abort INTO=<slug>                                         # undo an interrupted join
 ```
 
-`make up` loads the four optional deployment inputs — `BACKPACK_GITHUB_SECRET`,
-`TELEGRAM_BOT_TOKEN`, `TELEGRAM_USER_ID` and `BACKPACK_PUBLIC_URL` — from a
-gitignored `.env.deploy` at the repository root. From the repository root,
+`make up` and `make tunnel` load the four optional deployment inputs —
+`BACKPACK_GITHUB_SECRET`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_USER_ID` and
+`BACKPACK_PUBLIC_URL` — from a gitignored `.env.deploy` at the repository root.
+From the repository root,
 provision it with `(umask 077 && touch .env.deploy && chmod 600 .env.deploy)`,
 then add one `NAME=value` per line; the `umask 077` keeps the file private from
 the moment it is created. It must be a readable regular file (not a symlink)
@@ -105,8 +106,8 @@ you own with no group or other permission bits, or the deploy stops naming
 `.env.deploy`. A variable already set in the caller's environment wins over the
 file, even when explicitly empty; inputs absent from both are passed to Compose
 as empty.
-Before rebuilding, `make up` compares the proposed values with the running
-container and refuses if any setting would go from nonempty to empty, naming
+Before rebuilding, both compare the proposed values with the running
+container and refuse if any setting would go from nonempty to empty, naming
 each input and where to supply it, without changing the stack or starting a
 stopped tunnel. Real values belong only in the environment or `.env.deploy`,
 never in a tracked file.
@@ -138,11 +139,11 @@ a URL on a command line), `BACKPACK_TELEGRAM_USER_ID` (the one person's
 numeric id) and `BACKPACK_PUBLIC_URL` (the https address Telegram calls,
 required once the other two are set). The stack passes them from
 `TELEGRAM_BOT_TOKEN`, `TELEGRAM_USER_ID` and `BACKPACK_PUBLIC_URL`.
-`make up` also reads the four optional values above from the gitignored
-`.env.deploy` at the repository root (mode `0600`); the caller's environment
-wins, including an explicitly empty value, and a running setting that would be
-emptied stops the rebuild. `ENVs.txt` (gitignored, never read into context
-unless needed) holds deploy secrets.
+`make up` and `make tunnel` also read the four optional values above from the
+gitignored `.env.deploy` at the repository root (mode `0600`); the caller's
+environment wins, including an explicitly empty value, and a running setting
+that would be emptied stops the rebuild. `ENVs.txt` (gitignored, never read
+into context unless needed) holds deploy secrets.
 
 ## Off-limits
 

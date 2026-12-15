@@ -1,14 +1,30 @@
 #!/usr/bin/env bash
-# `make up` calls this with no arguments from the repository root. It loads the
-# four optional deployment inputs from the private .env.deploy file (the
-# caller's environment wins), refuses to rebuild if the running stack holds a
-# setting this deployment would empty, then rebuilds and resumes a stopped
-# tunnel. Values are never printed or passed as Docker arguments.
+# `make up` calls this with no arguments from the repository root; `make tunnel`
+# calls it with --tunnel after its token check and guard. It loads the four
+# optional deployment inputs from the private .env.deploy file (the caller's
+# environment wins), refuses to rebuild if the running stack holds a setting
+# this deployment would empty, then rebuilds and (for `make up`) resumes a
+# stopped tunnel. Values are never printed or passed as Docker arguments.
 
 set -euo pipefail
 
 compose_file=deploy/docker-compose.yml
 config=.env.deploy
+
+# The make target being run, used in messages and to pick the tunnel profile.
+target=up
+compose=(docker compose -f "$compose_file")
+case ${1-} in
+'') ;;
+--tunnel)
+	target=tunnel
+	compose+=(--profile tunnel)
+	;;
+*)
+	echo "up: unknown argument: $1" >&2
+	exit 1
+	;;
+esac
 
 # Deployment input names, and the matching names inside the backpack container.
 # Telegram has its own container names; the other two are the same on both sides.
@@ -63,12 +79,12 @@ export TELEGRAM_USER_ID="${want[TELEGRAM_USER_ID]}"
 export BACKPACK_PUBLIC_URL="${want[BACKPACK_PUBLIC_URL]}"
 
 check_failed() {
-	echo "up: could not check running Backpack settings on the selected Docker context; refusing to rebuild." >&2
-	echo "  Check that the selected Docker host is reachable, then run make up again." >&2
+	echo "$target: could not check running Backpack settings on the selected Docker context; refusing to rebuild." >&2
+	echo "  Check that the selected Docker host is reachable, then run make $target again." >&2
 	exit 1
 }
 
-if ! container=$(docker compose -f "$compose_file" ps --status running -q backpack 2>/dev/null); then
+if ! container=$("${compose[@]}" ps --status running -q backpack 2>/dev/null); then
 	check_failed
 fi
 
@@ -103,7 +119,7 @@ if [[ -n $container ]]; then
 		fi
 	done
 	if (( ${#missing[@]} > 0 )); then
-		echo "up: refusing to rebuild: the running Backpack stack has settings this deployment would empty." >&2
+		echo "$target: refusing to rebuild: the running Backpack stack has settings this deployment would empty." >&2
 		for name in "${missing[@]}"; do
 			echo "  missing: $name" >&2
 		done
@@ -112,5 +128,6 @@ if [[ -n $container ]]; then
 	fi
 fi
 
-docker compose -f "$compose_file" up -d --build
-"$(dirname "$0")/tunnel-resume.sh"
+"${compose[@]}" up -d --build
+# `make tunnel` started the tunnel itself; `make up` resumes a stopped one.
+[[ $target == tunnel ]] || "$(dirname "$0")/tunnel-resume.sh"

@@ -16,9 +16,10 @@ endif
 export TYPESENSE_API_KEY ?= local-dev-only
 # Optional deployment inputs (never echoed): BACKPACK_GITHUB_SECRET turns on
 # GitHub's webhook; TELEGRAM_BOT_TOKEN and TELEGRAM_USER_ID (and
-# BACKPACK_PUBLIC_URL) turn on questions in Telegram. `make up` reads them from
-# a gitignored .env.deploy file (mode 0600) at the repository root; a variable
-# already set in the caller's environment wins, even when empty. See up.sh.
+# BACKPACK_PUBLIC_URL) turn on questions in Telegram. `make up` and `make
+# tunnel` read them from a gitignored .env.deploy file (mode 0600) at the
+# repository root; a variable already set in the caller's environment wins,
+# even when empty. See up.sh.
 
 # The lowest total test coverage, in percent, the gates accept.
 COVERAGE_MIN := 70
@@ -31,7 +32,7 @@ up:            ## start the whole stack, rebuilding the service
 tunnel:        ## start the stack and the Cloudflare tunnel (needs CLOUDFLARE_TOKEN)
 	@test -n "$$CLOUDFLARE_TOKEN" || (echo "tunnel: set CLOUDFLARE_TOKEN" && exit 1)
 	@deploy/tunnel-guard.sh
-	$(COMPOSE) --profile tunnel up -d --build
+	@deploy/up.sh --tunnel
 
 down:          ## stop the stack (data volumes are kept)
 	$(COMPOSE) --profile tunnel stop

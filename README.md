@@ -65,9 +65,9 @@ make lint-errors         # fail on an ignored error in production code (errcheck
 make lint-api            # lint api/openapi.yaml with Redocly (run by make gates; needs Node and npx)
 ```
 
-For `make up`, the optional GitHub and Telegram settings can also live in a
-gitignored `.env.deploy` at the repository root instead of being exported in
-the caller's shell. From the repository root, provision it with
+For `make up` and `make tunnel`, the optional GitHub and Telegram settings can
+also live in a gitignored `.env.deploy` at the repository root instead of being
+exported in the caller's shell. From the repository root, provision it with
 `(umask 077 && touch .env.deploy && chmod 600 .env.deploy)` — the `umask 077`
 keeps the file private from the moment it is created — then add one
 `NAME=value` per line, using `BACKPACK_GITHUB_SECRET`, `TELEGRAM_BOT_TOKEN`,
@@ -76,7 +76,7 @@ file (not a symlink) you own, with no group or other permission bits. Values are
 literally, so no quotes or expansion are needed. A variable already set in the
 environment takes precedence over the file, even when it is explicitly empty;
 an input absent from both is passed to Compose as empty. Before rebuilding,
-`make up` checks the running container and refuses if a setting would go from
+both check the running container and refuse if a setting would go from
 nonempty to empty, naming each missing input and where to supply it, without
 changing the stack or starting a stopped tunnel. Keep real values in the
 environment or `.env.deploy`, never in a tracked file.
@@ -116,7 +116,9 @@ stop the run. Only the search model is kept between runs, in the Docker volume
 anything but test data, they fail before writing to it.
 
 To reach Backpack from other machines, `make tunnel` starts `cloudflared` with a token-managed Cloudflare
-tunnel. In the Cloudflare dashboard, route the tunnel's public hostname to the
+tunnel. It deploys the stack as `make up` does (the same settings and the same
+refusal), with the tunnel profile, after checking the public address. In the
+Cloudflare dashboard, route the tunnel's public hostname to the
 service **HTTP**, URL **`backpack:8780`**. That URL is the Backpack container's
 name inside Docker. `localhost` won't work there, because inside the tunnel's
 container it means the tunnel itself. Before starting, `make tunnel` checks
@@ -134,8 +136,8 @@ request merges or its checks fail. Stories move to Merged automatically and
 failed runs appear in their logs. The jobs stream also reports review changes
 to the program that sent the story to review. Unset (the default), the
 route is off and answers 404. The secret is a long random string you make up;
-set it in the environment where you run `make up` (or `make tunnel`), or in
-`.env.deploy` for `make up` (mode `0600`), and never commit it. To add the
+set it in the environment where you run `make up` or `make tunnel`, or in
+`.env.deploy` for either (mode `0600`), and never commit it. To add the
 webhook, in each GitHub repository:
 
 1. Settings, Webhooks, Add webhook.
@@ -169,8 +171,8 @@ to reach Backpack, so this works where Backpack has a public https address
    to someone who has not written first).
 3. Find your **numeric user id**: send a message to **@userinfobot**, which
    replies with it. It is a number such as `123456789`, not your username.
-4. Set three values in the environment where you run `make up` (or `make
-   tunnel`), or in `.env.deploy` for `make up` (mode `0600`, one `NAME=value`
+4. Set three values in the environment where you run `make up` or `make
+   tunnel`, or in `.env.deploy` for either (mode `0600`, one `NAME=value`
    per line), and never commit them: `TELEGRAM_BOT_TOKEN` (step 1),
    `TELEGRAM_USER_ID` (step 3) and `BACKPACK_PUBLIC_URL`, the address Telegram
    reaches Backpack at, such as `https://backpack.example.com` (https only,
