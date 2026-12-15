@@ -8,9 +8,12 @@
 {{if .Live}}<script src="{{static "live.js"}}" defer></script>{{end}}
 {{block "head" .}}{{end}}
 </head>
-<body>
+<body{{if .NavFloor}} class="floor-dark"{{end}}>
 <header class="top">
   <a class="brand" href="/">Backpack</a>
+  <nav aria-label="Home">
+    <a href="/workspaces"{{if $.NavFloor}} aria-current="page"{{end}}>Workspaces</a>
+  </nav>
   {{with .WS}}
   <nav aria-label="{{.Name}}">
     <a href="/w/{{.Slug}}"{{if eq $.Nav "board"}} aria-current="page"{{end}}>{{.Name}}</a>

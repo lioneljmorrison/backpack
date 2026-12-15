@@ -1,0 +1,234 @@
+package web
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lioneljmorrison/backpack/internal/board"
+	"github.com/lioneljmorrison/backpack/internal/falkor/falkortest"
+	filestore "github.com/lioneljmorrison/backpack/internal/files"
+	"github.com/lioneljmorrison/backpack/internal/live"
+)
+
+// floorSite serves the pages over a board with workspace "demo", a files
+// directory and "prog" a roster of two agents, like the feed's.
+func floorSite(t *testing.T) (http.Handler, *board.Board) {
+	t.Helper()
+	db, prefix := falkortest.Prefix(t)
+	b, err := board.New(db, prefix+"system", prefix+"ws:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := live.New()
+	b.OnChange(hub.Publish)
+	b.OnAgents(hub.PublishAgent)
+	must[board.Workspace](t)(b.CreateWorkspace("tester", board.Workspace{Slug: "demo", Name: "Demo"}))
+	s, err := filestore.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.SetFiles(s)
+	if err := b.SetStaff("prog", []board.Agent{
+		{ID: "a1", Name: "Alice", Role: "agent", Model: "m1", Colour: "#123456"},
+		{ID: "a2", Name: "Bob", Role: "reviewer"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return New(known, b, nil, hub), b
+}
+
+// getAt fetches path as if the clock read then.
+func getAt(h http.Handler, path string, at time.Time) *httptest.ResponseRecorder {
+	r := httptest.NewRequest("GET", path, nil)
+	r = r.WithContext(context.WithValue(r.Context(), deskNowKey, at))
+	r.AddCookie(&http.Cookie{Name: cookieName, Value: "bp_good"})
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+
+// heartbeatAt is the time of a1's kept line, as the board recorded it.
+func heartbeatAt(t *testing.T, b *board.Board) time.Time {
+	t.Helper()
+	states, err := b.AgentStates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(states) == 0 || states[0].At == "" {
+		t.Fatal("no heartbeat to read a time from")
+	}
+	at, err := time.Parse(time.RFC3339, states[0].At)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return at
+}
+
+// deskOf is the HTML of one agent's desk on the floor.
+func deskOf(t *testing.T, page, agent string) string {
+	t.Helper()
+	marker := `data-agent="` + agent + `"`
+	i := strings.Index(page, marker)
+	if i < 0 {
+		t.Fatalf("the page has no desk for %s; body %s", agent, page)
+	}
+	start := strings.LastIndex(page[:i], "<article")
+	end := strings.Index(page[i:], "</article>")
+	if start < 0 || end < 0 {
+		t.Fatalf("the desk for %s is not whole; body %s", agent, page)
+	}
+	return page[start : i+end]
+}
+
+// The home page is the floor: a desk for every agent of every roster, with
+// its staff details, and a link away to the workspace list.
+func TestTheFloorShowsADeskForEveryAgent(t *testing.T) {
+	h, _ := floorSite(t)
+	w := get(h, "/", "bp_good")
+	page := w.Body.String()
+	for _, want := range []string{
+		`class="desk"`, "Alice", "agent", "m1", "Bob", "reviewer",
+		`href="/workspaces"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("the floor lacks %q; body %s", want, page)
+		}
+	}
+	if !strings.Contains(page, "AL") || !strings.Contains(page, "BO") {
+		t.Fatalf("the desks lack their initials; body %s", page)
+	}
+}
+
+// An agent whose line is older than two minutes shows the amber dot; a fresh
+// line shows the green one.
+func TestASilentAgentShowsAmberAndAFreshOneGreen(t *testing.T) {
+	h, b := floorSite(t)
+	id := heldStoryIn(t, b, "demo", "Watched")
+	if err := b.PostWorkLines("demo", "prog", id, []byte(workLine+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	// The clock is the board's own time for the line, so the desk is asked
+	// just after it, and three minutes after it.
+	kept := heartbeatAt(t, b)
+	fresh := getAt(h, "/", kept)
+	if !strings.Contains(fresh.Body.String(), `class="dot live"`) {
+		t.Fatalf("a fresh line shows no green dot; body %s", fresh.Body)
+	}
+	silent := getAt(h, "/", kept.Add(3*time.Minute))
+	if !strings.Contains(silent.Body.String(), `class="dot silent"`) {
+		t.Fatalf("a line three minutes old shows no amber dot; body %s", silent.Body)
+	}
+}
+
+// An agent that holds no story rests: the grey dot and the word. A
+// heartbeat's story is never empty once a line is kept, so this is the
+// agent whose story has finished: its last line is about a merged story.
+func TestAnAgentWithNoStoryRests(t *testing.T) {
+	h, b := floorSite(t)
+	id := heldStoryIn(t, b, "demo", "Watched")
+	if err := b.PostWorkLines("demo", "prog", id, []byte(workLine+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []board.StatusChange{
+		{To: board.InReview, PRURL: "https://example.invalid/pr/1"},
+		{To: board.Merged, Commit: "abc123"},
+	} {
+		if _, err := b.SetStatus("demo", "prog", id, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page := get(h, "/", "bp_good").Body.String()
+	desk := deskOf(t, page, "a1")
+	if !strings.Contains(desk, `class="dot resting"`) {
+		t.Fatalf("an agent with no story shows no grey dot; desk %s", desk)
+	}
+	if !strings.Contains(desk, "Resting") {
+		t.Fatalf("the resting desk says nothing; desk %s", desk)
+	}
+}
+
+// An agent not heard from since a restart shows "not heard from yet".
+func TestAnAgentNeverHeardFromSaysSo(t *testing.T) {
+	h, _ := floorSite(t)
+	page := get(h, "/", "bp_good").Body.String()
+	if !strings.Contains(deskOf(t, page, "a1"), "Not heard from yet") {
+		t.Fatalf("an agent with no heartbeat says nothing; body %s", page)
+	}
+}
+
+// A desk shows its story and workspace, and last heard from the time it was
+// asked.
+func TestADeskShowsItsStoryWorkspaceAndLastHeard(t *testing.T) {
+	h, b := floorSite(t)
+	id := heldStoryIn(t, b, "demo", "Watched")
+	if err := b.PostWorkLines("demo", "prog", id, []byte(workLine+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	// The desk is asked 25 seconds after the line was kept.
+	page := getAt(h, "/", heartbeatAt(t, b).Add(25*time.Second)).Body.String()
+	for _, want := range []string{"Watched", "Demo", "last heard 25s ago"} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("the desk lacks %q; body %s", want, page)
+		}
+	}
+}
+
+// The stage steps are the seven stages with the try, and the agent's stage
+// is the one it stands on.
+func TestADeskShowsTheStageStepsWithTheTry(t *testing.T) {
+	h, b := floorSite(t)
+	id := heldStoryIn(t, b, "demo", "Watched")
+	body := `{"agent_id":"a1","kind":"stage","stage":"build","try":2,"text":"On the build stage"}` + "\n" +
+		`{"agent_id":"a1","kind":"step","text":"Building it"}` + "\n"
+	if err := b.PostWorkLines("demo", "prog", id, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	page := get(h, "/", "bp_good").Body.String()
+	for _, want := range []string{"Plan", "Tests", "Build", "Check", "Review", "PR", "Merged", "try 2", `class="step now"`} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("the desk lacks %q; body %s", want, page)
+		}
+	}
+}
+
+// A merged story shows the merged step reached.
+func TestAMergedStoryShowsTheMergedStep(t *testing.T) {
+	h, b := floorSite(t)
+	id := heldStoryIn(t, b, "demo", "Watched")
+	if err := b.PostWorkLines("demo", "prog", id, []byte(workLine+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []board.StatusChange{
+		{To: board.InReview, PRURL: "https://example.invalid/pr/1"},
+		{To: board.Merged, Commit: "abc123"},
+	} {
+		if _, err := b.SetStatus("demo", "prog", id, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page := get(h, "/", "bp_good").Body.String()
+	if !strings.Contains(deskOf(t, page, "a1"), `class="step merged"`) {
+		t.Fatalf("a merged story shows no merged step; body %s", page)
+	}
+}
+
+// HTML in a line is escaped on the desk, never served as markup.
+func TestHTMLInALineIsEscaped(t *testing.T) {
+	h, b := floorSite(t)
+	id := heldStoryIn(t, b, "demo", "Watched")
+	body := `{"agent_id":"a1","kind":"step","text":"<script>alert(1)</script>"}` + "\n"
+	if err := b.PostWorkLines("demo", "prog", id, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	page := get(h, "/", "bp_good").Body.String()
+	if strings.Contains(page, "<script>") {
+		t.Fatalf("the line's markup was served raw; body %s", page)
+	}
+	if !strings.Contains(page, "&lt;script&gt;alert(1)&lt;/script&gt;") {
+		t.Fatalf("the line is not escaped; body %s", page)
+	}
+}

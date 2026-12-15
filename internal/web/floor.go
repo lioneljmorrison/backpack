@@ -1,0 +1,226 @@
+package web
+
+import (
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/lioneljmorrison/backpack/internal/board"
+)
+
+// deskNowKey carries the clock a floor request reads in its context. Only
+// tests put another in; a request without one is read at time.Now.
+const deskNowKey contextKey = "desk-now"
+
+type contextKey string
+
+// deskNow is when the page asks "how long ago".
+func deskNow(r *http.Request) time.Time {
+	if t, ok := r.Context().Value(deskNowKey).(time.Time); ok {
+		return t
+	}
+	return time.Now()
+}
+
+// desk is one agent's place on the floor: its state as it stands when the
+// page loads, with the dot and the last-heard words the desk shows.
+type desk struct {
+	board.AgentState
+	// WorkspaceName and StoryTitle are the desk's workspace and story by
+	// name; empty when the agent holds no story. Merged is true when the
+	// story it holds has merged.
+	WorkspaceName string
+	StoryTitle    string
+	Merged        bool
+	// Dot is "live", "silent", "resting" or "never".
+	Dot string
+	// LastHeard is "last heard …", or "not heard from yet".
+	LastHeard string
+}
+
+// silentAfter is how long an agent may be without a line before its dot
+// goes amber: the line is green while lines arrive, and amber when the agent
+// has gone silent for silentAfter.
+const silentAfter = 2 * time.Minute
+
+// stageSteps is the desk's steps in order; the last is reached when the
+// story merges, not by a stage line.
+var stageSteps = []string{"plan", "tests", "build", "check", "review", "pr", "merged"}
+
+// floor renders the home page: a desk for every agent as it stands when the
+// page loads.
+func (s *site) floor(w http.ResponseWriter, r *http.Request) {
+	states, err := s.board.AgentStates()
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	all, err := s.board.Workspaces()
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	names := make(map[string]string, len(all))
+	for _, ws := range all {
+		names[ws.Slug] = ws.Name
+	}
+	now := deskNow(r)
+	// A held story is read once per workspace the agents hold stories in.
+	stories := map[string]map[string]board.Story{}
+	dsk := make([]desk, 0, len(states))
+	for _, st := range states {
+		d := desk{AgentState: st, WorkspaceName: names[st.Workspace]}
+		if st.Story != "" {
+			held, ok := stories[st.Workspace][st.Story]
+			if !ok {
+				if stories[st.Workspace] == nil {
+					stories[st.Workspace] = map[string]board.Story{}
+				}
+				if s, err := s.board.Story(st.Workspace, st.Story); err == nil {
+					held = s
+				}
+				stories[st.Workspace][st.Story] = held
+			}
+			if held.ID != "" {
+				d.StoryTitle = held.Title
+				d.Merged = held.Status == board.Merged || held.Status == board.Released
+			} else {
+				d.StoryTitle = st.Story
+			}
+		}
+		d.Dot, d.LastHeard = dotState(st, d.Merged, now)
+		dsk = append(dsk, d)
+	}
+	s.render(w, r, http.StatusOK, "floor", page{
+		Title:    "The floor",
+		NavFloor: true,
+		Data:     floorData{Desks: dsk},
+	})
+}
+
+// floorData is what the floor template is given.
+type floorData struct {
+	Desks []desk
+}
+
+// dotState is the desk's dot and its last-heard words: the dot is green
+// while lines arrive, amber when the agent has been silent for silentAfter,
+// grey while it holds no story — none, or one that has finished — and
+// "not heard from yet" until its first line since a restart. A heartbeat's
+// story is never empty once a line is kept, so "holds no story" is the
+// finished story: the agent's last line is about a story that has merged or
+// released.
+func dotState(st board.AgentState, merged bool, now time.Time) (string, string) {
+	if st.At == "" {
+		return "never", "Not heard from yet"
+	}
+	at, err := time.Parse(time.RFC3339, st.At)
+	if err != nil {
+		return "never", "Not heard from yet"
+	}
+	ago := heardAgo(now.Sub(at))
+	if st.Story == "" || merged {
+		return "resting", "last heard " + ago
+	}
+	if now.Sub(at) < silentAfter {
+		return "live", "last heard " + ago
+	}
+	return "silent", "last heard " + ago
+}
+
+// heardAgo is how long ago, to the second.
+func heardAgo(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return strconv.Itoa(int(d.Seconds())) + "s ago"
+	case d < time.Hour:
+		return strconv.Itoa(int(d.Minutes())) + "m ago"
+	default:
+		return strconv.Itoa(int(d.Hours())) + "h ago"
+	}
+}
+
+// stageStepsOf names the desk's seven steps and where the agent stands:
+// "done" for the stages behind it and the stage it is on, "now" for the
+// stage it is on, "merged" once the story has merged, and "todo" ahead.
+func stageStepsOf(st board.AgentState, merged bool) []step {
+	cur := -1
+	for i, name := range stageSteps {
+		if name == st.Stage {
+			cur = i
+			break
+		}
+	}
+	out := make([]step, len(stageSteps))
+	for i, name := range stageSteps {
+		s := step{Label: stepLabel(name)}
+		switch {
+		case name == "merged" && merged:
+			s.State = "merged"
+		case cur >= 0 && i < cur:
+			s.State = "done"
+		case name == st.Stage:
+			s.State = "now"
+		case name == "merged":
+			// Reached with the story, never by a stage line.
+		default:
+			s.State = "todo"
+		}
+		out[i] = s
+	}
+	return out
+}
+
+// step is one stage step on a desk.
+type step struct {
+	Label string
+	// State is "done", "now", "todo" or "merged".
+	State string
+}
+
+func stepLabel(name string) string {
+	if name == "pr" {
+		return "PR"
+	}
+	return strings.ToUpper(name[:1]) + name[1:]
+}
+
+var colourHex = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+// agentColour is the agent's own colour as a CSS value, or "" when the
+// roster gives none or one that is not a hex colour, so it can never reach
+// the style attribute as anything else.
+func agentColour(c string) string {
+	if colourHex.MatchString(c) {
+		return c
+	}
+	return ""
+}
+
+// initials are two letters for a desk: the first letters of an agent's
+// first two name words, or, for a single-word name, its first two letters.
+func initials(name string) string {
+	words := strings.Fields(name)
+	if len(words) == 0 {
+		return ""
+	}
+	if len(words) == 1 {
+		r := []rune(words[0])
+		if len(r) > 2 {
+			r = r[:2]
+		}
+		return strings.ToUpper(string(r))
+	}
+	if len(words) > 2 {
+		words = words[:2]
+	}
+	var b strings.Builder
+	for _, w := range words {
+		if r := []rune(w); len(r) > 0 {
+			b.WriteRune(r[0])
+		}
+	}
+	return strings.ToUpper(b.String())
+}

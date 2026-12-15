@@ -169,14 +169,17 @@ func TestTheStylesheetNeedsNoSignIn(t *testing.T) {
 	}
 }
 
-func TestTheHomePageListsEveryWorkspace(t *testing.T) {
+// The home page is the floor (S-131); the workspace list it replaced lives
+// on at /workspaces, a link away.
+func TestTheWorkspaceListStaysAReachableLinkAway(t *testing.T) {
 	h, b := newSite(t)
 	for _, ws := range []board.Workspace{{Slug: "demo", Name: "Demo"}, {Slug: "other", Name: "Other project"}} {
 		if _, err := b.CreateWorkspace("tester", ws); err != nil {
 			t.Fatal(err)
 		}
 	}
-	wantPage(t, get(h, "/", "bp_good"), "Demo", `href="/w/demo"`, "Other project", `href="/w/other"`, "tester")
+	wantPage(t, get(h, "/", "bp_good"), `href="/workspaces"`, "tester")
+	wantPage(t, get(h, "/workspaces", "bp_good"), "Demo", `href="/w/demo"`, "Other project", `href="/w/other"`, "tester")
 }
 
 func TestAnUnknownPageIsNotFound(t *testing.T) {

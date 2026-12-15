@@ -194,9 +194,11 @@ always be answered on the story's page.
 
 Open Backpack's address in a browser (`http://127.0.0.1:8780` locally) and
 paste a token from `make token ACTOR=<your name>`. The browser keeps it until
-you sign out or the token is revoked. Each workspace has its board, with where
-it stands above, and pages for each story, its phases (an index and a page for
-each phase), its releases, its ideas and search.
+you sign out or the token is revoked. The home page is the floor: a desk for
+every agent, showing the story it is on, its stage and its latest line. The
+workspace list is a link away ("Workspaces" in the header). Each workspace has
+its board, with where it stands above, and pages for each story, its phases (an
+index and a page for each phase), its releases, its ideas and search.
 From the pages you can approve or decline proposed stories, re-rank the
 backlog (drag a card, or use its arrows), move a story across the board, say
 what it is doing, mark it a bug, move it into, between or out of phases, add
