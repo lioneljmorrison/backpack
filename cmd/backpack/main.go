@@ -315,6 +315,9 @@ func serve(cfg config) error {
 		return err
 	}
 	b.SetFiles(fs)
+	// A work-lines delete that failed when a story completed is removed here,
+	// at the start: the files of every completed story go.
+	b.CleanCompletedStreamFiles()
 	// The configured Telegram bot token is cut from every work line before it
 	// is kept. Empty when Telegram is not set up, so that shape never matches.
 	b.SetTelegramToken(cfg.TelegramToken)

@@ -1603,8 +1603,9 @@ paths:
         to 1000, default 100) page that newest-first order. Paging that is not
         a whole number, is out of range or is given twice is a 400. A story
         with no lines, a page past the end and a completed story all answer an
-        empty list. A line a write left half-written is skipped. An unknown
-        workspace or story is a 404.
+        empty list: when a story first completes its work is summarised in its
+        log and its lines are removed. A line a write left half-written is
+        skipped. An unknown workspace or story is a 404.
       parameters:
         - name: offset
           in: query

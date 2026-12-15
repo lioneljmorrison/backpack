@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"log"
 	"regexp"
 	"slices"
 	"strings"
@@ -235,6 +236,36 @@ func (b *Board) ReadWorkLinesPage(ws, id string, offset, limit int) ([]WorkLine,
 		end = offset + limit
 	}
 	return lines[offset:end], nil
+}
+
+// CleanCompletedStreamFiles removes the work-lines files — and the records
+// beside them — of every story that has completed: a delete that failed when
+// the story completed is removed here, at the next start. A workspace that
+// cannot be listed or files that cannot be removed are logged, never fatal:
+// the story reads empty regardless.
+func (b *Board) CleanCompletedStreamFiles() {
+	if b.files == nil {
+		return
+	}
+	ws, err := b.entries()
+	if err != nil {
+		log.Printf("board: clean completed stories' work lines: %v", err)
+		return
+	}
+	for _, w := range ws {
+		res, err := b.graph(w.Slug).ROQuery(
+			`MATCH (s:Story) WHERE s.status IN ['merged', 'released', 'closed'] RETURN s.id AS id`, nil, nil)
+		if err != nil {
+			log.Printf("board: clean work lines in %s: %v", w.Slug, err)
+			continue
+		}
+		for res.Next() {
+			id := str(res.Record(), "id")
+			if err := b.files.DeleteWorkLines(w.Slug, id); err != nil {
+				log.Printf("board: clean work lines: %s's in %s: %v", id, w.Slug, err)
+			}
+		}
+	}
 }
 
 // parseWorkLines splits kept file data into its lines, skipping a line that

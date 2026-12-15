@@ -590,7 +590,21 @@ batch keeps nothing and touches no heartbeat, and posting lines never
 moves the board. The heartbeats are empty after a restart until an
 agent's next line, and the board answers them with a read — no route —
 for the live feed and the pages, so they can tell a working agent from a
-hung one.
+hung one. A finished story's work is summarised in its log, and its lines
+removed (S-127): when a story first reaches merged or closed and has
+lines, its log gains one note by Backpack, written in the same query as
+the move, counting the lines kept and the total posted with the drops the
+cap made — from a small record kept beside the lines and updated with each
+batch, so it counts the lines written before a restart too — the time from
+the first to the last line, the time and tries of each stage, and the
+agents that worked. Models are not recorded on the lines, so the summary
+says what it could not count, and a record that is missing or broken
+never stops a story completing: the summary then says so. The story's
+files are then removed; a removal that fails is left for the next start,
+which removes the files of every completed story. The lines are kept
+through a hold and a return to the backlog, and a later merge into main
+or a release brings no second summary. Work lines are for watching; the
+board and the log are the record.
 
 ## How it will be built
 
@@ -609,8 +623,9 @@ hung one.
 - **Files:** attachment bytes live on disk in their own Docker volume
   (`backpack-files`), one file per attachment under a random key; the graph
   holds the names and links. A story's work-line file (one per story, named
-  after it) lives in the same volume. A backup of the board is FalkorDB's
-  data **and** that volume.
+  after it), and the small record of its work kept beside it for the
+  story's summary, live in the same volume. A backup of the board is
+  FalkorDB's data **and** that volume.
 - **Access:** every request carries a token. Each token belongs to an actor, a
   person or an agent, and every change records its actor. There is one person
   today. Logins for more people can be added later without changing the

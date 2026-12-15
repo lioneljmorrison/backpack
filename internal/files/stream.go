@@ -2,6 +2,7 @@ package files
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,7 +13,9 @@ import (
 
 // Work-line files are the one exception to random names: a story's lines are
 // a single file that grows, read and trimmed by the workspace and the story
-// it belongs to. The package still knows nothing of the lines themselves.
+// it belongs to, with a small record of the lines ever posted kept beside it
+// for the story's summary. The package still knows nothing of the lines
+// themselves.
 
 var (
 	streamWSPattern    = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
@@ -23,10 +26,32 @@ var (
 // the story id are checked here too: a name that could escape the directory
 // is refused, never resolved.
 func (s *Store) streamPath(ws, story string) (string, error) {
-	if len(ws) > 64 || !streamWSPattern.MatchString(ws) || !streamStoryPattern.MatchString(story) {
-		return "", errors.New("not a workspace and story that work lines can be kept for")
+	if err := checkStreamNames(ws, story); err != nil {
+		return "", err
 	}
 	return filepath.Join(s.dir, "stream-"+ws+"-"+story), nil
+}
+
+// streamRecordPath is the path of a story's summary record, kept beside its
+// lines: the count of every line ever posted, so the summary can name the
+// lines the cap dropped and the ones written before a restart.
+func (s *Store) streamRecordPath(ws, story string) (string, error) {
+	if err := checkStreamNames(ws, story); err != nil {
+		return "", err
+	}
+	return filepath.Join(s.dir, "streamrec-"+ws+"-"+story), nil
+}
+
+func checkStreamNames(ws, story string) error {
+	if len(ws) > 64 || !streamWSPattern.MatchString(ws) || !streamStoryPattern.MatchString(story) {
+		return errors.New("not a workspace and story that work lines can be kept for")
+	}
+	return nil
+}
+
+// streamRecord is the summary record beside a story's lines.
+type streamRecord struct {
+	Appended int `json:"appended"`
 }
 
 // MaxStreamFile is the most bytes a story's work-lines file holds: when a
@@ -59,6 +84,99 @@ func (s *Store) AppendWorkLines(ws, story string, data []byte) error {
 	}
 	if err := s.trimStream(path); err != nil {
 		return err
+	}
+	// The record beside the lines counts every line ever posted, so a story's
+	// summary can name the lines the cap dropped and the ones written before
+	// a restart. Failing to update it loses the count, never the lines: the
+	// story still completes on a summary that says what it could not count.
+	_ = s.recordStreamLines(ws, story, countStreamLines(data))
+	return nil
+}
+
+// countStreamLines answers how many whole lines data holds: the encoded batch
+// ends every line with a newline, and a half line still counts as one.
+func countStreamLines(data []byte) int {
+	n := bytes.Count(data, []byte("\n"))
+	if len(data) > 0 && data[len(data)-1] != '\n' {
+		n++
+	}
+	return n
+}
+
+// recordStreamLines adds n to the story's summary record, written to a
+// temporary file in the same directory and renamed over the old one, so the
+// record is whole whatever happens part-way. A record that is missing or
+// broken starts again from n.
+func (s *Store) recordStreamLines(ws, story string, n int) error {
+	path, err := s.streamRecordPath(ws, story)
+	if err != nil {
+		return err
+	}
+	total := n
+	if cur, err := s.ReadStreamRecord(ws, story); err == nil {
+		total += cur
+	}
+	data, err := json.Marshal(streamRecord{Appended: total})
+	if err != nil {
+		return fmt.Errorf("write summary record: %w", err)
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".stream-record-*")
+	if err != nil {
+		return fmt.Errorf("write summary record: %w", err)
+	}
+	name := tmp.Name()
+	_, werr := tmp.Write(data)
+	if serr := tmp.Sync(); werr == nil {
+		werr = serr
+	}
+	if cerr := tmp.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		_ = os.Remove(name) // best effort: the record error is what is returned
+		return fmt.Errorf("write summary record: %w", werr)
+	}
+	if err := os.Rename(name, path); err != nil {
+		_ = os.Remove(name) // best effort: a failed rename leaves the old record
+		return fmt.Errorf("write summary record: %w", err)
+	}
+	return nil
+}
+
+// ReadStreamRecord answers the number of lines a story's record counted ever
+// posted. A record that is missing or broken answers an error: the summary
+// then says what it could not count.
+func (s *Store) ReadStreamRecord(ws, story string) (int, error) {
+	path, err := s.streamRecordPath(ws, story)
+	if err != nil {
+		return 0, err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0, fmt.Errorf("read summary record: %w", err)
+	}
+	var rec streamRecord
+	if json.Unmarshal(data, &rec) != nil || rec.Appended < 0 {
+		return 0, errors.New("the summary record is broken")
+	}
+	return rec.Appended, nil
+}
+
+// DeleteWorkLines removes a story's work-lines file and its summary record;
+// one already gone is not an error.
+func (s *Store) DeleteWorkLines(ws, story string) error {
+	lines, err := s.streamPath(ws, story)
+	if err != nil {
+		return err
+	}
+	record, err := s.streamRecordPath(ws, story)
+	if err != nil {
+		return err
+	}
+	for _, p := range []string{lines, record} {
+		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("remove work lines: %w", err)
+		}
 	}
 	return nil
 }
