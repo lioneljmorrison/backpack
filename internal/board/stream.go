@@ -2,8 +2,10 @@ package board
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -40,6 +42,87 @@ var (
 	streamFields = []string{"agent_id", "kind", "text", "stage", "try"}
 )
 
+// MaxStreamLineText is the most characters one kept line's text holds. The
+// text is cut to it after the known secret shapes are cut, so the cut never
+// leaves half a secret behind.
+const MaxStreamLineText = 2000
+
+var (
+	// streamBearer matches a Bearer scheme (in any case) and the credential
+	// that follows it. Group 1 is the credential, the part that is cut; the
+	// scheme and the text around it are kept.
+	streamBearer = regexp.MustCompile(`(?i)\bbearer[ \t]+(\S+)`)
+	// streamKey matches a key-shaped string: a known prefix at a word
+	// boundary followed by at least 16 letters, digits, underscores or dashes.
+	// The whole match is cut. The boundary keeps an embedded prefix — the
+	// "sk-" inside "risk-assessment", or "mysk-" — from being mistaken for a
+	// key.
+	streamKey = regexp.MustCompile(`\b(?:bp_|sk-|ghp_|github_pat_)[A-Za-z0-9_-]{16,}`)
+)
+
+// SetTelegramToken sets the configured Telegram bot token, which is cut from
+// every work line wherever it appears. It is a secret: it is never logged or
+// shown. Empty (the token is not configured) means that shape never matches.
+func (b *Board) SetTelegramToken(token string) { b.telegramToken = strings.TrimSpace(token) }
+
+// streamSpan is a run of characters to cut from a line, as byte offsets into
+// the original text.
+type streamSpan struct{ start, end int }
+
+// cutStreamSecrets cuts the known secret shapes from one line's text and then
+// cuts the result to MaxStreamLineText characters. The secrets are cut first,
+// so the length cut can never leave half a secret behind; the length cut lands
+// on a character boundary. Every match is found in the original text and cut,
+// so overlapping shapes (a Bearer credential that is also a key, or a Bearer
+// before the Telegram token) are removed once, not piecemeal.
+func cutStreamSecrets(text, telegramToken string) string {
+	var spans []streamSpan
+	for _, m := range streamBearer.FindAllStringSubmatchIndex(text, -1) {
+		if m[2] >= 0 {
+			spans = append(spans, streamSpan{m[2], m[3]})
+		}
+	}
+	for _, m := range streamKey.FindAllStringIndex(text, -1) {
+		spans = append(spans, streamSpan{m[0], m[1]})
+	}
+	if telegramToken != "" {
+		for i := 0; ; {
+			j := strings.Index(text[i:], telegramToken)
+			if j < 0 {
+				break
+			}
+			spans = append(spans, streamSpan{i + j, i + j + len(telegramToken)})
+			i += j + len(telegramToken)
+		}
+	}
+	slices.SortFunc(spans, func(a, b streamSpan) int { return cmp.Compare(a.start, b.start) })
+	var kept strings.Builder
+	next := 0 // the next character of text not yet written or skipped
+	for _, s := range spans {
+		if s.start < next {
+			// Overlaps what was just cut: extend the cut, do not write again.
+			if s.end > next {
+				next = s.end
+			}
+			continue
+		}
+		kept.WriteString(text[next:s.start])
+		next = s.end
+	}
+	kept.WriteString(text[next:])
+	return cutStreamLength(kept.String())
+}
+
+// cutStreamLength cuts s to MaxStreamLineText characters, at a character
+// boundary: a multi-byte character is kept whole or dropped whole.
+func cutStreamLength(s string) string {
+	r := []rune(s)
+	if len(r) <= MaxStreamLineText {
+		return s
+	}
+	return string(r[:MaxStreamLineText])
+}
+
 // PostWorkLines keeps a batch of work lines for a story the program holds or
 // sent to review. The refusals come in order: an unknown workspace or story
 // (404), then a story the program doesn't hold (409), then a bad batch (400,
@@ -75,7 +158,7 @@ func (b *Board) PostWorkLines(ws, actor, id string, body []byte) error {
 	if err != nil {
 		return err
 	}
-	lines, err := parseStreamBatch(body, staff)
+	lines, err := parseStreamBatch(body, staff, b.telegramToken)
 	if err != nil {
 		return err
 	}
@@ -119,7 +202,7 @@ func (b *Board) ReadWorkLines(ws, id string) ([]WorkLine, error) {
 
 // parseStreamBatch reads the batch's lines and checks every one before any is
 // kept. The batch ends with a newline; one trailing empty piece is not a line.
-func parseStreamBatch(body []byte, staff map[string]bool) ([]WorkLine, error) {
+func parseStreamBatch(body []byte, staff map[string]bool, telegramToken string) ([]WorkLine, error) {
 	raw := strings.Split(string(body), "\n")
 	if raw[len(raw)-1] == "" {
 		raw = raw[:len(raw)-1]
@@ -129,7 +212,7 @@ func parseStreamBatch(body []byte, staff map[string]bool) ([]WorkLine, error) {
 	}
 	out := make([]WorkLine, 0, len(raw))
 	for i, line := range raw {
-		l, err := parseStreamLine(line, i+1, staff)
+		l, err := parseStreamLine(line, i+1, staff, telegramToken)
 		if err != nil {
 			return nil, err
 		}
@@ -139,8 +222,9 @@ func parseStreamBatch(body []byte, staff map[string]bool) ([]WorkLine, error) {
 }
 
 // parseStreamLine reads and checks one line. A refusal names the line and the
-// field, and never carries the line's text.
-func parseStreamLine(line string, n int, staff map[string]bool) (WorkLine, error) {
+// field, and never carries the line's text. The text that is kept has the
+// known secret shapes cut from it and is cut to MaxStreamLineText characters.
+func parseStreamLine(line string, n int, staff map[string]bool, telegramToken string) (WorkLine, error) {
 	if line == "" {
 		return WorkLine{}, refuse(Invalid, "line %d is empty", n)
 	}
@@ -190,7 +274,8 @@ func parseStreamLine(line string, n int, staff map[string]bool) (WorkLine, error
 			return WorkLine{}, refuse(Invalid, "line %d: try is given only on a stage line", n)
 		}
 	}
-	return WorkLine{AgentID: in.AgentID, Kind: in.Kind, Text: in.Text, Stage: in.Stage, Try: in.Try}, nil
+	return WorkLine{AgentID: in.AgentID, Kind: in.Kind, Text: cutStreamSecrets(in.Text, telegramToken),
+		Stage: in.Stage, Try: in.Try}, nil
 }
 
 // encodeStreamLines writes the batch as newline-delimited JSON, the program

@@ -1,6 +1,7 @@
 package board_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -259,5 +260,139 @@ func TestAPostFailsWhenTheLinesCannotBeWritten(t *testing.T) {
 	}
 	if err := b.PostWorkLines("demo", "prog", id, []byte(streamGood+"\n")); err == nil {
 		t.Fatal("a write that failed was answered as kept")
+	}
+}
+
+// --- S-123: secrets are cut from work lines before they are kept ---
+
+// fakeTelegramToken is an invented token in the shape of a real one (it has
+// the colon a Telegram bot token has). It is never a real secret.
+const fakeTelegramToken = "123456789:AAFakeTokenForTestsOnlyNotReal"
+
+// streamKey, streamSkKey, streamGhpKey and streamPatKey are invented key-shaped
+// strings: a known prefix followed by 20 letters, over the 16 the shape needs.
+const (
+	streamKey    = "bp_abcdefghijklmnopqrst"
+	streamSkKey  = "sk-abcdefghijklmnopqrst"
+	streamGhpKey = "ghp_abcdefghijklmnopqrst"
+	streamPatKey = "github_pat_abcdefghijklmnopqrst"
+)
+
+// postText keeps one step line of text on the story "prog" holds and answers
+// the text Backpack kept.
+func postText(t *testing.T, b *board.Board, id, text string) string {
+	t.Helper()
+	quoted, err := json.Marshal(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `{"agent_id":"a1","kind":"step","text":` + string(quoted) + "}\n"
+	if err := b.PostWorkLines("demo", "prog", id, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	ls := streamLines(t, b, id)
+	if len(ls) != 1 {
+		t.Fatalf("kept %d lines, want 1", len(ls))
+	}
+	return ls[0].Text
+}
+
+func TestAKnownSecretShapeIsCutAndTheTextAroundItSurvives(t *testing.T) {
+	for _, c := range []struct{ name, text, want string }{
+		{"a bearer credential is cut, any case", "call Bearer " + streamKey + " now", "call Bearer  now"},
+		{"a lowercase bearer credential is cut", "call bearer " + streamKey + " now", "call bearer  now"},
+		{"a bearer credential at the start", "Bearer " + streamKey + " is the scheme", "Bearer  is the scheme"},
+		{"a backpack key is cut", "key " + streamKey + " here", "key  here"},
+		{"an sk- key is cut", "key " + streamSkKey + " here", "key  here"},
+		{"a ghp_ key is cut", "key " + streamGhpKey + " here", "key  here"},
+		{"a github_pat_ key is cut", "key " + streamPatKey + " here", "key  here"},
+		{"a key at the end of the line", "the key is " + streamKey, "the key is "},
+		{"a key of fifteen characters is not a shape", "key bp_abcdefghijklmno here", "key bp_abcdefghijklmno here"},
+		{"a key with no word boundary is not a shape", "the word mysk-abcdefghijklmnopqrst stays", "the word mysk-abcdefghijklmnopqrst stays"},
+		{"an ordinary hyphenated word is kept", "risk-assessment and sk-atement stay", "risk-assessment and sk-atement stay"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b, _, id := streamBoard(t)
+			if got := postText(t, b, id, c.text); got != c.want {
+				t.Fatalf("kept %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestAConfiguredTelegramTokenIsCutWhereverItAppears(t *testing.T) {
+	for _, c := range []struct{ name, text, want string }{
+		{"in the middle", "the token " + fakeTelegramToken + " is here", "the token  is here"},
+		{"at the start", fakeTelegramToken + " starts the line", " starts the line"},
+		{"after a bearer", "Bearer " + fakeTelegramToken + " x", "Bearer  x"},
+		{"twice on one line", fakeTelegramToken + " and " + fakeTelegramToken, " and "},
+		{"inside other characters", "x" + fakeTelegramToken + "y", "xy"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b, _, id := streamBoard(t)
+			b.SetTelegramToken(fakeTelegramToken)
+			if got := postText(t, b, id, c.text); got != c.want {
+				t.Fatalf("kept %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestAnUnconfiguredTelegramTokenNeverMatches(t *testing.T) {
+	b, _, id := streamBoard(t)
+	text := "the token " + fakeTelegramToken + " stays"
+	if got := postText(t, b, id, text); got != text {
+		t.Fatalf("kept %q, want the text unchanged with no token configured", got)
+	}
+}
+
+func TestOverlappingSecretMatchesAreAllCut(t *testing.T) {
+	for _, c := range []struct{ name, text, want string }{
+		{"a bearer before the telegram token cuts it once", "call Bearer " + fakeTelegramToken + " now", "call Bearer  now"},
+		{"a bearer before a key cuts it once", "call Bearer " + streamKey + " now", "call Bearer  now"},
+		{"two keys on one line", "first " + streamKey + " then " + streamSkKey + " last", "first  then  last"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b, _, id := streamBoard(t)
+			b.SetTelegramToken(fakeTelegramToken)
+			if got := postText(t, b, id, c.text); got != c.want {
+				t.Fatalf("kept %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestTheLengthCutHappensAfterTheSecrets(t *testing.T) {
+	b, _, id := streamBoard(t)
+	// A key straddling character 2000, with spaces either side so the word
+	// boundary rule sees it as a key and the key shape does not run into the
+	// text after it. Cutting secrets first removes the whole key, so the
+	// length cut never leaves half of it behind.
+	text := strings.Repeat("a", 1990) + " " + streamKey + " " + strings.Repeat("z", 100)
+	got := postText(t, b, id, text)
+	if strings.Contains(got, "bp_") {
+		t.Fatalf("a half key survived the cut: %q", got)
+	}
+	if want := strings.Repeat("a", 1990) + "  " + strings.Repeat("z", 8); got != want {
+		t.Fatalf("kept %q, want %q", got, want)
+	}
+}
+
+func TestTheLengthCutIsAtACCharacterBoundary(t *testing.T) {
+	b, _, id := streamBoard(t)
+	got := postText(t, b, id, strings.Repeat("é", 2500))
+	if len([]rune(got)) != 2000 {
+		t.Fatalf("kept %d characters, want 2000", len([]rune(got)))
+	}
+	if got != strings.Repeat("é", 2000) {
+		t.Fatal("the cut did not land on a character boundary")
+	}
+}
+
+func TestALineOfExactlyTheLimitIsKeptWhole(t *testing.T) {
+	b, _, id := streamBoard(t)
+	text := strings.Repeat("a", 2000)
+	if got := postText(t, b, id, text); got != text {
+		t.Fatal("a line of exactly the limit was changed")
 	}
 }

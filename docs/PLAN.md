@@ -562,9 +562,16 @@ unknown workspace or story is a 404, a story the program doesn't hold is a
 text. One bad line refuses the whole batch and keeps nothing. Two batches
 at once are each kept whole, in their own order; a write that failed
 part-way fails the request, and its half-written last line is skipped when
-the lines are read. Not built on this slice yet: reading the lines back,
-cutting known secret shapes from them, keeping a story's file under 1 MiB,
-and the heartbeat a line gives.
+the lines are read. Before a line is kept its text has the known secret
+shapes cut from it — a credential after a Bearer scheme (in any case), the
+configured Telegram bot token wherever it appears, and key-shaped strings
+(`bp_`, `sk-`, `ghp_` or `github_pat_` followed by at least 16 letters,
+digits, underscores or dashes) — and is then cut to 2,000 characters at a
+character boundary. The runner strips secrets before it sends; this is the
+second line of defence, so no known secret shape is ever written to a
+story's lines and the text around it survives. Not built on this slice yet:
+reading the lines back, keeping a story's file under 1 MiB, and the
+heartbeat a line gives.
 
 ## How it will be built
 

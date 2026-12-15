@@ -1558,7 +1558,11 @@ paths:
         line). A `stage` line also has `stage` (one of `plan`, `tests`,
         `build`, `check`, `review`, `pr`) and `try` (from 1); `stage` and
         `try` are given only on a stage line. The story must be one the
-        program holds or sent to review. Backpack adds the program (the
+        program holds or sent to review. Before a line is kept, Backpack cuts
+        the known secret shapes from its text (a credential after a Bearer
+        scheme, the configured Telegram bot token, and key-shaped strings) and
+        cuts the text to 2,000 characters, so the text kept can differ from the
+        text sent. Backpack adds the program (the
         token's actor) and the time to every line and appends the batch to
         the story's file, oldest line first. The refusals come in order: an
         unknown workspace or story is a 404, a story the program doesn't
