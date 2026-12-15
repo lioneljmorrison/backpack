@@ -544,6 +544,28 @@ with a 400 naming the field where there is one, and the saved roster is left as
 it was. Each program's roster is one node in the system graph, under its
 actor, so it survives a restart and spans workspaces.
 
+**A program's work lines (S-122).** A program's work was invisible until it
+moved the story: while it built, the board said nothing about what it was
+doing. A program now posts lines of its work with `POST .../stories/{id}/stream`,
+newline-delimited JSON — several lines in a request, at most 256 KiB, answered
+204. Each line is one piece of work by one of the program's staff agents
+(`agent_id`, an id on its roster): a `kind` (`step`, `command`, `output`,
+`result`, `failure`, `stage`, `still_running` or `reasoning`) and one line of
+`text`. A `stage` line also says which stage it is on (`plan`, `tests`,
+`build`, `check`, `review` or `pr`) and which `try` (from 1); `stage` and
+`try` are given only on a stage line. Backpack adds the program (the token's
+actor) and the time, and appends the batch to the story's file on the files
+volume — one file per story, oldest line first. Only a story the program
+holds, or sent to review, takes lines, so the refusals come in order: an
+unknown workspace or story is a 404, a story the program doesn't hold is a
+409, then a bad batch is a 400 naming the line and the field, never the
+text. One bad line refuses the whole batch and keeps nothing. Two batches
+at once are each kept whole, in their own order; a write that failed
+part-way fails the request, and its half-written last line is skipped when
+the lines are read. Not built on this slice yet: reading the lines back,
+cutting known secret shapes from them, keeping a story's file under 1 MiB,
+and the heartbeat a line gives.
+
 ## How it will be built
 
 - **A Go service with three ways in:** an **MCP server** for AI agents, an
@@ -560,8 +582,9 @@ actor, so it survives a restart and spans workspaces.
   rebuilt from it at any time.
 - **Files:** attachment bytes live on disk in their own Docker volume
   (`backpack-files`), one file per attachment under a random key; the graph
-  holds the names and links. A backup of the board is FalkorDB's data **and**
-  that volume.
+  holds the names and links. A story's work-line file (one per story, named
+  after it) lives in the same volume. A backup of the board is FalkorDB's
+  data **and** that volume.
 - **Access:** every request carries a token. Each token belongs to an actor, a
   person or an agent, and every change records its actor. There is one person
   today. Logins for more people can be added later without changing the
@@ -1428,6 +1451,7 @@ POST /v1/workspaces/{ws}/stories/{id}/move           new position
 POST /v1/workspaces/{ws}/stories/{id}/status         to (+ branch / pr_url / commit / reason / workaround)
 POST /v1/workspaces/{ws}/stories/{id}/dependencies   DELETE /dependencies/{dep}
 GET  /v1/workspaces/{ws}/stories/{id}/log            POST
+POST /v1/workspaces/{ws}/stories/{id}/stream         a program posts work lines for a story it holds or sent to review; 204
 GET  /v1/workspaces/{ws}/ideas                       POST
 GET  /v1/workspaces/{ws}/ideas/{id}                  PATCH; POST /move, /refine, /drop
 POST /v1/workspaces/{ws}/{stories|ideas|phases}/{id}/attachments   multipart, part `file`; 413 over 10 MiB, 415 for a type not accepted

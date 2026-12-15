@@ -1542,6 +1542,50 @@ paths:
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /v1/workspaces/{ws}/stories/{id}/stream:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/StoryID"
+    post:
+      operationId: post_work_lines
+      summary: Post a batch of work lines for a story the program holds
+      description: >-
+        The body is newline-delimited JSON: one line per piece of work,
+        several lines in a request, at most 256 KiB (a body over it is a
+        413). Each line has `agent_id` — an id on the calling program's
+        staff roster — `kind` (one of `step`, `command`, `output`, `result`,
+        `failure`, `stage`, `still_running`, `reasoning`) and `text` (one
+        line). A `stage` line also has `stage` (one of `plan`, `tests`,
+        `build`, `check`, `review`, `pr`) and `try` (from 1); `stage` and
+        `try` are given only on a stage line. The story must be one the
+        program holds or sent to review. Backpack adds the program (the
+        token's actor) and the time to every line and appends the batch to
+        the story's file, oldest line first. The refusals come in order: an
+        unknown workspace or story is a 404, a story the program doesn't
+        hold is a 409, then a bad batch is a 400 naming the line and the
+        field, never the text. One bad line refuses the whole batch and
+        keeps nothing.
+      requestBody:
+        required: true
+        content:
+          application/x-ndjson:
+            schema:
+              type: string
+              description: One JSON line per piece of work, each ending in a newline
+              example: |
+                {"agent_id": "a1", "kind": "step", "text": "Read the plan"}
+                {"agent_id": "a1", "kind": "stage", "text": "Running the tests", "stage": "tests", "try": 1}
+      responses:
+        "204": { description: The batch is kept }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413":
+          description: The body is over 256 KiB
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /v1/workspaces/{ws}/stories/{id}/dependencies:
     parameters:
       - $ref: "#/components/parameters/Workspace"
