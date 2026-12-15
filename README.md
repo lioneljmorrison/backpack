@@ -76,7 +76,7 @@ file (not a symlink) you own, with no group or other permission bits. Values are
 literally, so no quotes or expansion are needed. A variable already set in the
 environment takes precedence over the file, even when it is explicitly empty;
 an input absent from both is passed to Compose as empty. Before rebuilding,
-both check the running container and refuse if a setting would go from
+both check any existing Backpack container and refuse if a setting would go from
 nonempty to empty, naming each missing input and where to supply it, without
 changing the stack or starting a stopped tunnel. Keep real values in the
 environment or `.env.deploy`, never in a tracked file.

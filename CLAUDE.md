@@ -106,8 +106,8 @@ you own with no group or other permission bits, or the deploy stops naming
 `.env.deploy`. A variable already set in the caller's environment wins over the
 file, even when explicitly empty; inputs absent from both are passed to Compose
 as empty.
-Before rebuilding, both compare the proposed values with the running
-container and refuse if any setting would go from nonempty to empty, naming
+Before rebuilding, both compare the proposed values with any existing
+Backpack container and refuse if any setting would go from nonempty to empty, naming
 each input and where to supply it, without changing the stack or starting a
 stopped tunnel. Real values belong only in the environment or `.env.deploy`,
 never in a tracked file.

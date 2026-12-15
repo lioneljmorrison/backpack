@@ -58,6 +58,21 @@ func TestMakeTunnelRefusesToLoseARunningSetting(t *testing.T) {
 	}
 }
 
+func TestMakeTunnelRefusesToLoseASettingInAContainerThatIsNotRunning(t *testing.T) {
+	const secret = "pretend-hook-willow"
+	r := makeTunnel(t, "", 0, []string{"BACKPACK_GITHUB_SECRET=" + secret},
+		"UP_STATE=exited", "CLOUDFLARE_TOKEN=pretend-tunnel-token")
+	if r.code == 0 || !strings.Contains(r.output, "BACKPACK_GITHUB_SECRET") {
+		t.Fatalf("exit %d, output %q", r.code, r.output)
+	}
+	if r.settings != "" || strings.Contains(r.calls, " up ") {
+		t.Error("make tunnel changed the stack after finding a missing setting")
+	}
+	if strings.Contains(r.output, secret) {
+		t.Error("the refusal printed the setting held by the stopped container")
+	}
+}
+
 func TestMakeTunnelNeedsTheTunnelToken(t *testing.T) {
 	r := makeTunnel(t, "", 0, nil)
 	if r.code == 0 || !strings.Contains(r.output, "CLOUDFLARE_TOKEN") {

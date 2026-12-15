@@ -61,6 +61,13 @@ func makeRun(t *testing.T, target, config string, mode os.FileMode, running []st
 case "$*" in
 compose*" ps "*backpack*)
 	if [ "$UP_ERROR" = list ]; then printf '%s\n' "$UP_ERROR_TEXT" >&2; exit 1; fi
+	# UP_STATE is the state of the container the test gives the stack: running
+	# (the default), exited or restarting. Compose names only running ones
+	# unless it is asked for every state; UP_RUNNING_ENV is its settings.
+	case "$*" in
+	*" --all "* | *" -a "*) ;;
+	*) [ "${UP_STATE:-running}" = running ] || exit 0 ;;
+	esac
 	if [ -n "$UP_RUNNING_ENV" ]; then printf '%s\n' sample-container; fi
 	;;
 inspect\ *sample-container|container\ inspect\ *sample-container)
@@ -141,6 +148,27 @@ func TestMakeUpRefusesToLoseTheRunningWebhook(t *testing.T) {
 	}
 	if strings.Contains(r.output, secret) {
 		t.Error("the refusal printed the running webhook secret")
+	}
+}
+
+// A container that is not running still holds the settings it was started
+// with: the one `make down` leaves stopped, and one stuck restarting.
+func TestMakeUpRefusesToLoseASettingInAContainerThatIsNotRunning(t *testing.T) {
+	const secret = "pretend-hook-alder"
+	for _, state := range []string{"exited", "restarting"} {
+		t.Run(state, func(t *testing.T) {
+			r := makeUp(t, "", 0, []string{"BACKPACK_GITHUB_SECRET=" + secret},
+				"UP_STATE="+state, "UP_STOPPED_TUNNEL=yes")
+			if r.code == 0 || !strings.Contains(r.output, "BACKPACK_GITHUB_SECRET") {
+				t.Fatalf("exit %d, output %q", r.code, r.output)
+			}
+			if r.settings != "" || strings.Contains(r.calls, " start cloudflared") {
+				t.Error("make up changed the stack after finding a missing setting")
+			}
+			if strings.Contains(r.output, secret) {
+				t.Error("the refusal printed the setting held by the container")
+			}
+		})
 	}
 }
 

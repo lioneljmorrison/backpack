@@ -2,9 +2,10 @@
 # `make up` calls this with no arguments from the repository root; `make tunnel`
 # calls it with --tunnel after its token check and guard. It loads the four
 # optional deployment inputs from the private .env.deploy file (the caller's
-# environment wins), refuses to rebuild if the running stack holds a setting
-# this deployment would empty, then rebuilds and (for `make up`) resumes a
-# stopped tunnel. Values are never printed or passed as Docker arguments.
+# environment wins), refuses to rebuild if any existing Backpack container
+# holds a setting this deployment would empty, then rebuilds and (for `make
+# up`) resumes a stopped tunnel. Values are never printed or passed as Docker
+# arguments.
 
 set -euo pipefail
 
@@ -84,18 +85,20 @@ check_failed() {
 	exit 1
 }
 
-if ! container=$("${compose[@]}" ps --status running -q backpack 2>/dev/null); then
+# Every container of the service, whatever state it is in: one stopped by
+# `make down` or stuck restarting still holds the settings it was started with,
+# and the rebuild would replace it with this deployment's.
+if ! container=$("${compose[@]}" ps --all -q backpack 2>/dev/null); then
 	check_failed
 fi
 
 if [[ -n $container ]]; then
-	# Several ids would be unusual; the service has just one running container.
-	container=${container%%$'\n'*}
-	if ! running=$(docker inspect --format '{{range .Config.Env}}{{println (printf "%q" .)}}{{end}}' "$container" 2>/dev/null); then
+	mapfile -t containers <<< "$container"
+	if ! held=$(docker inspect --format '{{range .Config.Env}}{{println (printf "%q" .)}}{{end}}' "${containers[@]}" 2>/dev/null); then
 		check_failed
 	fi
 
-	declare -A running_set=()
+	declare -A held_set=()
 	while IFS= read -r entry || [[ -n $entry ]]; do
 		[[ -z $entry ]] && continue
 		# Each entry is quoted by the inspect format, e.g. "NAME=value".
@@ -105,21 +108,21 @@ if [[ -n $container ]]; then
 		fi
 		for cname in "${container_names[@]}"; do
 			if [[ $entry == "$cname="* && -n ${entry#"$cname="} ]]; then
-				running_set[$cname]=1
+				held_set[$cname]=1
 			fi
 		done
-	done <<< "$running"
+	done <<< "$held"
 
 	missing=()
 	for i in "${!names[@]}"; do
 		name=${names[$i]}
 		cname=${container_names[$i]}
-		if [[ -n ${running_set[$cname]+set} && -z ${want[$name]} ]]; then
+		if [[ -n ${held_set[$cname]+set} && -z ${want[$name]} ]]; then
 			missing+=("$name")
 		fi
 	done
 	if (( ${#missing[@]} > 0 )); then
-		echo "$target: refusing to rebuild: the running Backpack stack has settings this deployment would empty." >&2
+		echo "$target: refusing to rebuild: an existing Backpack container has settings this deployment would empty, whether it is running, stopped or restarting." >&2
 		for name in "${missing[@]}"; do
 			echo "  missing: $name" >&2
 		done
