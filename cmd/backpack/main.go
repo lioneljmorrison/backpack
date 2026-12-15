@@ -315,6 +315,9 @@ func serve(cfg config) error {
 		return err
 	}
 	b.SetFiles(fs)
+	// The configured Telegram bot token is cut from every work line before it
+	// is kept. Empty when Telegram is not set up, so that shape never matches.
+	b.SetTelegramToken(cfg.TelegramToken)
 	tg, err := newTelegram(cfg, b)
 	if err != nil {
 		return err
