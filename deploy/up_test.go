@@ -16,8 +16,15 @@ type upResult struct {
 	settings string
 }
 
-// makeUp runs the real Makefile in an isolated checkout with fake Docker.
+// makeUp runs `make up` in an isolated checkout with fake Docker.
 func makeUp(t *testing.T, config string, mode os.FileMode, running []string, env ...string) upResult {
+	t.Helper()
+	return makeRun(t, "up", config, mode, running, env...)
+}
+
+// makeRun runs one target of the real Makefile in an isolated checkout with
+// fake Docker.
+func makeRun(t *testing.T, target, config string, mode os.FileMode, running []string, env ...string) upResult {
 	t.Helper()
 	dir, bin := t.TempDir(), t.TempDir()
 	makefile, err := os.ReadFile("../Makefile")
@@ -77,7 +84,7 @@ exit 0`)
 		fmt.Fprintf(&current, "%q\n", entry)
 	}
 	calls, settings := filepath.Join(dir, "calls"), filepath.Join(dir, "settings")
-	cmd := exec.Command("make", "up")
+	cmd := exec.Command("make", target)
 	cmd.Dir = dir
 	cmd.Env = append([]string{
 		"PATH=" + bin + ":" + os.Getenv("PATH"),
