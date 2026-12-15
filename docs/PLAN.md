@@ -575,8 +575,13 @@ key-shaped strings (`bp_`, `sk-`, `ghp_` or `github_pat_` followed by at
 least 16 letters, digits, underscores or dashes) — and is then cut to
 2,000 characters at a character boundary. The runner strips secrets before
 it sends; this is the second line of defence, so no known secret shape is
-ever written to a story's lines and the text around it survives. Not built
-on this slice yet: reading the lines back, and the heartbeat a line gives.
+ever written to a story's lines and the text around it survives. A story's
+lines can be read back (S-125): any signed-in caller pages through them
+newest first with `GET` on the same path, `offset` and `limit` choosing the
+page (a whole number, in range, given at most once; otherwise a 400). A
+story with no lines, a page past the end and a completed story all answer an
+empty list, and a line a write left half-written is skipped. Not built
+on this slice yet: the heartbeat a line gives.
 
 ## How it will be built
 
@@ -1463,6 +1468,7 @@ POST /v1/workspaces/{ws}/stories/{id}/move           new position
 POST /v1/workspaces/{ws}/stories/{id}/status         to (+ branch / pr_url / commit / reason / workaround)
 POST /v1/workspaces/{ws}/stories/{id}/dependencies   DELETE /dependencies/{dep}
 GET  /v1/workspaces/{ws}/stories/{id}/log            POST
+GET  /v1/workspaces/{ws}/stories/{id}/stream         a story's work lines back, newest first; ?offset= ?limit=
 POST /v1/workspaces/{ws}/stories/{id}/stream         a program posts work lines for a story it holds or sent to review; 204
 GET  /v1/workspaces/{ws}/ideas                       POST
 GET  /v1/workspaces/{ws}/ideas/{id}                  PATCH; POST /move, /refine, /drop

@@ -1,9 +1,11 @@
 package httpapi
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -113,4 +115,152 @@ func TestAStreamWriteFailureIsNotAccepted(t *testing.T) {
 		t.Fatal("a batch that could not be written was answered 204")
 	}
 	want(t, w, http.StatusInternalServerError)
+}
+
+// --- S-125: a story's work lines can be read back over HTTP ---
+
+func getStream(t *testing.T, h http.Handler, ws, id, query string) *httptest.ResponseRecorder {
+	t.Helper()
+	return call(t, h, "GET", "/v1/workspaces/"+ws+"/stories/"+id+"/stream"+query, "")
+}
+
+// lineTexts answers the texts of a "lines" answer, in order.
+func lineTexts(t *testing.T, v any) []string {
+	t.Helper()
+	ls, ok := v.([]any)
+	if !ok {
+		t.Fatalf("lines %v", v)
+	}
+	out := []string{}
+	for _, l := range ls {
+		m, _ := l.(map[string]any)
+		s, _ := m["text"].(string)
+		out = append(out, s)
+	}
+	return out
+}
+
+func TestWorkLinesAreReadBackNewestFirstOverHTTP(t *testing.T) {
+	h, _, _ := withStreamDemo(t)
+	want(t, postStream(t, h, "demo", "S-1", streamLine+"\n"), http.StatusNoContent)
+	stage := `{"agent_id": "a1", "kind": "stage", "text": "Running the tests", "stage": "tests", "try": 2}`
+	want(t, postStream(t, h, "demo", "S-1", stage+"\n"), http.StatusNoContent)
+	body := want(t, getStream(t, h, "demo", "S-1", ""), http.StatusOK)
+	ls, ok := body["lines"].([]any)
+	if !ok || len(ls) != 2 {
+		t.Fatalf("body %v", body)
+	}
+	newest, _ := ls[0].(map[string]any)
+	if newest["agent_id"] != "a1" || newest["kind"] != "stage" || newest["text"] != "Running the tests" ||
+		newest["stage"] != "tests" || newest["try"] != float64(2) || newest["actor"] != "tester" {
+		t.Fatalf("the newest line is %v", newest)
+	}
+	if at, _ := newest["at"].(string); at == "" {
+		t.Fatalf("the newest line has no at: %v", newest)
+	}
+	second, _ := ls[1].(map[string]any)
+	if second["text"] != "Read the plan" {
+		t.Fatalf("the second line is %v", second)
+	}
+	if _, ok := second["stage"]; ok {
+		t.Fatalf("a non-stage line carries stage: %v", second)
+	}
+	if _, ok := second["try"]; ok {
+		t.Fatalf("a non-stage line carries try: %v", second)
+	}
+}
+
+func TestWorkLinesArePagedOverHTTP(t *testing.T) {
+	h, _, _ := withStreamDemo(t)
+	var sb strings.Builder
+	for i := 1; i <= 5; i++ {
+		fmt.Fprintf(&sb, `{"agent_id": "a1", "kind": "output", "text": "line-%d"}`+"\n", i)
+	}
+	want(t, postStream(t, h, "demo", "S-1", sb.String()), http.StatusNoContent)
+	for _, c := range []struct {
+		query string
+		want  []string
+	}{
+		{"", []string{"line-5", "line-4", "line-3", "line-2", "line-1"}},
+		{"?limit=2", []string{"line-5", "line-4"}},
+		{"?offset=2&limit=2", []string{"line-3", "line-2"}},
+		{"?offset=99", nil},
+	} {
+		t.Run(c.query, func(t *testing.T) {
+			body := want(t, getStream(t, h, "demo", "S-1", c.query), http.StatusOK)
+			got := lineTexts(t, body["lines"])
+			if len(got) != len(c.want) {
+				t.Fatalf("read %v, want %v", got, c.want)
+			}
+			for i := range got {
+				if got[i] != c.want[i] {
+					t.Fatalf("read %v, want %v", got, c.want)
+				}
+			}
+		})
+	}
+}
+
+func TestBadPagingIsA400(t *testing.T) {
+	h, _, _ := withStreamDemo(t)
+	for _, q := range []string{
+		"?offset=x", "?offset=-1", "?offset=1.5", "?offset=0&offset=1",
+		"?limit=0", "?limit=1001", "?limit=x", "?limit=1&limit=2",
+	} {
+		w := getStream(t, h, "demo", "S-1", q)
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("%s answered %d, want 400; body %s", q, w.Code, w.Body)
+		}
+	}
+}
+
+func TestTheEmptyReadsOverHTTP(t *testing.T) {
+	h, b, _ := withStreamDemo(t)
+	// A story with no lines.
+	body := want(t, getStream(t, h, "demo", "S-2", ""), http.StatusOK)
+	if ls, _ := body["lines"].([]any); len(ls) != 0 {
+		t.Fatalf("a story with no lines read %v", body["lines"])
+	}
+	// A page past the end.
+	want(t, postStream(t, h, "demo", "S-1", streamLine+"\n"), http.StatusNoContent)
+	body = want(t, getStream(t, h, "demo", "S-1", "?offset=5"), http.StatusOK)
+	if ls, _ := body["lines"].([]any); len(ls) != 0 {
+		t.Fatalf("a page past the end read %v", body["lines"])
+	}
+	// A completed story reads empty.
+	if _, err := b.SetStatus("demo", "tester", "S-1", board.StatusChange{To: board.InReview}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.SetStatus("demo", "tester", "S-1", board.StatusChange{To: board.Merged}); err != nil {
+		t.Fatal(err)
+	}
+	body = want(t, getStream(t, h, "demo", "S-1", ""), http.StatusOK)
+	if ls, _ := body["lines"].([]any); len(ls) != 0 {
+		t.Fatalf("a completed story read %v", body["lines"])
+	}
+}
+
+func TestAnUnknownWorkspaceOrStoryIsA404OverHTTP(t *testing.T) {
+	h, _, _ := withStreamDemo(t)
+	want(t, getStream(t, h, "nope", "S-1", ""), http.StatusNotFound)
+	want(t, getStream(t, h, "demo", "S-99", ""), http.StatusNotFound)
+}
+
+func TestAReadSkipsATornLastLine(t *testing.T) {
+	h, _, dir := withStreamDemo(t)
+	want(t, postStream(t, h, "demo", "S-1", streamLine+"\n"), http.StatusNoContent)
+	f, err := os.OpenFile(filepath.Join(dir, "stream-demo-S-1"), os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(`{"agent_id": "a1", "kin`); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	body := want(t, getStream(t, h, "demo", "S-1", ""), http.StatusOK)
+	if got := lineTexts(t, body["lines"]); len(got) != 1 || got[0] != "Read the plan" {
+		t.Fatalf("read %v, want the one whole line", got)
+	}
 }
