@@ -132,6 +132,7 @@ type Board struct {
 	prefix        string
 	onChange      func(Change)
 	onAgents      func(AgentState)
+	onWorkLines   func(ws, id string, lines []WorkLine)
 	files         *files.Store
 	telegramToken string
 	// heartbeats is what every agent last said, in memory only: written from

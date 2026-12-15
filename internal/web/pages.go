@@ -15,6 +15,7 @@ import (
 func (s *site) routePages(mux *http.ServeMux) {
 	mux.HandleFunc("GET /w/{ws}", s.boardPage)
 	mux.HandleFunc("GET /w/{ws}/stories/{id}", s.storyPage)
+	mux.HandleFunc("GET /w/{ws}/stories/{id}/lines", s.storyLines)
 	mux.HandleFunc("GET /w/{ws}/phases", s.phasesPage)
 	mux.HandleFunc("GET /w/{ws}/phases/{n}", s.phasePage)
 	mux.HandleFunc("GET /w/{ws}/releases", s.releasesPage)

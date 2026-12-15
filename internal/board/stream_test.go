@@ -723,3 +723,43 @@ func TestHeartbeatsAreEmptyAfterARestart(t *testing.T) {
 		t.Fatalf("a restarted board kept %d heartbeats, want none until the next line", len(hs))
 	}
 }
+
+// An accepted batch is announced to the work-lines watcher: the workspace,
+// the story and the kept lines in the batch's order, with their secrets
+// already cut and the program and the time added.
+func TestAnAcceptedBatchAnnouncesItsKeptLines(t *testing.T) {
+	b, _, id := streamBoard(t)
+	var ws, story string
+	var got []board.WorkLine
+	b.OnWorkLines(func(w, s string, lines []board.WorkLine) {
+		ws, story, got = w, s, lines
+	})
+	body := streamGood + "\n" +
+		`{"agent_id":"a1","kind":"step","text":"call Bearer ` + streamKey + ` now"}` + "\n"
+	if err := b.PostWorkLines("demo", "prog", id, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	if ws != "demo" || story != id {
+		t.Fatalf("announced %q %q, want demo %s", ws, story, id)
+	}
+	if len(got) != 2 || got[0].Text != "Read the plan" || got[1].Text != "call Bearer  now" {
+		t.Fatalf("announced %+v", got)
+	}
+	if got[0].Actor != "prog" || got[0].At == "" || got[1].Actor != "prog" || got[1].At == "" {
+		t.Fatalf("the announced lines lack the program or the time: %+v", got)
+	}
+}
+
+// A refused batch keeps nothing and announces nothing.
+func TestARefusedBatchAnnouncesNoLines(t *testing.T) {
+	b, _, id := streamBoard(t)
+	announced := false
+	b.OnWorkLines(func(string, string, []board.WorkLine) { announced = true })
+	body := `{"agent_id":"a1","kind":"nonsense","text":"x"}` + "\n"
+	if err := b.PostWorkLines("demo", "prog", id, []byte(body)); err == nil {
+		t.Fatal("a bad kind was accepted")
+	}
+	if announced {
+		t.Fatal("a refused batch announced its lines")
+	}
+}

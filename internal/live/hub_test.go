@@ -247,3 +247,80 @@ func TestClosingEndsEveryWatcher(t *testing.T) {
 	stopB()
 	h.Publish(change("demo", "S-1"))
 }
+
+// Story-line watchers are keyed by workspace and story: a line of one
+// story never reaches a watcher of another.
+func TestWorkLinesReachOnlyTheStoryTheyWerePostedFor(t *testing.T) {
+	h := live.New()
+	a, stopA := h.SubscribeLines("demo", "S-1")
+	defer stopA()
+	same, stopSame := h.SubscribeLines("demo", "S-2")
+	defer stopSame()
+	other, stopOther := h.SubscribeLines("other", "S-1")
+	defer stopOther()
+
+	ls := []board.WorkLine{{AgentID: "a1", Kind: "step", Text: "Read the plan"}}
+	h.PublishLines("demo", "S-1", ls)
+	select {
+	case got := <-a:
+		if len(got) != 1 || got[0] != ls[0] {
+			t.Fatalf("got %+v, want %+v", got, ls)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no work line arrived")
+	}
+	for _, ch := range []<-chan []board.WorkLine{same, other} {
+		select {
+		case got := <-ch:
+			t.Fatalf("a watcher of another story got %+v", got)
+		default:
+		}
+	}
+}
+
+// A stopped story-line watcher hears nothing more, and stopping twice is
+// harmless.
+func TestAStoppedStoryLinesWatcherHearsNothingMore(t *testing.T) {
+	h := live.New()
+	ch, stop := h.SubscribeLines("demo", "S-1")
+	stop()
+	stop()
+	h.PublishLines("demo", "S-1", []board.WorkLine{{AgentID: "a1"}})
+	if _, ok := <-ch; ok {
+		t.Fatal("a stopped watcher got a work line")
+	}
+}
+
+// A story-line watcher that falls behind is dropped, so a post never waits;
+// the page reconnects and catches up from the read route.
+func TestAFallingBehindStoryLinesWatcherIsDropped(t *testing.T) {
+	h := live.New()
+	slow, stopSlow := h.SubscribeLines("demo", "S-1")
+	defer stopSlow()
+	ls := []board.WorkLine{{AgentID: "a1"}}
+	for range live.Buffer {
+		h.PublishLines("demo", "S-1", ls) // nobody reads: the buffer fills
+	}
+	h.PublishLines("demo", "S-1", ls) // one past the buffer: dropped, the channel closes
+	for range live.Buffer {
+		if _, ok := <-slow; !ok {
+			t.Fatal("the watcher was dropped inside its buffer")
+		}
+	}
+	if _, ok := <-slow; ok {
+		t.Fatal("the watcher that fell behind was kept")
+	}
+}
+
+// Closing ends the story-line watchers with the rest, and publishing after
+// it does nothing.
+func TestClosingEndsStoryLinesWatchers(t *testing.T) {
+	h := live.New()
+	ch, stop := h.SubscribeLines("demo", "S-1")
+	h.Close()
+	if _, ok := <-ch; ok {
+		t.Fatal("a story-line watcher was kept")
+	}
+	stop() // stopping after closing is harmless
+	h.PublishLines("demo", "S-1", nil)
+}

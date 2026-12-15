@@ -336,6 +336,8 @@ func serve(cfg config) error {
 	})
 	// The company feed's pages see every agent's state through the same hub.
 	b.OnAgents(hub.PublishAgent)
+	// A page watching one story hears its accepted work lines through it too.
+	b.OnWorkLines(hub.PublishLines)
 	// A program that has been gone for 15 minutes has its stories returned
 	// to the backlog. Stopping the server ends every stream, which is not a
 	// program going away. Shutdown hooks run in no set order, but a timer set

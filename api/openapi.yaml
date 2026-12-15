@@ -7,7 +7,9 @@ info:
     A Kanban board for agentic projects. Every route under /v1, and the MCP
     server at /mcp, requires a bearer token issued with `backpack token
     create --actor <name>`; the one exception is GitHub's webhook, which is
-    signed instead.
+    signed instead. The pages for people — signing in, the board and story
+    pages, and their Server-Sent Events streams, such as the one carrying a
+    single story's work lines — are deliberately not part of this spec.
 servers:
   - url: http://localhost:8780
     description: Local development
