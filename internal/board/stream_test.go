@@ -204,17 +204,24 @@ func TestTwoBatchesAtOnceAreBothKeptWhole(t *testing.T) {
 	}
 }
 
-// tornEnd appends bytes that a write left half-written, with no newline.
+// tornEnd appends bytes that a write left half-written, with no newline, to
+// the story's work-lines file (its record beside it is left alone).
 func tornEnd(t *testing.T, dir string, data string) {
 	t.Helper()
 	es, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(es) != 1 {
-		t.Fatalf("%d files in the files directory, want 1", len(es))
+	var name string
+	for _, e := range es {
+		if strings.HasPrefix(e.Name(), "stream-") {
+			name = e.Name()
+		}
 	}
-	f, err := os.OpenFile(filepath.Join(dir, es[0].Name()), os.O_WRONLY|os.O_APPEND, 0o600)
+	if name == "" {
+		t.Fatal("no work-lines file in the files directory")
+	}
+	f, err := os.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -421,14 +428,22 @@ func TestALongBuildKeepsOnlyTheLatestMiBOfALineStory(t *testing.T) {
 	if last := ls[len(ls)-1].Text; !strings.HasPrefix(last, "line-1499-") {
 		t.Fatalf("the newest kept line is %q, want the line just posted", last)
 	}
+	// The directory holds the story's two files — its lines and the record
+	// beside them — so the trim left no temporary copy behind.
 	es, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(es) != 1 {
-		t.Fatalf("%d files in the files directory, want 1", len(es))
+	if len(es) != 2 {
+		t.Fatalf("%d files in the files directory, want the story's lines and its record", len(es))
 	}
-	st, err := os.Stat(filepath.Join(dir, es[0].Name()))
+	var name string
+	for _, e := range es {
+		if strings.HasPrefix(e.Name(), "stream-") {
+			name = e.Name()
+		}
+	}
+	st, err := os.Stat(filepath.Join(dir, name))
 	if err != nil {
 		t.Fatal(err)
 	}

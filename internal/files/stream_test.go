@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -265,11 +266,92 @@ func TestAFailedTrimLeavesTheOldFileWhole(t *testing.T) {
 	if !bytes.Equal(data, want) {
 		t.Fatal("the failed trim changed the old file: it must stay whole")
 	}
+	// The directory holds exactly the story's two files — its lines and the
+	// record beside them — so a failed trim left no temporary copy behind.
 	es, err := os.ReadDir(s.dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(es) != 1 {
-		t.Fatalf("%d files in the directory, want just the story's: a failed trim left one behind", len(es))
+	if len(es) != 2 {
+		t.Fatalf("%d files in the directory, want the story's lines and its record: a failed trim left one behind", len(es))
+	}
+}
+
+// --- S-127: a small record of the work is kept beside the lines ---
+
+func TestTheRecordCountsEveryLineEverAppended(t *testing.T) {
+	dir := t.TempDir()
+	s, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ReadStreamRecord("demo", "S-1"); err == nil {
+		t.Fatal("a story with no record answered a count")
+	}
+	if err := s.AppendWorkLines("demo", "S-1", []byte("{\"a\":1}\n{\"a\":2}\n")); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.ReadStreamRecord("demo", "S-1"); err != nil || n != 2 {
+		t.Fatalf("record = %d, %v; want 2", n, err)
+	}
+	// The record survives a restart: a new store over the same directory
+	// reads it and adds to it.
+	s2, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s2.AppendWorkLines("demo", "S-1", []byte("{\"a\":3}\n")); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s2.ReadStreamRecord("demo", "S-1"); err != nil || n != 3 {
+		t.Fatalf("record after a restart = %d, %v; want 3", n, err)
+	}
+}
+
+func TestABrokenRecordIsAnError(t *testing.T) {
+	dir := t.TempDir()
+	s, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendWorkLines("demo", "S-1", []byte("{\"a\":1}\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "streamrec-demo-S-1"), []byte("{oops"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ReadStreamRecord("demo", "S-1"); err == nil {
+		t.Fatal("a broken record answered a count")
+	}
+}
+
+func TestDeleteWorkLinesRemovesTheFileAndTheRecord(t *testing.T) {
+	dir := t.TempDir()
+	s, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendWorkLines("demo", "S-1", []byte("{\"a\":1}\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteWorkLines("demo", "S-1"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := s.ReadWorkLines("demo", "S-1")
+	if err != nil || len(data) != 0 {
+		t.Fatalf("read after delete = %q, %v; want empty, no error", data, err)
+	}
+	if _, err := s.ReadStreamRecord("demo", "S-1"); err == nil {
+		t.Fatal("the record survived the delete")
+	}
+	if err := s.DeleteWorkLines("demo", "S-1"); err != nil {
+		t.Fatalf("a delete of what is already gone is an error: %v", err)
+	}
+	es, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(es) != 0 {
+		t.Fatalf("%d files left, want none", len(es))
 	}
 }

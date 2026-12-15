@@ -2,6 +2,7 @@ package board
 
 import (
 	"fmt"
+	"log"
 	"slices"
 	"strings"
 )
@@ -174,7 +175,12 @@ func (c StatusChange) check() error {
 
 // SetStatus moves a story to another column and logs the change. A blocked
 // story starts only with a workaround, which is logged as a decision, and is
-// never merged. A story is closed only when nothing depends on it.
+// never merged. A story is closed only when nothing depends on it. A move
+// that first completes the story (merged or closed, and not already
+// complete) summarises its work lines in the log — one note by Backpack, in
+// the same query as the move — and removes the story's files after the move
+// commits; a delete that fails is left for the next start. A read of the
+// lines or their record that fails never stops the story completing.
 func (b *Board) SetStatus(ws, actor, id string, c StatusChange) (_ Story, err error) {
 	defer func() { b.changed(err, Change{ws, KindStory, id}) }()
 	if err := c.check(); err != nil {
@@ -183,6 +189,24 @@ func (b *Board) SetStatus(ws, actor, id string, c StatusChange) (_ Story, err er
 	g, err := b.workspace(ws)
 	if err != nil {
 		return Story{}, err
+	}
+	// A move that first completes the story summarises its work lines, in the
+	// query below, when it has any. The lines and their record are read before
+	// the query: a refused move is read-only here, and its files and log stay
+	// untouched.
+	var summary string
+	remove := false
+	if (c.To == Merged || c.To == Closed) && b.files != nil {
+		if data, err := b.files.ReadWorkLines(ws, id); err == nil && len(data) > 0 {
+			remove = true
+			appended, recordOK := 0, true
+			if n, err := b.files.ReadStreamRecord(ws, id); err == nil {
+				appended = n
+			} else {
+				recordOK = false
+			}
+			summary = buildStreamSummary(data, appended, recordOK)
+		}
 	}
 	res, err := g.Query(`
 		MATCH (w:Workspace), (s:Story {id: $id})
@@ -219,6 +243,14 @@ func (b *Board) SetStatus(ws, actor, id string, c StatusChange) (_ Story, err er
 			WHEN $workaround <> '' AND size(waiting) = 0 THEN 'not blocked'
 			WHEN from = 'backlog' AND $to = 'in_progress' AND size(waiting) > 0 AND $workaround = '' THEN 'blocked'
 		END AS violation
+		// A summary rides the move only when it first completes the story:
+		// merged or closed, and not already complete, so a later merge into
+		// main brings no second summary. A workaround never rides with it (a
+		// workaround starts a story, a summary completes one); a withdrawn
+		// open question can, and takes the id after it.
+		WITH w, s, waiting, dependents, from, n, rname, target, starts, after, withdraw, violation,
+			violation IS NULL AND $summary IS NOT NULL AND $to IN ['merged', 'closed']
+				AND NOT from IN ['merged', 'closed'] AS summarise
 		FOREACH (_ IN CASE WHEN violation IS NULL THEN [1] ELSE [] END |
 			SET s.status = $to,
 				s.checks_failed = null,
@@ -238,6 +270,7 @@ func (b *Board) SetStatus(ws, actor, id string, c StatusChange) (_ Story, err er
 				s.taken_by = CASE WHEN $take THEN $actor END,
 				s.q_state = CASE WHEN withdraw THEN 'withdrawn' ELSE s.q_state END,
 				w.next_log = n + CASE WHEN $workaround = '' THEN 1 ELSE 2 END + CASE WHEN withdraw THEN 1 ELSE 0 END
+				+ CASE WHEN summarise THEN 1 ELSE 0 END
 			CREATE (s)-[:LOGGED]->(:LogEntry {id: 'L-' + toString(n), at: $now, actor: $actor, kind: 'status',
 				from: from, to: $to, reason: $reason, branch: $branch, pr_url: $pr, commit: $commit,
 				into: CASE WHEN $to = 'merged' THEN target END})
@@ -248,11 +281,15 @@ func (b *Board) SetStatus(ws, actor, id string, c StatusChange) (_ Story, err er
 				CREATE (s)-[:LOGGED]->(:LogEntry {id: 'L-' + toString(n + 1), at: $now, actor: $actor,
 					kind: 'decision', reason: $workaround, text: 'Started while blocked by ' +
 					reduce(t = '', x IN waiting | t + CASE WHEN t = '' THEN '' ELSE ', ' END + x)})))
+			FOREACH (__ IN CASE WHEN summarise THEN [1] ELSE [] END |
+				CREATE (s)-[:LOGGED]->(:LogEntry {id: 'L-' + toString(n + 1 + CASE WHEN withdraw THEN 1 ELSE 0 END),
+					at: $now, actor: 'backpack', kind: 'note', text: $summary}))
 		RETURN violation, from, rname, s.held_from AS held_from, waiting, dependents, starts, after, s.into AS into, s.taken_by AS holder`,
 		map[string]any{
 			"id": id, "to": c.To, "moves": moves, "complete": complete, "actor": actor, "now": now(),
 			"reason": orNull(c.Reason), "branch": orNull(c.Branch), "pr": orNull(c.PRURL), "commit": orNull(c.Commit), "into": orNull(c.Into),
 			"workaround": c.Workaround, "take": c.Take, "expect_pr": orNull(c.expectPR),
+			"summary": orNull(summary),
 		}, nil)
 	if err != nil {
 		return Story{}, fmt.Errorf("set status: %w", err)
@@ -264,6 +301,13 @@ func (b *Board) SetStatus(ws, actor, id string, c StatusChange) (_ Story, err er
 	from := str(r, "from")
 	switch str(r, "violation") {
 	case "":
+		if remove {
+			if err := b.files.DeleteWorkLines(ws, id); err != nil {
+				// The move is made whatever the delete: the files are removed
+				// at the next start, and the story reads empty regardless.
+				log.Printf("board: remove %s's work lines in %s: %v", id, ws, err)
+			}
+		}
 		return story(g, id)
 	case "pr changed":
 		return Story{}, refuse(Conflict, "%s no longer has pull request %s", id, c.expectPR)

@@ -2,7 +2,8 @@
 // a random 128-bit key. It knows nothing of names, types or workspaces: the
 // graph holds those, and the key links the two. Work-line files (stream.go)
 // are the exception: one file per story, named after the workspace and the
-// story, still knowing nothing of the lines themselves.
+// story, with a small summary record beside it, still knowing nothing of the
+// lines themselves.
 package files
 
 import (
