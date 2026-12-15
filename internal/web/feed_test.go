@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/lioneljmorrison/backpack/internal/board"
 	"github.com/lioneljmorrison/backpack/internal/falkor/falkortest"
+	filestore "github.com/lioneljmorrison/backpack/internal/files"
 	"github.com/lioneljmorrison/backpack/internal/live"
 )
 
@@ -23,8 +25,223 @@ func feedSite(t *testing.T) (http.Handler, *board.Board, *live.Hub) {
 	}
 	hub := live.New()
 	b.OnChange(hub.Publish)
+	b.OnAgents(hub.PublishAgent)
 	must[board.Workspace](t)(b.CreateWorkspace("tester", board.Workspace{Slug: "demo", Name: "Demo"}))
 	return New(known, b, nil, hub), b, hub
+}
+
+// workLine is one kept line of a1's, as a program posts it.
+const workLine = `{"agent_id":"a1","kind":"step","text":"Read the plan"}`
+
+// nextEvent waits for the next event on the stream and answers its name and
+// data. Pings and other comment lines are skipped.
+func nextEvent(t *testing.T, lines <-chan string) (string, string) {
+	t.Helper()
+	deadline := time.After(2 * time.Second)
+	event := ""
+	for {
+		select {
+		case l, ok := <-lines:
+			if !ok {
+				t.Fatal("the stream ended")
+			}
+			if name, ok := strings.CutPrefix(l, "event: "); ok {
+				event = name
+				continue
+			}
+			if d, ok := strings.CutPrefix(l, "data: "); ok {
+				return event, d
+			}
+		case <-deadline:
+			t.Fatal("no event arrived")
+		}
+	}
+}
+
+// openAgents consumes the connection's opening message: every agent's state.
+func openAgents(t *testing.T, lines <-chan string) {
+	t.Helper()
+	if ev, _ := nextEvent(t, lines); ev != "agents" {
+		t.Fatalf("the feed opened with %q, want agents", ev)
+	}
+}
+
+// feedStaff gives the board a files directory and "prog" a roster of two
+// agents.
+func feedStaff(t *testing.T, b *board.Board) {
+	t.Helper()
+	s, err := filestore.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.SetFiles(s)
+	if err := b.SetStaff("prog", []board.Agent{
+		{ID: "a1", Name: "Alice", Role: "agent"},
+		{ID: "a2", Name: "Bob", Role: "agent"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// heldStoryIn gives "prog" a story in ws that it holds, answering its id.
+func heldStoryIn(t *testing.T, b *board.Board, ws, title string) string {
+	t.Helper()
+	s := must[board.Story](t)(b.AddStory(ws, "tester", board.NewStory{Title: title}))
+	mark := true
+	if _, err := b.UpdateStory(ws, "tester", s.ID, board.StoryPatch{AutoBuild: &mark}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.SetStatus(ws, "prog", s.ID, board.StatusChange{To: board.InProgress, Take: true}); err != nil {
+		t.Fatal(err)
+	}
+	return s.ID
+}
+
+// The feed opens with every agent's state: the staff details and the
+// heartbeat, whole, before any change arrives.
+func TestTheCompanyFeedOpensWithEveryAgentsState(t *testing.T) {
+	h, b := withDemo(t)
+	feedStaff(t, b)
+	id := heldStoryIn(t, b, "demo", "Watched")
+	if err := b.PostWorkLines("demo", "prog", id, []byte(workLine+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close) // after the stream is closed: cleanups run last first
+	lines := watch(t, srv, "/events", "bp_good")
+
+	ev, data := nextEvent(t, lines)
+	if ev != "agents" {
+		t.Fatalf("event %q, want agents", ev)
+	}
+	var states []board.AgentState
+	if err := json.Unmarshal([]byte(data), &states); err != nil {
+		t.Fatal(err)
+	}
+	if len(states) != 2 {
+		t.Fatalf("answered %d agents, want 2", len(states))
+	}
+	if a1 := states[0]; a1.Actor != "prog" || a1.AgentID != "a1" || a1.Name != "Alice" ||
+		a1.Workspace != "demo" || a1.Story != id || a1.Text != "Read the plan" || a1.Lines != 0 {
+		t.Fatalf("a1's state is %+v", a1)
+	}
+	if a2 := states[1]; a2.AgentID != "a2" || a2.Name != "Bob" || a2.Story != "" || a2.Text != "" {
+		t.Fatalf("a2's state is %+v", a2)
+	}
+}
+
+// An accepted batch carries one update per agent it touched, with the
+// agent's latest line only — never the whole stream — and the number of the
+// batch's lines that were its.
+func TestAnAcceptedBatchCarriesOneAgentUpdateWithItsLatestLine(t *testing.T) {
+	h, b := withDemo(t)
+	feedStaff(t, b)
+	id := heldStoryIn(t, b, "demo", "Watched")
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close) // after the stream is closed: cleanups run last first
+	lines := watch(t, srv, "/events", "bp_good")
+	openAgents(t, lines)
+
+	body := workLine + "\n" + `{"agent_id":"a1","kind":"step","text":"Wrote the tests"}` + "\n"
+	if err := b.PostWorkLines("demo", "prog", id, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	ev, data := nextEvent(t, lines)
+	if ev != "agent" {
+		t.Fatalf("event %q, want agent", ev)
+	}
+	var st board.AgentState
+	if err := json.Unmarshal([]byte(data), &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.Actor != "prog" || st.AgentID != "a1" || st.Name != "Alice" || st.Workspace != "demo" ||
+		st.Story != id || st.Text != "Wrote the tests" || st.Lines != 2 {
+		t.Fatalf("the update is %+v", st)
+	}
+	// Only the latest line travels: nothing more arrives for the batch.
+	deadline := time.After(300 * time.Millisecond)
+	for {
+		select {
+		case l, ok := <-lines:
+			if !ok {
+				t.Fatal("the stream ended")
+			}
+			if strings.HasPrefix(l, "data:") {
+				t.Fatalf("the batch flooded the feed: %q", l)
+			}
+		case <-deadline:
+			return
+		}
+	}
+}
+
+// A staff change carries one update per agent of the new roster, in the
+// roster's order, with the staff details.
+func TestAStaffChangeCarriesAnUpdatePerAgent(t *testing.T) {
+	h, b := withDemo(t)
+	feedStaff(t, b)
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close) // after the stream is closed: cleanups run last first
+	lines := watch(t, srv, "/events", "bp_good")
+	openAgents(t, lines)
+
+	if err := b.SetStaff("prog", []board.Agent{
+		{ID: "a1", Name: "Alice", Role: "lead"},
+		{ID: "a3", Name: "Cara", Role: "agent"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []struct{ id, name, role string }{
+		{"a1", "Alice", "lead"},
+		{"a3", "Cara", "agent"},
+	} {
+		ev, data := nextEvent(t, lines)
+		if ev != "agent" {
+			t.Fatalf("event %q, want agent", ev)
+		}
+		var st board.AgentState
+		if err := json.Unmarshal([]byte(data), &st); err != nil {
+			t.Fatal(err)
+		}
+		if st.Actor != "prog" || st.AgentID != want.id || st.Name != want.name ||
+			st.Role != want.role || st.Lines != 0 {
+			t.Fatalf("the update is %+v, want %s's", st, want.id)
+		}
+	}
+}
+
+// An agent whose story is in a workspace the connection does not carry is
+// shown without naming the story. (Tokens are not scoped to workspaces
+// today, so the closest real case is a workspace the feed never watches:
+// one created after the page connected.)
+func TestAnAgentsStoryInTheFeedDoesNotCarryIsNotNamed(t *testing.T) {
+	h, b := withDemo(t)
+	feedStaff(t, b)
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close) // after the stream is closed: cleanups run last first
+	lines := watch(t, srv, "/events", "bp_good")
+	openAgents(t, lines)
+
+	must[board.Workspace](t)(b.CreateWorkspace("tester", board.Workspace{Slug: "late", Name: "Late"}))
+	id := heldStoryIn(t, b, "late", "Elsewhere")
+	if err := b.PostWorkLines("late", "prog", id, []byte(workLine+"\n")); err != nil {
+		t.Fatal(err)
+	}
+
+	ev, data := nextEvent(t, lines)
+	if ev != "agent" {
+		t.Fatalf("event %q, want agent", ev)
+	}
+	var st board.AgentState
+	if err := json.Unmarshal([]byte(data), &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.Actor != "prog" || st.AgentID != "a1" || st.Name != "Alice" || st.Text != "Read the plan" {
+		t.Fatalf("the agent was not shown: %+v", st)
+	}
+	if st.Story != "" {
+		t.Fatalf("the update named a story of a workspace the feed does not carry: %+v", st)
+	}
 }
 
 func TestTheCompanyFeedNeedsSigningIn(t *testing.T) {
@@ -43,6 +260,7 @@ func TestTheCompanyFeedCarriesAChangeFromEveryWorkspace(t *testing.T) {
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close) // after the stream is closed: cleanups run last first
 	lines := watch(t, srv, "/events", "bp_good")
+	openAgents(t, lines) // the feed opens with every agent's state
 
 	must[board.Story](t)(b.AddStory("other", "tester", board.NewStory{Title: "Elsewhere"}))
 	if got, want := nextData(t, lines), `{"workspace":"other","kind":"story","id":"S-1"}`; got != want {
@@ -62,6 +280,7 @@ func TestTheCompanyFeedIgnoresAWorkspaceCreatedAfterConnecting(t *testing.T) {
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close) // after the stream is closed: cleanups run last first
 	lines := watch(t, srv, "/events", "bp_good")
+	openAgents(t, lines) // the feed opens with every agent's state
 
 	must[board.Workspace](t)(b.CreateWorkspace("tester", board.Workspace{Slug: "late", Name: "Late"}))
 	must[board.Story](t)(b.AddStory("late", "tester", board.NewStory{Title: "Too late"}))
@@ -91,6 +310,7 @@ func TestAWorkspaceCreatedWhileConnectedIsCarriedAfterReconnecting(t *testing.T)
 	must[board.Workspace](t)(b.CreateWorkspace("tester", board.Workspace{Slug: "late", Name: "Late"}))
 
 	second := watch(t, srv, "/events", "bp_good") // reconnecting
+	openAgents(t, second)                         // the feed opens with every agent's state
 	must[board.Story](t)(b.AddStory("late", "tester", board.NewStory{Title: "Now seen"}))
 	if got, want := nextData(t, second), `{"workspace":"late","kind":"story","id":"S-1"}`; got != want {
 		t.Fatalf("data %s, want %s", got, want)

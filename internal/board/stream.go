@@ -131,8 +131,9 @@ func cutStreamLength(s string) string {
 // whole batch and keeps nothing. Backpack adds the program and the time to
 // every line, and appends the batch to the story's file in one write, so two
 // batches at once are each kept whole. Every kept line is also its agent's
-// heartbeat (see Heartbeats); a refused batch keeps nothing and touches no
-// heartbeat.
+// heartbeat (see Heartbeats), and the kept batch announces each agent it
+// touched (see OnAgents); a refused batch keeps nothing, touches no
+// heartbeat and announces nothing.
 func (b *Board) PostWorkLines(ws, actor, id string, body []byte) error {
 	if len(body) > MaxStreamBatch {
 		return refuse(TooLarge, "a batch is at most %d KiB", MaxStreamBatch>>10)
@@ -157,9 +158,13 @@ func (b *Board) PostWorkLines(ws, actor, id string, body []byte) error {
 		!(status == InReview && movedBy == actor) {
 		return refuse(Conflict, "%s is not held by %s", id, actor)
 	}
-	staff, err := b.staffIDs(actor)
+	roster, err := b.roster(actor)
 	if err != nil {
 		return err
+	}
+	staff := make(map[string]bool, len(roster))
+	for _, a := range roster {
+		staff[a.ID] = true
 	}
 	lines, err := parseStreamBatch(body, staff, b.telegramToken)
 	if err != nil {
@@ -178,8 +183,10 @@ func (b *Board) PostWorkLines(ws, actor, id string, body []byte) error {
 	}
 	// Every kept line is its agent's heartbeat. A refused batch never got
 	// here, so it cannot have touched one, and the board itself is not
-	// touched: the heartbeat is only what the board knows.
+	// touched: the heartbeat is only what the board knows. The accepted
+	// batch then announces each agent it touched to the live feed.
 	b.recordHeartbeats(ws, id, actor, lines, at)
+	b.announceHeartbeats(actor, roster, lines)
 	return nil
 }
 

@@ -32,6 +32,7 @@ func newSiteWith(t *testing.T, lookup auth.LookupFunc) (http.Handler, *board.Boa
 	}
 	hub := live.New()
 	b.OnChange(hub.Publish)
+	b.OnAgents(hub.PublishAgent)
 	return New(lookup, b, nil, hub), b
 }
 
