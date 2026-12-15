@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -132,12 +133,17 @@ type Board struct {
 	onChange      func(Change)
 	files         *files.Store
 	telegramToken string
+	// heartbeats is what every agent last said, in memory only: written from
+	// request handlers, read from the live feed and the pages.
+	heartbeatsMu sync.Mutex
+	heartbeats   map[heartbeatKey]Heartbeat
 }
 
 // New opens the board and brings every registered workspace's graph up to
 // the current migration.
 func New(db *falkordb.FalkorDB, systemGraph, workspacePrefix string) (*Board, error) {
-	b := &Board{db: db, system: db.SelectGraph(systemGraph), prefix: workspacePrefix}
+	b := &Board{db: db, system: db.SelectGraph(systemGraph), prefix: workspacePrefix,
+		heartbeats: map[heartbeatKey]Heartbeat{}}
 	// A read-only query on a graph that does not exist yet is an error.
 	if _, err := b.system.Query("RETURN 1", nil, nil); err != nil {
 		return nil, fmt.Errorf("open system graph: %w", err)

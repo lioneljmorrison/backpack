@@ -5,12 +5,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/lioneljmorrison/backpack/internal/board"
+	"github.com/lioneljmorrison/backpack/internal/falkor/falkortest"
 )
 
 // streamBoard is a board with workspace "demo", a files directory, a staff
@@ -555,5 +557,154 @@ func TestAReadPageSkipsATornLastLine(t *testing.T) {
 	}
 	if len(ls) != 2 || ls[0].Text != "second" || ls[1].Text != "first" {
 		t.Fatalf("read %+v, want the 2 whole ones newest first", ls)
+	}
+}
+
+// --- S-126: every work line is a heartbeat ---
+
+// heartbeatOf answers the heartbeat of one of streamBoard's agents, failing
+// the test when the agent has none.
+func heartbeatOf(t *testing.T, b *board.Board, agent string) board.Heartbeat {
+	t.Helper()
+	for _, h := range b.Heartbeats() {
+		if h.AgentID == agent {
+			return h
+		}
+	}
+	t.Fatalf("agent %q has no heartbeat", agent)
+	return board.Heartbeat{}
+}
+
+func TestEveryKeptLineIsThatAgentsHeartbeat(t *testing.T) {
+	b, _, id := streamBoard(t)
+	body := streamGood + "\n" +
+		`{"agent_id":"a2","kind":"stage","text":"Running the tests","stage":"tests","try":2}` + "\n"
+	if err := b.PostWorkLines("demo", "prog", id, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	hs := b.Heartbeats()
+	if len(hs) != 2 {
+		t.Fatalf("kept %d heartbeats, want 2", len(hs))
+	}
+	if hs[0].Actor != "prog" || hs[0].AgentID != "a1" || hs[0].Workspace != "demo" || hs[0].Story != id ||
+		hs[0].Text != "Read the plan" || hs[0].Stage != "" || hs[0].Try != 0 {
+		t.Fatalf("a1's heartbeat is %+v", hs[0])
+	}
+	if _, err := time.Parse(time.RFC3339, hs[0].At); err != nil {
+		t.Fatalf("a1's heartbeat at %q: %v", hs[0].At, err)
+	}
+	if h := heartbeatOf(t, b, "a2"); h.Story != id || h.Text != "Running the tests" ||
+		h.Stage != "tests" || h.Try != 2 {
+		t.Fatalf("a2's heartbeat is %+v", h)
+	}
+	// The board never moves: posting lines leaves the story where it was.
+	s, err := b.Story("demo", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Status != board.InProgress || s.TakenBy != "prog" {
+		t.Fatalf("posting lines moved the story: status %q, holder %q", s.Status, s.TakenBy)
+	}
+}
+
+func TestAHeartbeatKeepsItsStageUntilTheStoryChanges(t *testing.T) {
+	b, _, id := streamBoard(t)
+	other := marked(t, b, "Other")
+	if _, err := take(b, "prog", other.ID); err != nil {
+		t.Fatal(err)
+	}
+	stage := `{"agent_id":"a1","kind":"stage","text":"Writing the tests","stage":"tests","try":2}` + "\n"
+	step := `{"agent_id":"a1","kind":"step","text":"Running them"}` + "\n"
+	if err := b.PostWorkLines("demo", "prog", id, []byte(stage)); err != nil {
+		t.Fatal(err)
+	}
+	// still_running counts as a line and changes nothing else.
+	running := `{"agent_id":"a1","kind":"still_running","text":"Still building"}` + "\n"
+	if err := b.PostWorkLines("demo", "prog", id, []byte(running)); err != nil {
+		t.Fatal(err)
+	}
+	if h := heartbeatOf(t, b, "a1"); h.Story != id || h.Stage != "tests" || h.Try != 2 ||
+		h.Text != "Still building" {
+		t.Fatalf("after still_running the heartbeat is %+v, want the stage and try kept", h)
+	}
+	// A line about a different story starts the stage and try empty.
+	if err := b.PostWorkLines("demo", "prog", other.ID, []byte(step)); err != nil {
+		t.Fatal(err)
+	}
+	if h := heartbeatOf(t, b, "a1"); h.Story != other.ID || h.Stage != "" || h.Try != 0 ||
+		h.Text != "Running them" {
+		t.Fatalf("after moving to another story the heartbeat is %+v", h)
+	}
+	// A stage line on the new story sets them again.
+	again := `{"agent_id":"a1","kind":"stage","text":"Writing the build","stage":"build","try":1}` + "\n"
+	if err := b.PostWorkLines("demo", "prog", other.ID, []byte(again)); err != nil {
+		t.Fatal(err)
+	}
+	if h := heartbeatOf(t, b, "a1"); h.Story != other.ID || h.Stage != "build" || h.Try != 1 {
+		t.Fatalf("after a stage line on the new story the heartbeat is %+v", h)
+	}
+}
+
+func TestARefusedBatchChangesNoHeartbeat(t *testing.T) {
+	b, _, id := streamBoard(t)
+	other := addStory(t, b, board.NewStory{Title: "Other"}) // a story prog does not hold
+	stage := `{"agent_id":"a1","kind":"stage","text":"Writing the tests","stage":"tests","try":2}` + "\n"
+	if err := b.PostWorkLines("demo", "prog", id, []byte(stage)); err != nil {
+		t.Fatal(err)
+	}
+	before := b.Heartbeats()
+	for _, c := range []struct {
+		name, ws, story, body string
+		want                  board.Kind
+	}{
+		{"a batch with a bad line", "demo", id, streamGood + "\n{oops", board.Invalid},
+		{"a story the program does not hold", "demo", other.ID, streamGood + "\n", board.Conflict},
+		{"an unknown workspace", "nope", id, streamGood + "\n", board.NotFound},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			err := b.PostWorkLines(c.ws, "prog", c.story, []byte(c.body))
+			wantKind(t, err, c.want)
+			if after := b.Heartbeats(); !reflect.DeepEqual(before, after) {
+				t.Fatalf("a refused batch changed the heartbeats:\nbefore %+v\nafter %+v", before, after)
+			}
+		})
+	}
+}
+
+func TestHeartbeatsAreEmptyAfterARestart(t *testing.T) {
+	db, prefix := falkortest.Prefix(t)
+	open := func() *board.Board {
+		t.Helper()
+		b, err := board.New(db, prefix+"system", prefix+"ws:")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	b := open()
+	if _, err := b.CreateWorkspace(actor, board.Workspace{Slug: "demo", Name: "Demo"}); err != nil {
+		t.Fatal(err)
+	}
+	if hs := b.Heartbeats(); len(hs) != 0 {
+		t.Fatalf("a board that never saw a line kept %d heartbeats, want none", len(hs))
+	}
+	withFiles(t, b)
+	if err := b.SetStaff("prog", []board.Agent{{ID: "a1", Name: "Alice", Role: "agent"}}); err != nil {
+		t.Fatal(err)
+	}
+	s := marked(t, b, "Stream")
+	if _, err := take(b, "prog", s.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.PostWorkLines("demo", "prog", s.ID, []byte(streamGood+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	if len(b.Heartbeats()) != 1 {
+		t.Fatal("the line was not kept as a heartbeat")
+	}
+	// A second board over the same database, as a restart would give: the
+	// heartbeats live in memory only, so they are empty until the next line.
+	if hs := open().Heartbeats(); len(hs) != 0 {
+		t.Fatalf("a restarted board kept %d heartbeats, want none until the next line", len(hs))
 	}
 }

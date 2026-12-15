@@ -580,8 +580,17 @@ lines can be read back (S-125): any signed-in caller pages through them
 newest first with `GET` on the same path, `offset` and `limit` choosing the
 page (a whole number, in range, given at most once; otherwise a 400). A
 story with no lines, a page past the end and a completed story all answer an
-empty list, and a line a write left half-written is skipped. Not built
-on this slice yet: the heartbeat a line gives.
+empty list, and a line a write left half-written is skipped. Every kept
+line is also a heartbeat for its agent (S-126): the board remembers, in
+memory only, for every agent of every program, when it last sent a line,
+what it said, and the story, stage and try it is on. A stage line sets the
+stage and the try, and a line about a different story starts them empty;
+`still_running` counts as a line and changes nothing else. A refused
+batch keeps nothing and touches no heartbeat, and posting lines never
+moves the board. The heartbeats are empty after a restart until an
+agent's next line, and the board answers them with a read — no route —
+for the live feed and the pages, so they can tell a working agent from a
+hung one.
 
 ## How it will be built
 
