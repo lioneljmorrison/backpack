@@ -396,3 +396,41 @@ func TestALineOfExactlyTheLimitIsKeptWhole(t *testing.T) {
 		t.Fatal("a line of exactly the limit was changed")
 	}
 }
+
+// --- S-124: a story keeps only its latest 1 MiB of work lines ---
+
+func TestALongBuildKeepsOnlyTheLatestMiBOfALineStory(t *testing.T) {
+	b, dir, id := streamBoard(t)
+	const batches, per = 15, 100 // 1500 lines of about 1 KiB each pass 1 MiB
+	for i := 0; i < batches; i++ {
+		var sb strings.Builder
+		for j := range per {
+			n := i*per + j
+			fmt.Fprintf(&sb, `{"agent_id":"a1","kind":"output","text":"line-%04d-%s"}`+"\n", n, strings.Repeat("x", 900))
+		}
+		if err := b.PostWorkLines("demo", "prog", id, []byte(sb.String())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ls := streamLines(t, b, id)
+	if len(ls) == 0 || len(ls) >= batches*per {
+		t.Fatalf("kept %d lines, want some, and fewer than the %d posted", len(ls), batches*per)
+	}
+	if last := ls[len(ls)-1].Text; !strings.HasPrefix(last, "line-1499-") {
+		t.Fatalf("the newest kept line is %q, want the line just posted", last)
+	}
+	es, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(es) != 1 {
+		t.Fatalf("%d files in the files directory, want 1", len(es))
+	}
+	st, err := os.Stat(filepath.Join(dir, es[0].Name()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Size() > 1<<20 {
+		t.Fatalf("the story's file holds %d bytes, want at most 1 MiB", st.Size())
+	}
+}

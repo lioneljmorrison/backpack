@@ -562,16 +562,21 @@ unknown workspace or story is a 404, a story the program doesn't hold is a
 text. One bad line refuses the whole batch and keeps nothing. Two batches
 at once are each kept whole, in their own order; a write that failed
 part-way fails the request, and its half-written last line is skipped when
-the lines are read. Before a line is kept its text has the known secret
-shapes cut from it — a credential after a Bearer scheme (in any case), the
-configured Telegram bot token wherever it appears, and key-shaped strings
-(`bp_`, `sk-`, `ghp_` or `github_pat_` followed by at least 16 letters,
-digits, underscores or dashes) — and is then cut to 2,000 characters at a
-character boundary. The runner strips secrets before it sends; this is the
-second line of defence, so no known secret shape is ever written to a
-story's lines and the text around it survives. Not built on this slice yet:
-reading the lines back, keeping a story's file under 1 MiB, and the
-heartbeat a line gives.
+the lines are read. A story's file is kept to its latest 1 MiB (S-124):
+when a batch pushes it past 1 MiB, the oldest whole lines are dropped
+first, so a long build cannot fill the disk with one story's lines. The
+trimmed copy is written to a temporary file and renamed over the old one,
+so the file is always whole and never starts with a partial line, and a
+half-written last line is never kept; a trim that fails leaves the old
+file whole and fails the request. Before a line is kept its text has the
+known secret shapes cut from it — a credential after a Bearer scheme (in
+any case), the configured Telegram bot token wherever it appears, and
+key-shaped strings (`bp_`, `sk-`, `ghp_` or `github_pat_` followed by at
+least 16 letters, digits, underscores or dashes) — and is then cut to
+2,000 characters at a character boundary. The runner strips secrets before
+it sends; this is the second line of defence, so no known secret shape is
+ever written to a story's lines and the text around it survives. Not built
+on this slice yet: reading the lines back, and the heartbeat a line gives.
 
 ## How it will be built
 

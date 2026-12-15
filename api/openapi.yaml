@@ -1564,10 +1564,12 @@ paths:
         cuts the text to 2,000 characters, so the text kept can differ from the
         text sent. Backpack adds the program (the
         token's actor) and the time to every line and appends the batch to
-        the story's file, oldest line first. The refusals come in order: an
-        unknown workspace or story is a 404, a story the program doesn't
-        hold is a 409, then a bad batch is a 400 naming the line and the
-        field, never the text. One bad line refuses the whole batch and
+        the story's file, oldest line first. A story's file is kept to its
+        latest 1 MiB: when the file passes 1 MiB, the oldest whole lines are
+        dropped first, so the newest lines are always kept. The refusals come
+        in order: an unknown workspace or story is a 404, a story the program
+        doesn't hold is a 409, then a bad batch is a 400 naming the line and
+        the field, never the text. One bad line refuses the whole batch and
         keeps nothing.
       requestBody:
         required: true
