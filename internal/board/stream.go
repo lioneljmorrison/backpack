@@ -186,6 +186,53 @@ func (b *Board) ReadWorkLines(ws, id string) ([]WorkLine, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseWorkLines(data), nil
+}
+
+// ReadWorkLinesPage answers one page of a story's kept work lines, newest
+// first: the lines after the first offset, at most limit of them. A completed
+// story has nothing to read back and answers empty; a story with no file has
+// no lines; a line that was not written whole is skipped. The refusals: an
+// unknown workspace or story (404). offset and limit are checked by the
+// caller.
+func (b *Board) ReadWorkLinesPage(ws, id string, offset, limit int) ([]WorkLine, error) {
+	if b.files == nil {
+		return nil, fmt.Errorf("read work lines: no files directory")
+	}
+	g, err := b.workspace(ws)
+	if err != nil {
+		return nil, err
+	}
+	res, err := g.ROQuery(`MATCH (s:Story {id: $id}) RETURN s.status AS status`,
+		map[string]any{"id": id}, nil)
+	if err != nil {
+		return nil, fmt.Errorf("look up story: %w", err)
+	}
+	if !res.Next() {
+		return nil, refuse(NotFound, "no story %q", id)
+	}
+	if slices.Contains(complete, str(res.Record(), "status")) {
+		return []WorkLine{}, nil
+	}
+	data, err := b.files.ReadWorkLines(ws, id)
+	if err != nil {
+		return nil, err
+	}
+	lines := parseWorkLines(data)
+	slices.Reverse(lines) // the file keeps lines oldest first; the answer is newest first
+	if offset >= len(lines) {
+		return []WorkLine{}, nil
+	}
+	end := len(lines)
+	if limit < end-offset {
+		end = offset + limit
+	}
+	return lines[offset:end], nil
+}
+
+// parseWorkLines splits kept file data into its lines, skipping a line that
+// was not written whole or is corrupt.
+func parseWorkLines(data []byte) []WorkLine {
 	out := []WorkLine{}
 	for _, line := range bytes.Split(data, []byte("\n")) {
 		if len(line) == 0 {
@@ -197,7 +244,7 @@ func (b *Board) ReadWorkLines(ws, id string) ([]WorkLine, error) {
 		}
 		out = append(out, l)
 	}
-	return out, nil
+	return out
 }
 
 // parseStreamBatch reads the batch's lines and checks every one before any is

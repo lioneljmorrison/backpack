@@ -1592,6 +1592,45 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+    get:
+      operationId: read_work_lines
+      summary: Read a story's work lines back, newest first
+      description: >-
+        Any signed-in caller pages through the lines the program kept, newest
+        first: each line carries `agent_id`, `kind`, `text`, the program that
+        kept it (`actor`) and the time (`at`), and a stage line also carries
+        `stage` and `try`. `offset` (from 0, default 0) and `limit` (from 1
+        to 1000, default 100) page that newest-first order. Paging that is not
+        a whole number, is out of range or is given twice is a 400. A story
+        with no lines, a page past the end and a completed story all answer an
+        empty list. A line a write left half-written is skipped. An unknown
+        workspace or story is a 404.
+      parameters:
+        - name: offset
+          in: query
+          required: false
+          description: How many of the newest lines to skip before this page
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: limit
+          in: query
+          required: false
+          description: The most lines this page answers
+          schema: { type: integer, minimum: 1, maximum: 1000, default: 100 }
+      responses:
+        "200":
+          description: The lines, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [lines]
+                properties:
+                  lines:
+                    type: array
+                    items: { $ref: "#/components/schemas/WorkLine" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /v1/workspaces/{ws}/stories/{id}/dependencies:
     parameters:
       - $ref: "#/components/parameters/Workspace"
@@ -2420,6 +2459,18 @@ components:
               text: { type: string }
               reason: { type: string }
               corrected: { type: boolean, description: "Sent only when true: a later correction points at this decision" }
+    WorkLine:
+      type: object
+      description: One line of a program's work on a story, as it was kept
+      required: [agent_id, kind, text, actor, at]
+      properties:
+        agent_id: { type: string, description: "The agent on the program's roster that did the work" }
+        kind: { type: string, enum: [step, command, output, result, failure, stage, still_running, reasoning] }
+        text: { type: string, description: "The work, with the known secret shapes cut from it" }
+        stage: { type: string, enum: [plan, tests, build, check, review, pr], description: "On a stage line: the stage it is on" }
+        try: { type: integer, minimum: 1, description: "On a stage line: which try of that stage" }
+        actor: { type: string, description: "The program (the posting token's actor) that kept the line" }
+        at: { type: string, format: date-time }
     LogEntry:
       type: object
       required: [id, at, actor, kind]

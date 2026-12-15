@@ -434,3 +434,126 @@ func TestALongBuildKeepsOnlyTheLatestMiBOfALineStory(t *testing.T) {
 		t.Fatalf("the story's file holds %d bytes, want at most 1 MiB", st.Size())
 	}
 }
+
+// --- S-125: a story's work lines can be read back, newest first ---
+
+func TestAReadPageIsNewestFirstWithEveryField(t *testing.T) {
+	b, _, id := streamBoard(t)
+	body := streamGood + "\n" +
+		`{"agent_id":"a2","kind":"stage","text":"Running the tests","stage":"tests","try":2}` + "\n"
+	if err := b.PostWorkLines("demo", "prog", id, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	ls, err := b.ReadWorkLinesPage("demo", id, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ls) != 2 {
+		t.Fatalf("read %d lines, want 2", len(ls))
+	}
+	if l := ls[0]; l.AgentID != "a2" || l.Kind != "stage" || l.Text != "Running the tests" ||
+		l.Stage != "tests" || l.Try != 2 || l.Actor != "prog" {
+		t.Fatalf("the newest line is %+v", l)
+	}
+	if _, err := time.Parse(time.RFC3339, ls[0].At); err != nil {
+		t.Fatalf("the newest line at %q: %v", ls[0].At, err)
+	}
+	if l := ls[1]; l.AgentID != "a1" || l.Kind != "step" || l.Text != "Read the plan" ||
+		l.Stage != "" || l.Try != 0 {
+		t.Fatalf("the second line is %+v", l)
+	}
+}
+
+func TestAReadPagePagesTheNewestFirstOrder(t *testing.T) {
+	b, _, id := streamBoard(t)
+	quiet := addStory(t, b, board.NewStory{Title: "Quiet"}) // a story no lines are ever posted to
+	var sb strings.Builder
+	for i := 1; i <= 5; i++ {
+		fmt.Fprintf(&sb, `{"agent_id":"a1","kind":"output","text":"line-%d"}`+"\n", i)
+	}
+	if err := b.PostWorkLines("demo", "prog", id, []byte(sb.String())); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name          string
+		sid           string
+		offset, limit int
+		want          []string // the texts, newest first
+	}{
+		{"the first page", id, 0, 2, []string{"line-5", "line-4"}},
+		{"the second page", id, 2, 2, []string{"line-3", "line-2"}},
+		{"the last page is short", id, 4, 2, []string{"line-1"}},
+		{"a page past the end is empty", id, 9, 2, nil},
+		{"a limit past the end keeps the rest", id, 3, 100, []string{"line-2", "line-1"}},
+		{"a story with no lines has none", quiet.ID, 0, 100, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ls, err := b.ReadWorkLinesPage("demo", c.sid, c.offset, c.limit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, l := range ls {
+				got = append(got, l.Text)
+			}
+			if len(got) != len(c.want) {
+				t.Fatalf("read %v, want %v", got, c.want)
+			}
+			for i := range got {
+				if got[i] != c.want[i] {
+					t.Fatalf("read %v, want %v", got, c.want)
+				}
+			}
+		})
+	}
+}
+
+func TestACompletedStoryReadsNoLinesBack(t *testing.T) {
+	b, _, id := streamBoard(t)
+	if err := b.PostWorkLines("demo", "prog", id, []byte(streamGood+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.SetStatus("demo", "prog", id, board.StatusChange{To: board.InReview}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.SetStatus("demo", "prog", id, board.StatusChange{To: board.Merged}); err != nil {
+		t.Fatal(err)
+	}
+	ls, err := b.ReadWorkLinesPage("demo", id, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ls) != 0 {
+		t.Fatalf("a completed story read %d lines, want none", len(ls))
+	}
+}
+
+func TestAReadPageRefusesAnUnknownWorkspaceOrStory(t *testing.T) {
+	b, _, id := streamBoard(t)
+	for _, c := range []struct{ name, ws, sid string }{
+		{"an unknown workspace", "nope", id},
+		{"an unknown story", "demo", "S-99"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := b.ReadWorkLinesPage(c.ws, c.sid, 0, 100)
+			wantKind(t, err, board.NotFound)
+		})
+	}
+}
+
+func TestAReadPageSkipsATornLastLine(t *testing.T) {
+	b, dir, id := streamBoard(t)
+	body := `{"agent_id":"a1","kind":"step","text":"first"}` + "\n" +
+		`{"agent_id":"a1","kind":"result","text":"second"}` + "\n"
+	if err := b.PostWorkLines("demo", "prog", id, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	tornEnd(t, dir, `{"agent_id": "a1", "kin`)
+	ls, err := b.ReadWorkLinesPage("demo", id, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ls) != 2 || ls[0].Text != "second" || ls[1].Text != "first" {
+		t.Fatalf("read %+v, want the 2 whole ones newest first", ls)
+	}
+}
