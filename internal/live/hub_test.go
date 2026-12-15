@@ -167,6 +167,70 @@ func TestAFallingBehindOnAnyWorkspaceDropsTheWholeWatcher(t *testing.T) {
 	}
 }
 
+// Agent watchers are not keyed by a workspace: every one of them hears
+// every agent state, whoever it concerns, and a stopped one hears nothing
+// more.
+func TestAgentStatesReachEveryAgentWatcher(t *testing.T) {
+	h := live.New()
+	a, stopA := h.SubscribeAgents()
+	defer stopA()
+	b, stopB := h.SubscribeAgents()
+	defer stopB()
+
+	s := board.AgentState{Actor: "prog", AgentID: "a1", Text: "Read the plan"}
+	h.PublishAgent(s)
+	for _, ch := range []<-chan board.AgentState{a, b} {
+		select {
+		case got, ok := <-ch:
+			if !ok || got != s {
+				t.Fatalf("got %+v (open %v), want %+v", got, ok, s)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("no agent state arrived")
+		}
+	}
+	stopA()
+	stopA() // stopping twice is harmless
+	h.PublishAgent(s)
+	if _, ok := <-a; ok {
+		t.Fatal("a stopped watcher got a state")
+	}
+}
+
+// An agent watcher that falls behind on its one buffer is dropped, as a
+// workspace watcher is, so a write never waits.
+func TestAFallingBehindAgentWatcherIsDropped(t *testing.T) {
+	h := live.New()
+	slow, stopSlow := h.SubscribeAgents()
+	defer stopSlow()
+	s := board.AgentState{Actor: "prog", AgentID: "a1"}
+	for range live.Buffer {
+		h.PublishAgent(s) // nobody reads: the buffer fills
+	}
+	h.PublishAgent(s) // one past the buffer: the watcher is dropped, and the channel closes
+	for range live.Buffer {
+		if _, ok := <-slow; !ok {
+			t.Fatal("the watcher was dropped inside its buffer")
+		}
+	}
+	if _, ok := <-slow; ok {
+		t.Fatal("the watcher that fell behind was kept")
+	}
+}
+
+// Closing ends the agent watchers with the rest, and publishing after it
+// does nothing.
+func TestClosingEndsAgentWatchers(t *testing.T) {
+	h := live.New()
+	ch, stop := h.SubscribeAgents()
+	h.Close()
+	if _, ok := <-ch; ok {
+		t.Fatal("an agent watcher was kept")
+	}
+	stop() // stopping after closing is harmless
+	h.PublishAgent(board.AgentState{Actor: "prog"})
+}
+
 // Closing ends every stream, so the server can shut down without waiting
 // for pages that never finish.
 func TestClosingEndsEveryWatcher(t *testing.T) {

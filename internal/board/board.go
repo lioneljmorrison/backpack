@@ -131,6 +131,7 @@ type Board struct {
 	system        *falkordb.Graph
 	prefix        string
 	onChange      func(Change)
+	onAgents      func(AgentState)
 	files         *files.Store
 	telegramToken string
 	// heartbeats is what every agent last said, in memory only: written from

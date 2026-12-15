@@ -1,6 +1,7 @@
 // Package live passes the board's changes to the pages watching a
-// workspace, or to the one watching the whole company, so they can show
-// them without being reloaded.
+// workspace, or to the one watching the whole company, and the agents'
+// states to the pages watching the company, so they can show them without
+// being reloaded.
 package live
 
 import (
@@ -13,12 +14,14 @@ import (
 // dropped.
 const Buffer = 32
 
-// Hub passes each change to everyone watching its workspace. It lives in
-// the one Backpack process; nothing leaves the host.
+// Hub passes each change to everyone watching its workspace, and each agent
+// state to every agent watcher. It lives in the one Backpack process;
+// nothing leaves the host.
 type Hub struct {
 	mu       sync.Mutex
 	watchers map[string]map[chan board.Change]struct{} // workspace → its watchers
 	watched  map[chan board.Change]map[string]struct{} // watcher → its workspaces
+	agents   map[chan board.AgentState]struct{}        // agent watchers
 }
 
 // New returns a hub with no watchers.
@@ -26,6 +29,7 @@ func New() *Hub {
 	return &Hub{
 		watchers: map[string]map[chan board.Change]struct{}{},
 		watched:  map[chan board.Change]map[string]struct{}{},
+		agents:   map[chan board.AgentState]struct{}{},
 	}
 }
 
@@ -72,6 +76,41 @@ func (h *Hub) Publish(c board.Change) {
 	}
 }
 
+// SubscribeAgents watches every agent state, whoever it concerns: the
+// company feed's pages, which are not keyed by a workspace. The channel is
+// closed when stop is called, or when the watcher falls behind and is
+// dropped.
+func (h *Hub) SubscribeAgents() (<-chan board.AgentState, func()) {
+	ch := make(chan board.AgentState, Buffer)
+	h.mu.Lock()
+	h.agents[ch] = struct{}{}
+	h.mu.Unlock()
+	return ch, func() {
+		h.mu.Lock()
+		if _, ok := h.agents[ch]; ok {
+			delete(h.agents, ch)
+			close(ch)
+		}
+		h.mu.Unlock()
+	}
+}
+
+// PublishAgent passes s to every agent watcher, for the board's OnAgents.
+// It never waits: a watcher whose buffer is full is dropped, and its page
+// reconnects and reads the agents' states again.
+func (h *Hub) PublishAgent(s board.AgentState) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for ch := range h.agents {
+		select {
+		case ch <- s:
+		default:
+			delete(h.agents, ch)
+			close(ch)
+		}
+	}
+}
+
 // drop closes a watcher once, out of every workspace it watched. The
 // caller holds the lock.
 func (h *Hub) drop(ch chan board.Change) {
@@ -100,5 +139,9 @@ func (h *Hub) Close() {
 	}
 	for _, ch := range chans {
 		h.drop(ch)
+	}
+	for ch := range h.agents {
+		delete(h.agents, ch)
+		close(ch)
 	}
 }

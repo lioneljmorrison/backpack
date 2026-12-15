@@ -239,7 +239,16 @@ company (S-128): `GET /events`, for a signed-in page, watches every workspace
 the board lists when the page connects, and each notice names the workspace
 its change came from. A workspace created while a page is connected joins it
 after reconnecting, and a page that falls behind is dropped, as a workspace's
-feed drops it, so it never holds another page up. Nothing is sent through an
+feed drops it, so it never holds another page up. The same feed carries the
+agents (S-129): it opens with every agent's state — the staff details, the
+story, stage and try each is on, its latest line and the time that line was
+kept — and then one update per agent for each accepted batch of work lines,
+counting the batch's lines that were the agent's, and one update per agent
+for each staff change. Only the latest line travels, never the whole stream,
+so the page is not flooded. An agent whose story is in a workspace the
+connection does not carry — one created after the page connected, say — is
+shown without naming the story. A page that falls behind on agent updates is
+dropped like the rest, and reconnects to read the states again. Nothing is sent through an
 outside service: Backpack is one process, and board content stays on the
 host. A page never replaces something a person is typing or choosing; it
 says the page has changed instead. It also waits for a drag to finish. On
@@ -591,11 +600,11 @@ memory only, for every agent of every program, when it last sent a line,
 what it said, and the story, stage and try it is on. A stage line sets the
 stage and the try, and a line about a different story starts them empty;
 `still_running` counts as a line and changes nothing else. A refused
-batch keeps nothing and touches no heartbeat, and posting lines never
-moves the board. The heartbeats are empty after a restart until an
-agent's next line, and the board answers them with a read — no route —
-for the live feed and the pages, so they can tell a working agent from a
-hung one. A finished story's work is summarised in its log, and its lines
+batch keeps nothing, touches no heartbeat and announces nothing, and posting
+lines never moves the board. The heartbeats are empty after a restart until
+an agent's next line, and the board answers every agent's state — its
+program's roster details with its heartbeat — with a read (no route) for the
+live feed (S-129), so a page can tell a working agent from a hung one. A finished story's work is summarised in its log, and its lines
 removed (S-127): when a story first reaches merged or closed and has
 lines, its log gains one note by Backpack, written in the same query as
 the move, counting the lines kept and the total posted with the drops the
