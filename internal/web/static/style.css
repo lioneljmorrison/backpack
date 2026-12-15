@@ -311,3 +311,103 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
 .question form { margin-top: .75rem; }
 .question label { display: block; }
 .question textarea { display: block; width: 100%; max-width: 32rem; margin: .25rem 0 .5rem; }
+
+/* The floor: the home page, in its own dark, calm look — one accent, no
+   system palette. */
+.floor-dark {
+  --bg: #131316;
+  --surface: #1c1c21;
+  --sunken: #17171b;
+  --text: #e8e6e1;
+  --muted: #9b99a0;
+  --line: #2c2c33;
+  --accent: #7ea1ff;
+  --accent-text: #10172b;
+  background: var(--bg);
+  color: var(--text);
+}
+.floor-dark a { color: var(--accent); }
+.floor-dark .top { background: var(--surface); border-bottom-color: var(--line); }
+.floor-dark .brand { color: var(--text); }
+.floor-dark .top nav a { color: var(--muted); }
+.floor-dark .top nav a[aria-current="page"] { color: var(--text); }
+
+.floor {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: 0.75rem;
+}
+.desk {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.75rem 0.9rem;
+  display: grid;
+  gap: 0.4rem;
+  align-content: start;
+}
+.desk-head { display: flex; align-items: center; gap: 0.6rem; }
+.initials {
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 0.85rem;
+  font-weight: 700;
+  background: var(--sunken);
+  color: var(--muted);
+  border: 1px solid var(--line);
+  flex: none;
+}
+.initials[style] {
+  background: color-mix(in srgb, var(--agent) 18%, transparent);
+  color: var(--agent);
+  border-color: color-mix(in srgb, var(--agent) 45%, transparent);
+}
+.desk-head .who { display: grid; min-width: 0; }
+.desk-head .who strong { font-size: 0.95rem; }
+.dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  margin-left: auto;
+  flex: none;
+  background: var(--muted);
+}
+.dot.live { background: var(--good); }
+.dot.silent { background: var(--warn); }
+.dot.resting { background: var(--muted); }
+.dot.never { background: var(--muted); }
+.desk-story { margin: 0; font-size: 0.9rem; overflow-wrap: anywhere; }
+.steps {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0;
+  margin: 0;
+  font-size: 0.75rem;
+}
+.step {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0 0.45rem;
+  color: var(--muted);
+}
+.step.done { color: var(--text); border-color: var(--muted); }
+.step.now { color: var(--accent); border-color: var(--accent); }
+.step.merged { color: var(--good); border-color: var(--good); }
+/* A long line is cut on the desk, not wrapped over it. */
+.line {
+  margin: 0;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.heard { margin: 0; font-size: 0.8rem; }
+
+@media (max-width: 640px) {
+  .floor { grid-template-columns: 1fr; }
+}

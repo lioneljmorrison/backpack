@@ -705,6 +705,21 @@ query each); a move the board refuses (the dependency rule, a closed phase)
 is reported and does not stop the rest, as with approving proposals. Both
 pages refresh live. `GET /v1/workspaces/{ws}/phases/{n}` reads one phase.
 
+**The floor** (2026-12-15, S-131). The home page is the floor: a desk for
+every agent of every program's roster, as it stands when the page loads. Each
+desk shows the agent — its initials in its own colour, its name, role and
+model — with a heartbeat dot: green while its lines arrive, amber when it has
+been silent for two minutes, grey while it holds no story (none, or one that
+has finished), and "not heard from yet" until its first line since a restart.
+The desk names the story and workspace the agent is on, shows the stages of
+its work (plan, tests, build, check, review, PR, merged) with the try it is
+on, its latest line — cut on the desk when it is long — and when it was last
+heard from. The page is in its own dark, calm look, one accent, and works at
+phone width. The workspace list the home page used to be stays at
+`/workspaces`, a link away in the header, until "Projects: every workspace at
+a glance". The floor shows the states as they stand at load; it does not
+update live yet.
+
 **Out of scope, each needing its own approval:**
 - Moving any existing project onto Backpack. Each move is its own task in that
   project.

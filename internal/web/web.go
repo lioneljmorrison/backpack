@@ -44,8 +44,11 @@ type page struct {
 	Actor string
 	Error string
 	// WS is the workspace a page is about, and Nav which of its pages.
-	WS  *board.Workspace
-	Nav string
+	// NavFloor marks the floor as the page the header's "Workspaces"
+	// link leads away from.
+	WS       *board.Workspace
+	Nav      string
+	NavFloor bool
 	// Live names the kinds of change, such as "story phase", after which
 	// the page fetches itself again; empty, the page doesn't watch.
 	Live string
@@ -60,7 +63,8 @@ func New(lookup auth.LookupFunc, b *board.Board, x *search.Index, hub *live.Hub)
 	s := &site{lookup: lookup, board: b, search: x, live: hub, pages: parse(assets)}
 
 	signedIn := http.NewServeMux()
-	signedIn.HandleFunc("GET /{$}", s.workspaces)
+	signedIn.HandleFunc("GET /{$}", s.floor)
+	signedIn.HandleFunc("GET /workspaces", s.workspaces)
 	signedIn.HandleFunc("GET /events", s.companyFeed)
 	signedIn.HandleFunc("POST /sign-out", s.signOut)
 	s.routePages(signedIn)
@@ -76,7 +80,7 @@ func New(lookup auth.LookupFunc, b *board.Board, x *search.Index, hub *live.Hub)
 }
 
 func parse(a *assets) map[string]*template.Template {
-	names := []string{"signin", "workspaces", "board", "story", "phases", "phase", "releases", "release", "ideas", "search", "newstory"}
+	names := []string{"signin", "floor", "workspaces", "board", "story", "phases", "phase", "releases", "release", "ideas", "search", "newstory"}
 	pages := make(map[string]*template.Template, len(names))
 	for _, name := range names {
 		pages[name] = template.Must(template.New("").Funcs(funcs).Funcs(template.FuncMap{"static": a.url}).ParseFS(files, "templates/layout.html", "templates/attachments.html", "templates/"+name+".html"))
@@ -95,7 +99,12 @@ var funcs = template.FuncMap{"hasPrefix": strings.HasPrefix,
 	"attachments": func(ws, path string, items []board.AttachmentRef) attachView {
 		return attachView{WS: ws, Base: "/w/" + ws + "/" + path + "/attachments", Items: items}
 	}, "label": label, "storyLabel": storyLabel, "when": when, "percent": percent,
-	"list": func(v ...string) []string { return v }}
+	"list": func(v ...string) []string { return v },
+	// The floor's desks: initials, the agent's own colour, and its steps.
+	"initials":    initials,
+	"agentColour": agentColour,
+	"stageSteps":  stageStepsOf,
+}
 
 // card is what the card template is given: a story and its workspace, and
 // for a backlog story the stories either side, to move it past.
