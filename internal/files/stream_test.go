@@ -1,7 +1,9 @@
 package files
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -109,5 +111,165 @@ func TestAnAppendAfterATornLineStaysSeparate(t *testing.T) {
 	}
 	if !strings.HasSuffix(string(data), "\n") {
 		t.Fatal("the file does not end with a newline")
+	}
+}
+
+// --- S-124: a story keeps only its latest 1 MiB of work lines ---
+
+// streamLineOf answers a work line of exactly size bytes, newline included:
+// its index padded to 8 digits, filled with "x". Invented bytes, not a real
+// line's shape.
+func streamLineOf(size, i int) []byte {
+	head := []byte(fmt.Sprintf("%08d", i))
+	b := make([]byte, 0, size)
+	b = append(b, head...)
+	b = append(b, bytes.Repeat([]byte("x"), size-len(head)-1)...)
+	return append(b, '\n')
+}
+
+// streamBatchOf answers count work lines, starting at index from.
+func streamBatchOf(size, from, count int) []byte {
+	var b []byte
+	for i := from; i < from+count; i++ {
+		b = append(b, streamLineOf(size, i)...)
+	}
+	return b
+}
+
+func TestAFileAtTheLimitIsUntouchedAndATrimFillsItExactly(t *testing.T) {
+	s, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const size = MaxStreamFile / 1024 // 1024 lines of 1024 bytes fill exactly 1 MiB
+	if err := s.AppendWorkLines("demo", "S-1", streamBatchOf(size, 0, 1024)); err != nil {
+		t.Fatal(err)
+	}
+	data, err := s.ReadWorkLines("demo", "S-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) != MaxStreamFile {
+		t.Fatalf("the file holds %d bytes at the limit, want it untouched at %d", len(data), MaxStreamFile)
+	}
+	if !bytes.HasPrefix(data, streamLineOf(size, 0)) {
+		t.Fatal("a file at the limit was trimmed")
+	}
+	// One more line pushes the file over: the oldest line goes, and the newest
+	// whole lines that fit are kept.
+	if err := s.AppendWorkLines("demo", "S-1", streamLineOf(size, 1024)); err != nil {
+		t.Fatal(err)
+	}
+	data, err = s.ReadWorkLines("demo", "S-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) != MaxStreamFile {
+		t.Fatalf("the trimmed file holds %d bytes, want %d", len(data), MaxStreamFile)
+	}
+	if !bytes.HasPrefix(data, streamLineOf(size, 1)) {
+		t.Fatal("the file does not start at the oldest line the trim kept")
+	}
+	if !bytes.HasSuffix(data, streamLineOf(size, 1024)) {
+		t.Fatal("the file does not end at the newest line")
+	}
+}
+
+func TestTheOldestWholeLinesGoFirst(t *testing.T) {
+	s, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const size = 1024
+	if err := s.AppendWorkLines("demo", "S-1", streamBatchOf(size, 0, 2000)); err != nil {
+		t.Fatal(err)
+	}
+	data, err := s.ReadWorkLines("demo", "S-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) != MaxStreamFile {
+		t.Fatalf("the file holds %d bytes, want %d", len(data), MaxStreamFile)
+	}
+	ls := bytes.Split(bytes.TrimSuffix(data, []byte("\n")), []byte("\n"))
+	if len(ls) != 1024 {
+		t.Fatalf("the file holds %d lines, want the 1024 that fit", len(ls))
+	}
+	for k, l := range ls {
+		if len(l) != size-1 { // the line's bytes without the newline the split dropped
+			t.Fatalf("line %d holds %d bytes, want %d: a partial line was kept", k, len(l), size-1)
+		}
+		if got, want := string(l[:8]), fmt.Sprintf("%08d", 976+k); got != want {
+			t.Fatalf("line %d is index %s, want %s: the oldest lines must go first", k, got, want)
+		}
+	}
+}
+
+func TestAHalfWrittenLastLineIsNotKeptByTheTrim(t *testing.T) {
+	s, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const size = 1024
+	if err := s.AppendWorkLines("demo", "S-1", streamBatchOf(size, 0, 500)); err != nil {
+		t.Fatal(err)
+	}
+	// A batch that pushes the file over the limit and ends half-written: 525
+	// whole lines take the file to 1025 lines, then the half line follows.
+	over := streamBatchOf(size, 500, 525)
+	over = append(over, `{"agent_id": "a1", "kin`...)
+	if err := s.AppendWorkLines("demo", "S-1", over); err != nil {
+		t.Fatal(err)
+	}
+	data, err := s.ReadWorkLines("demo", "S-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) != MaxStreamFile {
+		t.Fatalf("the file holds %d bytes, want %d", len(data), MaxStreamFile)
+	}
+	if bytes.Contains(data, []byte("kin")) {
+		t.Fatal("the half-written line was kept")
+	}
+	if !bytes.HasPrefix(data, streamLineOf(size, 1)) {
+		t.Fatal("the file does not start at a whole line")
+	}
+	if !bytes.HasSuffix(data, streamLineOf(size, 1024)) {
+		t.Fatal("the file does not end at the newest whole line")
+	}
+}
+
+func TestAFailedTrimLeavesTheOldFileWhole(t *testing.T) {
+	s, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const size = 1024
+	if err := s.AppendWorkLines("demo", "S-1", streamBatchOf(size, 0, 10)); err != nil {
+		t.Fatal(err)
+	}
+	// The directory can take no new file, so the trim's temporary copy cannot
+	// be made. The story's own file can still be appended to.
+	if err := os.Chmod(s.dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(s.dir, 0o700) }) // let the temp dir be removed
+	if err := s.AppendWorkLines("demo", "S-1", streamBatchOf(size, 10, 2000)); err == nil {
+		t.Fatal("a trim that failed was answered as kept")
+	}
+	data, err := s.ReadWorkLines("demo", "S-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := append(streamBatchOf(size, 0, 10), streamBatchOf(size, 10, 2000)...)
+	if !bytes.Equal(data, want) {
+		t.Fatal("the failed trim changed the old file: it must stay whole")
+	}
+	es, err := os.ReadDir(s.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(es) != 1 {
+		t.Fatalf("%d files in the directory, want just the story's: a failed trim left one behind", len(es))
 	}
 }
