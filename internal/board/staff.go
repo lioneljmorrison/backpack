@@ -115,6 +115,28 @@ func (b *Board) SetStaff(actor string, staff []Agent) error {
 	return nil
 }
 
+// staffIDs answers the ids on an actor's roster. A program that never
+// submitted a roster has none.
+func (b *Board) staffIDs(actor string) (map[string]bool, error) {
+	res, err := b.system.ROQuery(`MATCH (p:ProgramStaff {actor: $actor}) RETURN p.roster AS roster`,
+		map[string]any{"actor": actor}, nil)
+	if err != nil {
+		return nil, fmt.Errorf("look up staff for %s: %w", actor, err)
+	}
+	ids := map[string]bool{}
+	if !res.Next() {
+		return ids, nil
+	}
+	var staff []Agent
+	if err := json.Unmarshal([]byte(str(res.Record(), "roster")), &staff); err != nil {
+		return nil, fmt.Errorf("decode staff for %s: %w", actor, err)
+	}
+	for _, a := range staff {
+		ids[a.ID] = true
+	}
+	return ids, nil
+}
+
 // ProgramStaff lists every actor that submitted a roster, including those
 // with an empty one. The order of programs and agents is unspecified.
 func (b *Board) ProgramStaff() ([]ProgramStaff, error) {

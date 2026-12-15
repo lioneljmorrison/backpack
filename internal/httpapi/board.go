@@ -58,6 +58,7 @@ func routeBoard(mux *http.ServeMux, b *board.Board, programs *live.Programs) {
 	mux.HandleFunc("POST /v1/workspaces/{ws}/stories/{id}/reviewed", a.markReviewed)
 	mux.HandleFunc("GET /v1/workspaces/{ws}/stories/{id}/log", a.readLog)
 	mux.HandleFunc("POST /v1/workspaces/{ws}/stories/{id}/log", a.addLogEntry)
+	mux.HandleFunc("POST /v1/workspaces/{ws}/stories/{id}/stream", a.postWorkLines)
 	mux.HandleFunc("POST /v1/workspaces/{ws}/stories/{id}/dependencies", a.addDependency)
 	mux.HandleFunc("DELETE /v1/workspaces/{ws}/stories/{id}/dependencies/{on}", a.removeDependency)
 	mux.HandleFunc("GET /v1/workspaces/{ws}/ideas", a.listIdeas)
