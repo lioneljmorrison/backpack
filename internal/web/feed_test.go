@@ -26,6 +26,7 @@ func feedSite(t *testing.T) (http.Handler, *board.Board, *live.Hub) {
 	hub := live.New()
 	b.OnChange(hub.Publish)
 	b.OnAgents(hub.PublishAgent)
+	b.OnWorkLines(hub.PublishLines)
 	must[board.Workspace](t)(b.CreateWorkspace("tester", board.Workspace{Slug: "demo", Name: "Demo"}))
 	return New(known, b, nil, hub), b, hub
 }

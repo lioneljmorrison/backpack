@@ -124,6 +124,17 @@ func cutStreamLength(s string) string {
 	return string(r[:MaxStreamLineText])
 }
 
+// OnWorkLines sets the function told about each accepted batch of work
+// lines: the workspace, the story, and the lines the board kept, in the
+// batch's order, with their secrets already cut and the program and the
+// time added — the very lines written to the story's file. A refused batch
+// announces nothing, and posting lines never moves the board. Set it before
+// the board is shared; it is not safe to change while writes run. It is
+// told once per batch, the batch whole, so a watcher sees the batch in the
+// order it was kept and never half of it; it must never call back into the
+// board.
+func (b *Board) OnWorkLines(f func(ws, id string, lines []WorkLine)) { b.onWorkLines = f }
+
 // PostWorkLines keeps a batch of work lines for a story the program holds or
 // sent to review. The refusals come in order: an unknown workspace or story
 // (404), then a story the program doesn't hold (409), then a bad batch (400,
@@ -132,8 +143,9 @@ func cutStreamLength(s string) string {
 // every line, and appends the batch to the story's file in one write, so two
 // batches at once are each kept whole. Every kept line is also its agent's
 // heartbeat (see Heartbeats), and the kept batch announces each agent it
-// touched (see OnAgents); a refused batch keeps nothing, touches no
-// heartbeat and announces nothing.
+// touched (see OnAgents) and passes its lines, whole, to the watchers of
+// that story's lines (see OnWorkLines); a refused batch keeps nothing,
+// touches no heartbeat and announces nothing.
 func (b *Board) PostWorkLines(ws, actor, id string, body []byte) error {
 	if len(body) > MaxStreamBatch {
 		return refuse(TooLarge, "a batch is at most %d KiB", MaxStreamBatch>>10)
@@ -187,6 +199,11 @@ func (b *Board) PostWorkLines(ws, actor, id string, body []byte) error {
 	// batch then announces each agent it touched to the live feed.
 	b.recordHeartbeats(ws, id, actor, lines, at)
 	b.announceHeartbeats(actor, roster, lines)
+	// The kept batch then travels, whole, to the watchers of this story's
+	// lines. The board itself is not touched by it.
+	if b.onWorkLines != nil {
+		b.onWorkLines(ws, id, lines)
+	}
 	return nil
 }
 

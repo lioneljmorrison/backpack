@@ -14,15 +14,22 @@ import (
 // dropped.
 const Buffer = 32
 
-// Hub passes each change to everyone watching its workspace, and each agent
-// state to every agent watcher. It lives in the one Backpack process;
-// nothing leaves the host.
+// Hub passes each change to everyone watching its workspace, each agent
+// state to every agent watcher, and each accepted batch of a story's work
+// lines to everyone watching that story. It lives in the one Backpack
+// process; nothing leaves the host.
 type Hub struct {
 	mu       sync.Mutex
-	watchers map[string]map[chan board.Change]struct{} // workspace → its watchers
-	watched  map[chan board.Change]map[string]struct{} // watcher → its workspaces
-	agents   map[chan board.AgentState]struct{}        // agent watchers
+	watchers map[string]map[chan board.Change]struct{}       // workspace → its watchers
+	watched  map[chan board.Change]map[string]struct{}       // watcher → its workspaces
+	agents   map[chan board.AgentState]struct{}              // agent watchers
+	lines    map[storyKey]map[chan []board.WorkLine]struct{} // story → its line watchers
+	linesOf  map[chan []board.WorkLine]storyKey              // watcher → its story
 }
+
+// storyKey is one story of one workspace: a story's line watchers are keyed
+// by it, so a line of another story never reaches them.
+type storyKey struct{ ws, id string }
 
 // New returns a hub with no watchers.
 func New() *Hub {
@@ -30,6 +37,8 @@ func New() *Hub {
 		watchers: map[string]map[chan board.Change]struct{}{},
 		watched:  map[chan board.Change]map[string]struct{}{},
 		agents:   map[chan board.AgentState]struct{}{},
+		lines:    map[storyKey]map[chan []board.WorkLine]struct{}{},
+		linesOf:  map[chan []board.WorkLine]storyKey{},
 	}
 }
 
@@ -111,6 +120,56 @@ func (h *Hub) PublishAgent(s board.AgentState) {
 	}
 }
 
+// SubscribeLines watches one story's work lines: every accepted batch of
+// them, whole and in the order the board kept them. The channel is closed
+// when stop is called, or when the watcher falls behind and is dropped.
+func (h *Hub) SubscribeLines(ws, id string) (<-chan []board.WorkLine, func()) {
+	ch := make(chan []board.WorkLine, Buffer)
+	k := storyKey{ws, id}
+	h.mu.Lock()
+	h.linesOf[ch] = k
+	if h.lines[k] == nil {
+		h.lines[k] = map[chan []board.WorkLine]struct{}{}
+	}
+	h.lines[k][ch] = struct{}{}
+	h.mu.Unlock()
+	return ch, func() {
+		h.mu.Lock()
+		h.dropLines(ch)
+		h.mu.Unlock()
+	}
+}
+
+// PublishLines passes a kept batch to the watchers of that one story, for
+// the board's OnWorkLines. It never waits: a watcher whose buffer is full
+// is dropped, and its page reconnects and catches up from the read route.
+func (h *Hub) PublishLines(ws, id string, lines []board.WorkLine) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for ch := range h.lines[storyKey{ws, id}] {
+		select {
+		case ch <- lines:
+		default:
+			h.dropLines(ch)
+		}
+	}
+}
+
+// dropLines closes a story-line watcher once and forgets its story. The
+// caller holds the lock.
+func (h *Hub) dropLines(ch chan []board.WorkLine) {
+	k, ok := h.linesOf[ch]
+	if !ok {
+		return
+	}
+	delete(h.lines[k], ch)
+	if len(h.lines[k]) == 0 {
+		delete(h.lines, k)
+	}
+	delete(h.linesOf, ch)
+	close(ch)
+}
+
 // drop closes a watcher once, out of every workspace it watched. The
 // caller holds the lock.
 func (h *Hub) drop(ch chan board.Change) {
@@ -143,5 +202,12 @@ func (h *Hub) Close() {
 	for ch := range h.agents {
 		delete(h.agents, ch)
 		close(ch)
+	}
+	lineChans := make([]chan []board.WorkLine, 0, len(h.linesOf))
+	for ch := range h.linesOf {
+		lineChans = append(lineChans, ch)
+	}
+	for _, ch := range lineChans {
+		h.dropLines(ch)
 	}
 }

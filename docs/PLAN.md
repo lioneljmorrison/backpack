@@ -248,7 +248,13 @@ for each staff change. Only the latest line travels, never the whole stream,
 so the page is not flooded. An agent whose story is in a workspace the
 connection does not carry — one created after the page connected, say — is
 shown without naming the story. A page that falls behind on agent updates is
-dropped like the rest, and reconnects to read the states again. Nothing is sent through an
+dropped like the rest, and reconnects to read the states again. A page
+watching one story hears its work lines too, as they are kept (S-130): a
+stream per story carries each accepted line of that one story, in order and
+with its secrets already cut, so a line of another story never arrives on
+it. History is not streamed: a page reads it from the work-lines read route,
+and one that falls behind reconnects and catches up from there. A story that
+completes simply hears no more lines, none being accepted for it. Nothing is sent through an
 outside service: Backpack is one process, and board content stays on the
 host. A page never replaces something a person is typing or choosing; it
 says the page has changed instead. It also waits for a drag to finish. On
@@ -604,7 +610,10 @@ batch keeps nothing, touches no heartbeat and announces nothing, and posting
 lines never moves the board. The heartbeats are empty after a restart until
 an agent's next line, and the board answers every agent's state — its
 program's roster details with its heartbeat — with a read (no route) for the
-live feed (S-129), so a page can tell a working agent from a hung one. A finished story's work is summarised in its log, and its lines
+live feed (S-129), so a page can tell a working agent from a hung one. A
+page watching one story also hears its lines as they are kept (S-130): the
+story's own stream carries each accepted line, in order, with its secrets
+already cut; the history is what the read route answers. A finished story's work is summarised in its log, and its lines
 removed (S-127): when a story first reaches merged or closed and has
 lines, its log gains one note by Backpack, written in the same query as
 the move, counting the lines kept and the total posted with the drops the
