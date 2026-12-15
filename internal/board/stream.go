@@ -129,7 +129,9 @@ func cutStreamLength(s string) string {
 // naming the line and the field, never the text). One bad line refuses the
 // whole batch and keeps nothing. Backpack adds the program and the time to
 // every line, and appends the batch to the story's file in one write, so two
-// batches at once are each kept whole.
+// batches at once are each kept whole. Every kept line is also its agent's
+// heartbeat (see Heartbeats); a refused batch keeps nothing and touches no
+// heartbeat.
 func (b *Board) PostWorkLines(ws, actor, id string, body []byte) error {
 	if len(body) > MaxStreamBatch {
 		return refuse(TooLarge, "a batch is at most %d KiB", MaxStreamBatch>>10)
@@ -165,13 +167,18 @@ func (b *Board) PostWorkLines(ws, actor, id string, body []byte) error {
 	if b.files == nil {
 		return fmt.Errorf("post work lines: no files directory")
 	}
-	buf, err := encodeStreamLines(lines, actor, now())
+	at := now()
+	buf, err := encodeStreamLines(lines, actor, at)
 	if err != nil {
 		return err
 	}
 	if err := b.files.AppendWorkLines(ws, id, buf); err != nil {
 		return err
 	}
+	// Every kept line is its agent's heartbeat. A refused batch never got
+	// here, so it cannot have touched one, and the board itself is not
+	// touched: the heartbeat is only what the board knows.
+	b.recordHeartbeats(ws, id, actor, lines, at)
 	return nil
 }
 

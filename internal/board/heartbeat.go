@@ -1,0 +1,72 @@
+package board
+
+import (
+	"cmp"
+	"slices"
+)
+
+// Heartbeat is the last line an agent sent: when it was, what the agent said,
+// and the story, stage and try it is on. Stage and Try are set on a stage
+// line and kept until a line about a different story starts them empty. The
+// heartbeats live in the board's memory only: they are empty after a restart
+// until an agent's next line.
+type Heartbeat struct {
+	// Actor is the program the agent works for; an agent id is an id on its
+	// program's roster, so the same id under two programs is two agents.
+	Actor     string `json:"actor"`
+	AgentID   string `json:"agent_id"`
+	Workspace string `json:"workspace"`
+	Story     string `json:"story"`
+	Stage     string `json:"stage,omitempty"`
+	Try       int    `json:"try,omitempty"`
+	Text      string `json:"text"`
+	At        string `json:"at"`
+}
+
+// heartbeatKey is one program's agent: the heartbeat is kept per program and
+// per agent, so the workspace and the story are fields of it, not the key.
+type heartbeatKey struct{ actor, agent string }
+
+// Heartbeats answers every agent's last kept line, ordered by program and
+// agent: a board read for the live feed and the pages, so they can tell a
+// working agent from a hung one. It answers an empty list until an agent has
+// sent a line, and posting lines never changes it beyond that: the board
+// itself never moves for a heartbeat.
+func (b *Board) Heartbeats() []Heartbeat {
+	b.heartbeatsMu.Lock()
+	defer b.heartbeatsMu.Unlock()
+	out := make([]Heartbeat, 0, len(b.heartbeats))
+	for _, h := range b.heartbeats {
+		out = append(out, h)
+	}
+	slices.SortFunc(out, func(a, b Heartbeat) int {
+		if c := cmp.Compare(a.Actor, b.Actor); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.AgentID, b.AgentID)
+	})
+	return out
+}
+
+// recordHeartbeats keeps every line of a kept batch as its agent's
+// heartbeat, in the batch's order, so an agent's last line of the batch is
+// the one it keeps. A line about a different story starts the stage and try
+// empty; a stage line sets them. The lines are the ones the board kept, with
+// their secrets already cut. The board is never touched: this is all the
+// heartbeat is.
+func (b *Board) recordHeartbeats(ws, id, actor string, lines []WorkLine, at string) {
+	b.heartbeatsMu.Lock()
+	defer b.heartbeatsMu.Unlock()
+	for _, l := range lines {
+		k := heartbeatKey{actor, l.AgentID}
+		h := b.heartbeats[k]
+		h.Actor, h.AgentID, h.Workspace, h.Text, h.At = actor, l.AgentID, ws, l.Text, at
+		if h.Story != id {
+			h.Story, h.Stage, h.Try = id, "", 0
+		}
+		if l.Kind == "stage" {
+			h.Stage, h.Try = l.Stage, l.Try
+		}
+		b.heartbeats[k] = h
+	}
+}
