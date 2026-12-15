@@ -1,5 +1,6 @@
 // Package live passes the board's changes to the pages watching a
-// workspace, so they can show them without being reloaded.
+// workspace, or to the one watching the whole company, so they can show
+// them without being reloaded.
 package live
 
 import (
@@ -16,28 +17,43 @@ const Buffer = 32
 // the one Backpack process; nothing leaves the host.
 type Hub struct {
 	mu       sync.Mutex
-	watchers map[string]map[chan board.Change]struct{}
+	watchers map[string]map[chan board.Change]struct{} // workspace → its watchers
+	watched  map[chan board.Change]map[string]struct{} // watcher → its workspaces
 }
 
 // New returns a hub with no watchers.
 func New() *Hub {
-	return &Hub{watchers: map[string]map[chan board.Change]struct{}{}}
+	return &Hub{
+		watchers: map[string]map[chan board.Change]struct{}{},
+		watched:  map[chan board.Change]map[string]struct{}{},
+	}
 }
 
 // Subscribe watches workspace ws. The channel is closed when stop is
 // called, or when the watcher falls behind and is dropped.
-func (h *Hub) Subscribe(ws string) (_ <-chan board.Change, stop func()) {
+func (h *Hub) Subscribe(ws string) (<-chan board.Change, func()) {
+	return h.SubscribeAll([]string{ws})
+}
+
+// SubscribeAll watches every workspace in wss with the one watcher: the
+// channel carries the changes of all of them, on one buffer, and is closed
+// when stop is called or the watcher falls behind on any of them.
+func (h *Hub) SubscribeAll(wss []string) (<-chan board.Change, func()) {
 	ch := make(chan board.Change, Buffer)
 	h.mu.Lock()
-	if h.watchers[ws] == nil {
-		h.watchers[ws] = map[chan board.Change]struct{}{}
+	h.watched[ch] = map[string]struct{}{}
+	for _, ws := range wss {
+		if h.watchers[ws] == nil {
+			h.watchers[ws] = map[chan board.Change]struct{}{}
+		}
+		h.watchers[ws][ch] = struct{}{}
+		h.watched[ch][ws] = struct{}{}
 	}
-	h.watchers[ws][ch] = struct{}{}
 	h.mu.Unlock()
 	return ch, func() {
 		h.mu.Lock()
-		defer h.mu.Unlock()
-		h.drop(ws, ch)
+		h.drop(ch)
+		h.mu.Unlock()
 	}
 }
 
@@ -51,20 +67,25 @@ func (h *Hub) Publish(c board.Change) {
 		select {
 		case ch <- c:
 		default:
-			h.drop(c.Workspace, ch)
+			h.drop(ch)
 		}
 	}
 }
 
-// drop closes a watcher once. The caller holds the lock.
-func (h *Hub) drop(ws string, ch chan board.Change) {
-	if _, ok := h.watchers[ws][ch]; !ok {
+// drop closes a watcher once, out of every workspace it watched. The
+// caller holds the lock.
+func (h *Hub) drop(ch chan board.Change) {
+	wss, ok := h.watched[ch]
+	if !ok {
 		return
 	}
-	delete(h.watchers[ws], ch)
-	if len(h.watchers[ws]) == 0 {
-		delete(h.watchers, ws)
+	for ws := range wss {
+		delete(h.watchers[ws], ch)
+		if len(h.watchers[ws]) == 0 {
+			delete(h.watchers, ws)
+		}
 	}
+	delete(h.watched, ch)
 	close(ch)
 }
 
@@ -73,9 +94,11 @@ func (h *Hub) drop(ws string, ch chan board.Change) {
 func (h *Hub) Close() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for ws, chans := range h.watchers {
-		for ch := range chans {
-			h.drop(ws, ch)
-		}
+	chans := make([]chan board.Change, 0, len(h.watched))
+	for ch := range h.watched {
+		chans = append(chans, ch)
+	}
+	for _, ch := range chans {
+		h.drop(ch)
 	}
 }

@@ -234,7 +234,12 @@ move within a moment. Every board change sends a notice naming only what
 changed; a change to the branches (added, renamed, aliased, re-pointed or
 removed) sends a branch notice, which the board and a story's page redraw
 on and search ignores. A hub inside Backpack passes it to each page watching that
-workspace, and the page fetches itself again. Nothing is sent through an
+workspace, and the page fetches itself again. One feed carries the whole
+company (S-128): `GET /events`, for a signed-in page, watches every workspace
+the board lists when the page connects, and each notice names the workspace
+its change came from. A workspace created while a page is connected joins it
+after reconnecting, and a page that falls behind is dropped, as a workspace's
+feed drops it, so it never holds another page up. Nothing is sent through an
 outside service: Backpack is one process, and board content stays on the
 host. A page never replaces something a person is typing or choosing; it
 says the page has changed instead. It also waits for a drag to finish. On

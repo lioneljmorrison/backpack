@@ -61,6 +61,7 @@ func New(lookup auth.LookupFunc, b *board.Board, x *search.Index, hub *live.Hub)
 
 	signedIn := http.NewServeMux()
 	signedIn.HandleFunc("GET /{$}", s.workspaces)
+	signedIn.HandleFunc("GET /events", s.companyFeed)
 	signedIn.HandleFunc("POST /sign-out", s.signOut)
 	s.routePages(signedIn)
 	s.routeActions(signedIn)
