@@ -972,7 +972,7 @@ paid, the agents that use it, and one bar per window — the share used
 filled, with the stop and the pace as marks. Pace is the share of the window
 already gone, worked out at render time from the window's reset time and
 length, and capped to 0 to 100. A reading so old its window has already
-reset shows its age ("read 3h ago — this window has already reset") instead
+reset shows its age ("Read 3h ago — this window has already reset") instead
 of a capped pace bar that would mislead. The page reads the board's stored
 readings only — no new board read, no live updates: the readings change
 only when a program sends them, and a reload shows the latest. A program

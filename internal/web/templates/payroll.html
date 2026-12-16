@@ -9,7 +9,7 @@
   <article class="pay-card">
     <header class="pay-head">
       <strong>{{.Name}}</strong>
-      <span class="tag pay-state">{{.State}}</span>
+      <span class="tag">{{.State}}</span>
       {{if .Free}}<span class="tag">free</span>{{else}}<span class="tag">paid</span>{{end}}
     </header>
     {{with .Reason}}<p class="muted">{{.}}</p>{{end}}
