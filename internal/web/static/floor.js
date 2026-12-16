@@ -3,7 +3,9 @@
 // reconnect takes too — and then sends one update per agent. Each update
 // rebuilds that agent's desk, and an update for an agent with no desk adds
 // one. The feed also carries the alarms, one event per alarm raised or
-// cleared: an alarm shows on its desk in red and in the header's count.
+// cleared: the alarms an agent holds count in the header and show on its
+// desk in red, and a cleared event takes its own kind's alarm only,
+// leaving the others standing.
 // And it carries the company feed's band: the opening notables message
 // rebuilds the band of notable events whole, and each notable event goes to
 // its top, the band holding the fifty newest.
@@ -27,11 +29,31 @@ document.addEventListener("DOMContentLoaded", () => {
   const STAGES = ["plan", "tests", "build", "check", "review", "pr", "merged"];
   const states = new Map(); // agent id → its latest state
   const desks = new Map(); // agent id → its desk element
-  const alarms = new Map(); // agent id → its alarm, raised or none
+  // An agent can hold one alarm of each kind at once, so this map is keyed
+  // on the kind and the agent, as the server raises them.
+  const alarms = new Map(); // kind + actor + agent id → its alarm, raised or none
   // Idle alarms have no agent: one map of their own, keyed on the program
   // and its source, so two idle sources of one program count as two — the
   // way the server counts them.
   const idleAlarms = new Map(); // actor + source → its alarm, raised or none
+
+  function alarmKey(al) {
+    return (al.kind == null ? "" : String(al.kind)) + "\u0000" +
+      String(al.actor == null ? "" : al.actor) + "/" + al.agent_id;
+  }
+
+  // alarmFor is the alarm an agent's desk shows, of the kinds it holds:
+  // the server-rendered page shows one per agent — the last in List order
+  // (program, agent, kind), so the kind that sorts last — and the desk
+  // keeps in step. An agent that holds none shows none.
+  function alarmFor(agentId) {
+    let shown = null;
+    for (const al of alarms.values()) {
+      if (al.agent_id !== agentId) continue;
+      if (!shown || String(al.kind) >= String(shown.kind)) shown = al;
+    }
+    return shown;
+  }
 
   function el(tag, cls, text) {
     const e = document.createElement(tag);
@@ -226,9 +248,10 @@ document.addEventListener("DOMContentLoaded", () => {
     if (dot === "live") box.appendChild(el("span", "caret"));
     art.appendChild(box);
     art.appendChild(el("p", "heard", heard));
-    // The alarm, when one is raised for this agent: a red line under
-    // "last heard", the same markup the floor page renders.
-    const al = alarms.get(st.agent_id);
+    // The alarm, when one is raised for this agent — the desk shows one
+    // per agent, the kind that sorts last — as a red line under "last
+    // heard", the same markup the floor page renders.
+    const al = alarmFor(st.agent_id);
     if (al) art.appendChild(el("p", "desk-alarm", al.text == null ? "" : String(al.text)));
     return art;
   }
@@ -639,9 +662,10 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   // The alarm: one event per alarm raised or cleared, carrying it whole.
   // An agent's shows on its desk in red and in the header's count, and a
-  // cleared event takes both away; an idle alarm has no agent and shows in
-  // the header's count alone. An event with neither an agent nor a source
-  // is malformed and dropped.
+  // cleared event takes that kind's alarm only — the kinds the agent still
+  // holds stand — and one for an alarm never held finds nothing to remove;
+  // an idle alarm has no agent and shows in the header's count alone. An
+  // event with neither an agent nor a source is malformed and dropped.
   source.addEventListener("alarm", (e) => {
     let al;
     try {
@@ -651,8 +675,9 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     if (!al) return;
     if (typeof al.agent_id === "string" && al.agent_id) {
-      if (al.cleared) alarms.delete(al.agent_id);
-      else alarms.set(al.agent_id, al);
+      const k = alarmKey(al);
+      if (al.cleared) alarms.delete(k);
+      else alarms.set(k, al);
       refreshAlarms();
       const st = states.get(al.agent_id);
       if (st) redesk(st); // the desk is rebuilt, so the red line follows

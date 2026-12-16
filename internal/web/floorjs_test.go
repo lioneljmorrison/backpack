@@ -605,6 +605,73 @@ function alarmScenario() {
   check(nAlarm.textContent === "0", "the fresh message left " + nAlarm.textContent + " idle alarms, want 0");
 }
 
+// kindsScenario checks the alarm map keyed on the kind and the agent, as
+// the server raises them: an agent holds one alarm of each kind at once,
+// so a cleared event takes its own kind's alarm only — the other kinds
+// stand on the desk and in the count — a cleared event for an alarm the
+// client never held changes nothing, two kinds clearing close together
+// each take their own, and a reconnect's opening carries both kinds.
+// The desk shows one alarm per agent: the one the server-rendered page
+// shows, the last in List order — the kind that sorts last.
+function kindsScenario() {
+  emit("agents", [a1({}), state({ agent_id: "a2", name: "Bob", role: "reviewer" })]);
+  const alarmText = (id) => {
+    const d = deskOf(id);
+    const b = d && d.querySelector(".desk-alarm");
+    return b === null ? "(none)" : b.textContent;
+  };
+
+  // Two kinds raised for one agent: the header counts both, and the desk
+  // shows the one the server-rendered page shows — silent sorts last, so
+  // its alarm stands whatever order the events arrived in.
+  emit("alarm", { kind: "silent", actor: "prog", agent_id: "a1", workspace: "demo", story: "S-1",
+    since: iso(fakeNow - 120000), text: "no line for 2 minutes" });
+  emit("alarm", { kind: "loop", actor: "prog", agent_id: "a1", workspace: "demo", story: "S-1",
+    since: iso(fakeNow - 300000), text: "same failure 3 times in a row" });
+  check(nAlarm.textContent === "2", "two kinds of one agent count " + nAlarm.textContent + ", want 2");
+  check(alarmText("a1") === "no line for 2 minutes",
+    "the desk does not show the last alarm in List order: " + alarmText("a1"));
+
+  // A stage change clears the loop alarm: the silence stands, on the desk
+  // and in the count.
+  emit("alarm", { kind: "loop", actor: "prog", agent_id: "a1", cleared: true });
+  check(nAlarm.textContent === "1", "clearing one kind left " + nAlarm.textContent + " alarms, want 1");
+  check(alarmText("a1") === "no line for 2 minutes",
+    "clearing the loop alarm took the silence alarm with it: " + alarmText("a1"));
+
+  // A cleared event for an alarm the client never held changes nothing:
+  // a kind it does not hold, another program's alarm, another agent's.
+  emit("alarm", { kind: "overrun", actor: "prog", agent_id: "a1", cleared: true });
+  check(nAlarm.textContent === "1", "clearing a kind never held moved the count: " + nAlarm.textContent);
+  emit("alarm", { kind: "silent", actor: "other", agent_id: "a1", cleared: true });
+  check(nAlarm.textContent === "1", "clearing another program's alarm moved the count: " + nAlarm.textContent);
+  emit("alarm", { kind: "silent", actor: "prog", agent_id: "a2", cleared: true });
+  check(nAlarm.textContent === "1", "clearing another agent's alarm moved the count: " + nAlarm.textContent);
+  check(alarmText("a1") === "no line for 2 minutes",
+    "a cleared event for an alarm never held disturbed the desk: " + alarmText("a1"));
+
+  // Two kinds clearing close together: each takes its own, and the desk
+  // and the count end empty.
+  emit("alarm", { kind: "loop", actor: "prog", agent_id: "a1", text: "same failure 3 times in a row" });
+  check(nAlarm.textContent === "2", "the pair did not raise: " + nAlarm.textContent);
+  emit("alarm", { kind: "loop", actor: "prog", agent_id: "a1", cleared: true });
+  check(nAlarm.textContent === "1", "the first clear left " + nAlarm.textContent + ", want 1");
+  emit("alarm", { kind: "silent", actor: "prog", agent_id: "a1", cleared: true });
+  check(nAlarm.textContent === "0", "the two clears left " + nAlarm.textContent + " alarms, want 0");
+  check(alarmText("a1") === "(none)", "the two clears left an alarm on the desk: " + alarmText("a1"));
+
+  // A reconnect's opening carries both kinds: after the fresh message
+  // both raised alarms arrive and both stand — counted whole, the desk
+  // showing the last in List order.
+  emit("agents", [a1({})]);
+  check(nAlarm.textContent === "0", "the fresh message left " + nAlarm.textContent + " alarms, want 0");
+  emit("alarm", { kind: "loop", actor: "prog", agent_id: "a1", text: "same failure 3 times in a row" });
+  emit("alarm", { kind: "silent", actor: "prog", agent_id: "a1", text: "no line for 2 minutes" });
+  check(nAlarm.textContent === "2", "the opening carried " + nAlarm.textContent + " alarms, want 2");
+  check(alarmText("a1") === "no line for 2 minutes",
+    "the desk after the reconnect does not show the last alarm in List order: " + alarmText("a1"));
+}
+
 // notablesScenario checks the company feed's band: the opening message
 // rebuilds it whole — a reconnect after a drop leaves no duplicates, and
 // the empty note follows the rows — a single event goes to the top, the
@@ -701,6 +768,8 @@ if (scenario === "header") {
   liveScenario().then(finish);
 } else if (scenario === "alarm") {
   alarmScenario();
+} else if (scenario === "kinds") {
+  kindsScenario();
 } else if (scenario === "notables") {
   notablesScenario();
 } else if (scenario === "apply") {
@@ -890,6 +959,17 @@ func TestTheFloorScriptUpdatesThePanelLive(t *testing.T) {
 // alarms whole on the fresh opening message — none left behind.
 func TestTheFloorScriptShowsAndClearsTheAlarm(t *testing.T) {
 	runFloorHarness(t, "alarm")
+}
+
+// An agent can hold one alarm of each kind at once, so the floor's script
+// keeps every alarm it holds: a cleared event takes its own kind's alarm
+// only, leaving the others standing on the desk and in the count; a
+// cleared event for an alarm never held changes nothing; two kinds
+// clearing close together each take their own; and a reconnect's opening
+// carries both. The desk shows one alarm per agent — the one the
+// server-rendered page shows, the last in List order.
+func TestTheFloorScriptKeepsEveryAlarmAnAgentHolds(t *testing.T) {
+	runFloorHarness(t, "kinds")
 }
 
 // The floor's script keeps the company feed's band: the opening message
