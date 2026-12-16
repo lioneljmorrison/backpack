@@ -485,6 +485,9 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
 }
 @keyframes blink { 50% { opacity: 0; } }
 .heard { margin: 0; font-size: 11px; color: var(--faint); }
+/* The alarm on a desk: the agent has gone silent on a story in progress.
+   The alarm family's red, a line under "last heard". */
+.desk-alarm { margin: 0; font-size: 11px; font-weight: 600; color: var(--red); }
 .legend { margin: 12px 0 0; font-size: 12px; color: var(--faint); }
 
 /* Over the shoulder: the panel a desk opens — the agent, its story and

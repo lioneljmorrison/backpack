@@ -2,7 +2,9 @@
 // feed: it opens with every agent's state — the fresh first message a
 // reconnect takes too — and then sends one update per agent. Each update
 // rebuilds that agent's desk, and an update for an agent with no desk adds
-// one. The header keeps the pulse — the lines per minute over the last
+// one. The feed also carries the alarms, one event per alarm raised or
+// cleared: an alarm shows on its desk in red and in the header's count.
+// The header keeps the pulse — the lines per minute over the last
 // minute — and the counts. The dot is worked out from the heartbeat time and
 // turns amber two minutes after the last line, so the desks are re-read
 // every second, without waiting for an event.
@@ -22,6 +24,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const STAGES = ["plan", "tests", "build", "check", "review", "pr", "merged"];
   const states = new Map(); // agent id → its latest state
   const desks = new Map(); // agent id → its desk element
+  const alarms = new Map(); // agent id → its alarm, raised or none
 
   function el(tag, cls, text) {
     const e = document.createElement(tag);
@@ -125,6 +128,13 @@ document.addEventListener("DOMContentLoaded", () => {
     if (e) e.textContent = String(n);
   }
 
+  // refreshAlarms counts the alarms raised now, as refreshAtWork counts the
+  // desks' dots: the events carry them whole, so no read is needed.
+  function refreshAlarms() {
+    const e = head.querySelector(".n-alarm");
+    if (e) e.textContent = String(alarms.size);
+  }
+
   function stepLabel(name) {
     return name === "pr" ? "PR" : name[0].toUpperCase() + name.slice(1);
   }
@@ -208,7 +218,21 @@ document.addEventListener("DOMContentLoaded", () => {
     if (dot === "live") box.appendChild(el("span", "caret"));
     art.appendChild(box);
     art.appendChild(el("p", "heard", heard));
+    // The alarm, when one is raised for this agent: a red line under
+    // "last heard", the same markup the floor page renders.
+    const al = alarms.get(st.agent_id);
+    if (al) art.appendChild(el("p", "desk-alarm", al.text == null ? "" : String(al.text)));
     return art;
+  }
+
+  // redesk puts one agent's desk on the floor: rebuilt from its state, or
+  // added when it has none.
+  function redesk(st) {
+    const fresh = buildDesk(st);
+    const old = desks.get(st.agent_id);
+    if (old) floor.replaceChild(fresh, old);
+    else floor.appendChild(fresh);
+    desks.set(st.agent_id, fresh);
   }
 
   // apply puts one agent's state on the floor: its desk is rebuilt, or
@@ -220,22 +244,21 @@ document.addEventListener("DOMContentLoaded", () => {
     notePulse(st, Date.now());
     drawPulse(Date.now());
     refreshAtWork();
-    const fresh = buildDesk(st);
-    const old = desks.get(st.agent_id);
-    if (old) floor.replaceChild(fresh, old);
-    else floor.appendChild(fresh);
-    desks.set(st.agent_id, fresh);
+    redesk(st);
   }
 
   // applyAll takes the opening message — every agent's state — as the whole
-  // truth: the desks stand on it, and none on anything before it.
+  // truth: the desks stand on it, and none on anything before it. The
+  // alarms go with them: the feed tells of the raised ones right after.
   function applyAll(list) {
     states.clear();
     desks.clear();
+    alarms.clear();
     floor.replaceChildren();
     for (const st of list) apply(st);
     if (desks.size === 0) floor.appendChild(el("p", "muted empty-floor", "No agents yet."));
     refreshAtWork();
+    refreshAlarms();
   }
 
   // tick re-reads the desks every second: the heartbeat is the truth, so a
@@ -399,6 +422,23 @@ document.addEventListener("DOMContentLoaded", () => {
       return; // not an event this page understands
     }
     apply(st);
+  });
+  // The alarm: one event per alarm raised or cleared, carrying it whole.
+  // It shows on its desk in red and in the header's count; a cleared event
+  // takes both away.
+  source.addEventListener("alarm", (e) => {
+    let al;
+    try {
+      al = JSON.parse(e.data);
+    } catch {
+      return; // not an event this page understands
+    }
+    if (!al || typeof al.agent_id !== "string" || !al.agent_id) return;
+    if (al.cleared) alarms.delete(al.agent_id);
+    else alarms.set(al.agent_id, al);
+    refreshAlarms();
+    const st = states.get(al.agent_id);
+    if (st) redesk(st); // the desk is rebuilt, so the red line follows
   });
   // The counts that need the board — stories in flight and what waits for
   // the owner — are read again from the page itself on a change: the markup

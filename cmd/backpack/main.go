@@ -329,15 +329,28 @@ func serve(cfg config) error {
 	x := search.New(cfg.TypesenseURL, cfg.TypesenseKey, cfg.CollectionPrefix, b)
 	// Pages hear of a change first; updating search can take a while.
 	hub := live.New()
+	// An alarm when an agent goes silent on a story in progress: one timer
+	// per agent, reset by each line, raised and cleared on the company feed
+	// through the hub, and read by the floor at load. In memory only: after
+	// a restart the alarms are worked out again as lines arrive.
+	alarms := live.NewAlarms(func(ws, id string) bool {
+		st, err := b.Story(ws, id)
+		return err == nil && st.ID != "" && st.Status == board.InProgress
+	}, hub.PublishAlarm, hub.PublishAlarm, live.SilentAfter)
 	b.OnChange(func(c board.Change) {
 		hub.Publish(c)
 		x.Report(c)
 		tg.Changed(c)
+		alarms.Changed(c)
 	})
 	// The company feed's pages see every agent's state through the same hub.
 	b.OnAgents(hub.PublishAgent)
-	// A page watching one story hears its accepted work lines through it too.
-	b.OnWorkLines(hub.PublishLines)
+	// A page watching one story hears its accepted work lines through it
+	// too, and each kept line resets its agent's silence.
+	b.OnWorkLines(func(ws, id string, lines []board.WorkLine) {
+		hub.PublishLines(ws, id, lines)
+		alarms.Lines(ws, id, lines)
+	})
 	// A program that has been gone for 15 minutes has its stories returned
 	// to the backlog. Stopping the server ends every stream, which is not a
 	// program going away. Shutdown hooks run in no set order, but a timer set
@@ -363,6 +376,7 @@ func serve(cfg config) error {
 		IdleTimeout:       2 * time.Minute,
 	}
 	// Shutdown waits for open requests; live pages' streams never finish.
+	srv.RegisterOnShutdown(alarms.Close)
 	srv.RegisterOnShutdown(programs.Close)
 	srv.RegisterOnShutdown(hub.Close)
 

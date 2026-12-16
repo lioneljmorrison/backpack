@@ -28,7 +28,7 @@ func feedSite(t *testing.T) (http.Handler, *board.Board, *live.Hub) {
 	b.OnAgents(hub.PublishAgent)
 	b.OnWorkLines(hub.PublishLines)
 	must[board.Workspace](t)(b.CreateWorkspace("tester", board.Workspace{Slug: "demo", Name: "Demo"}))
-	return New(known, b, nil, hub), b, hub
+	return New(known, b, nil, hub, nil), b, hub
 }
 
 // workLine is one kept line of a1's, as a program posts it.

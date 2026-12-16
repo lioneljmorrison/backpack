@@ -25,6 +25,7 @@ type Option func(*options)
 type options struct {
 	githubSecret string
 	telegram     http.Handler
+	alarms       *live.Alarms
 }
 
 // WithGitHubSecret turns on the webhook route with the secret GitHub signs
@@ -35,6 +36,11 @@ func WithGitHubSecret(secret string) Option { return func(o *options) { o.github
 // bearer token: the handler checks the secret Telegram sends. Without it the
 // route answers 404.
 func WithTelegram(h http.Handler) Option { return func(o *options) { o.telegram = h } }
+
+// WithAlarms gives the pages the alarms tracker — the alarms raised now,
+// which the floor reads at load and the company feed opens with. Without it
+// the floor shows and counts no alarms.
+func WithAlarms(al *live.Alarms) Option { return func(o *options) { o.alarms = al } }
 
 // New returns the API handler. /healthz is the only route open without a
 // token; everything under /v1/, and the MCP server at /mcp, requires one.
@@ -66,7 +72,7 @@ func New(checks map[string]health.Check, lookup auth.LookupFunc, b *board.Board,
 	mux.Handle("POST /v1/telegram", telegramRoute(o.telegram))
 	mux.Handle("/v1/", auth.Require(lookup)(v1))
 	mux.Handle("/mcp", auth.Require(lookup)(mcpserver.New(b, x)))
-	mux.Handle("/", web.New(lookup, b, x, hub))
+	mux.Handle("/", web.New(lookup, b, x, hub, o.alarms))
 	return mux
 }
 

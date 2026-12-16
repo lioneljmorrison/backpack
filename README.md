@@ -201,9 +201,12 @@ fonts are Inter, Space Grotesk and JetBrains Mono where installed, with a
 system stack behind them, so it renders the same on a machine that never
 reaches the internet. The desks update live from the company feed: a line
 lands on its desk without a reload, and the dot turns amber two minutes after
-an agent's last line. Above the desks, the header shows the company pulse —
-the lines per minute over the last minute — and the counts: agents at work,
-stories in flight and things waiting for the owner, which update live too.
+an agent's last line. An alarm shows when an agent goes silent on a story in
+progress: its desk carries it in red, the header counts it, and it clears
+itself when a line arrives or the story moves on. Above the desks, the header
+shows the company pulse — the lines per minute over the last minute — and the
+counts: agents at work, stories in flight, things waiting for the owner and
+alarms, which update live too.
 Clicking a desk opens its panel — over the shoulder: the agent's work on its
 story line by line, newest at the bottom, earlier lines loading as the panel
 scrolls up, with Take back for a story the agent has taken. The workspace

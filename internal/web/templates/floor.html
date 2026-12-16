@@ -6,6 +6,7 @@
   <span class="stat" data-stat="at-work"><strong class="n-at">{{.Head.AtWork}}</strong> at work</span>
   <span class="stat" data-stat="in-flight"><strong class="n-flight">{{.Head.InFlight}}</strong> stories in flight</span>
   <span class="stat" data-stat="waiting"><strong class="n-wait">{{.Head.Waiting}}</strong> waiting for you</span>
+  <span class="stat" data-stat="alarms"><strong class="n-alarm">{{.Head.Alarms}}</strong> alarms</span>
 </div>
 <div class="floor">
   {{with .Desks}}
@@ -38,6 +39,7 @@
     {{end}}
     <p class="linebox">{{with $d.Text}}<span class="line">{{.}}</span>{{end}}{{if eq $d.Dot "live"}}<span class="caret"></span>{{end}}</p>
     <p class="heard">{{$d.LastHeard}}</p>
+    {{with $d.Alarm}}<p class="desk-alarm">{{.Text}}</p>{{end}}
   </article>
   {{end}}
   {{else}}

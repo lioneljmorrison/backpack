@@ -15,14 +15,15 @@ import (
 const Buffer = 32
 
 // Hub passes each change to everyone watching its workspace, each agent
-// state to every agent watcher, and each accepted batch of a story's work
-// lines to everyone watching that story. It lives in the one Backpack
-// process; nothing leaves the host.
+// state to every agent watcher, each alarm to every alarm watcher, and each
+// accepted batch of a story's work lines to everyone watching that story.
+// It lives in the one Backpack process; nothing leaves the host.
 type Hub struct {
 	mu       sync.Mutex
 	watchers map[string]map[chan board.Change]struct{}       // workspace → its watchers
 	watched  map[chan board.Change]map[string]struct{}       // watcher → its workspaces
 	agents   map[chan board.AgentState]struct{}              // agent watchers
+	alarms   map[chan Alarm]struct{}                         // alarm watchers
 	lines    map[storyKey]map[chan []board.WorkLine]struct{} // story → its line watchers
 	linesOf  map[chan []board.WorkLine]storyKey              // watcher → its story
 }
@@ -37,6 +38,7 @@ func New() *Hub {
 		watchers: map[string]map[chan board.Change]struct{}{},
 		watched:  map[chan board.Change]map[string]struct{}{},
 		agents:   map[chan board.AgentState]struct{}{},
+		alarms:   map[chan Alarm]struct{}{},
 		lines:    map[storyKey]map[chan []board.WorkLine]struct{}{},
 		linesOf:  map[chan []board.WorkLine]storyKey{},
 	}
@@ -115,6 +117,41 @@ func (h *Hub) PublishAgent(s board.AgentState) {
 		case ch <- s:
 		default:
 			delete(h.agents, ch)
+			close(ch)
+		}
+	}
+}
+
+// SubscribeAlarms watches every alarm raised or cleared, whoever it concerns:
+// the company feed's pages, which are not keyed by an agent. The channel is
+// closed when stop is called, or when the watcher falls behind and is
+// dropped.
+func (h *Hub) SubscribeAlarms() (<-chan Alarm, func()) {
+	ch := make(chan Alarm, Buffer)
+	h.mu.Lock()
+	h.alarms[ch] = struct{}{}
+	h.mu.Unlock()
+	return ch, func() {
+		h.mu.Lock()
+		if _, ok := h.alarms[ch]; ok {
+			delete(h.alarms, ch)
+			close(ch)
+		}
+		h.mu.Unlock()
+	}
+}
+
+// PublishAlarm passes al to every alarm watcher, for the alarms tracker's
+// raise and clear. It never waits: a watcher whose buffer is full is
+// dropped, and its page reconnects and reads the alarms again.
+func (h *Hub) PublishAlarm(al Alarm) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for ch := range h.alarms {
+		select {
+		case ch <- al:
+		default:
+			delete(h.alarms, ch)
 			close(ch)
 		}
 	}
@@ -201,6 +238,10 @@ func (h *Hub) Close() {
 	}
 	for ch := range h.agents {
 		delete(h.agents, ch)
+		close(ch)
+	}
+	for ch := range h.alarms {
+		delete(h.alarms, ch)
 		close(ch)
 	}
 	lineChans := make([]chan []board.WorkLine, 0, len(h.linesOf))
