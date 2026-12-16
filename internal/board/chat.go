@@ -99,12 +99,52 @@ func (b *Board) ChatPost(actor, text string) (*ChatEntry, error) {
 	return e, nil
 }
 
-// OnChat sets the function told about each kept message: the very message
-// written to the conversation, with its secrets already cut and the poster
-// and the time added. A refused post announces nothing. Set it before the
-// board is shared; it is not safe to change while writes run. It must never
-// call back into the board.
+// OnChat sets the function told about each change to the conversation: the
+// very message written by a post (with its secrets already cut, the poster and
+// the time added), a batch of kept answer lines for its message, or a message
+// closed by done. A refused action announces nothing. Set it before the board
+// is shared; it is not safe to change while writes run. It must never call
+// back into the board.
 func (b *Board) OnChat(f func(ChatEntry)) { b.onChat = f }
+
+// CompleteChat closes one message: only the claiming program may do it, and
+// only while the message is unanswered. The close is a single query, so a
+// refusal changes nothing.
+func (b *Board) CompleteChat(actor string, seq int) error {
+	res, err := b.system.Query(`
+		MATCH (m:ChatMessage {seq: $seq})
+		WITH m, coalesce(m.answered, false) AS answered,
+			coalesce(m.claimed_by, '') AS holder
+		WITH m,
+			CASE WHEN answered THEN 'answered'
+				WHEN holder <> $actor THEN 'stranger' END AS violation,
+			holder AS claimant
+		FOREACH (_ IN CASE WHEN violation IS NULL THEN [1] ELSE [] END |
+			SET m.answered = true)
+		RETURN violation AS violation, claimant AS claimant`,
+		map[string]any{"seq": seq, "actor": actor}, nil)
+	if err != nil {
+		return fmt.Errorf("close chat message: %w", err)
+	}
+	if !res.Next() {
+		return refuse(NotFound, "no message %d", seq)
+	}
+	r := res.Record()
+	switch v := str(r, "violation"); v {
+	case "":
+	case "answered":
+		return refuse(Conflict, "message %d is already answered", seq)
+	case "stranger":
+		if c := str(r, "claimant"); c != "" {
+			return refuse(Conflict, "message %d is claimed by %s", seq, c)
+		}
+		return refuse(Conflict, "message %d is not claimed", seq)
+	}
+	if b.onChat != nil {
+		b.onChat(ChatEntry{Seq: seq, Answered: true})
+	}
+	return nil
+}
 
 // Chat answers the whole conversation in the order the board kept it, each
 // message carrying the answer lines kept for it: an empty conversation reads
