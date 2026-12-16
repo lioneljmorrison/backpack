@@ -92,7 +92,7 @@
 {{if .Phase.Closed}}
 <p class="muted">This phase is closed, so stories cannot be added to it.</p>
 {{else}}
-<form class="approve" method="post" action="/w/{{$ws}}/phases/{{$n}}/stories">
+<form class="approve narrow" method="post" action="/w/{{$ws}}/phases/{{$n}}/stories">
   <h2>Add stories</h2>
   {{range .Unphased}}
   <label class="row"><input type="checkbox" name="id" value="{{.ID}}"> <span class="id">{{.ID}}</span> {{.Title}} <span class="tag status">{{storyLabel .}}</span></label>
