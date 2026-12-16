@@ -221,6 +221,14 @@ alarms, which update live too. The waiting count links to the desk
 (`/desk`): every open question across the workspaces — answerable there with
 the same buttons and free text as a story's page — and every phase holding
 proposed stories, oldest first, updating live from the company feed.
+A payroll link in the header leads to `/payroll`: a card per source a
+program reports, grouped per program with the time its readings were
+read — its state and reason, whether it is free or paid, the agents that
+use it, and a bar per window with the share used, the stop and the pace
+(the share of the window already gone). A window that has already reset
+shows the reading's age instead of a bar that could mislead. The page
+reloads for the latest readings; they change only when a program sends
+them.
 Below the header a band lists the latest notable events across the
 workspaces — stories moving to review or merged, questions asked and
 answered, program decisions — newest first, updated live.

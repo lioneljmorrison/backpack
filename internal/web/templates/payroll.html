@@ -1,0 +1,42 @@
+{{define "content"}}
+<p class="muted"><a href="/">← The floor</a></p>
+<h1>Payroll</h1>
+{{with .Data}}
+{{range $g := .}}
+<section class="pay-group">
+  <h2>{{$g.Actor}} <span class="muted">read <time datetime="{{$g.ReadAt}}">{{when $g.ReadAt}}</time>{{with $g.ReadAgo}} · {{.}}{{end}}</span></h2>
+  {{range .Sources}}
+  <article class="pay-card">
+    <header class="pay-head">
+      <strong>{{.Name}}</strong>
+      <span class="tag">{{.State}}</span>
+      {{if .Free}}<span class="tag">free</span>{{else}}<span class="tag">paid</span>{{end}}
+    </header>
+    {{with .Reason}}<p class="muted">{{.}}</p>{{end}}
+    {{with .Agents}}<p class="muted">Used by {{range $i, $a := .}}{{if $i}}, {{end}}{{$a}}{{end}}</p>{{end}}
+    {{with .Windows}}
+    <ul class="pay-windows">
+      {{range .}}
+      <li class="pay-window">
+        <span class="pay-window-name">{{.Name}}</span>
+        {{if .Stale}}
+        <span class="muted">{{with $g.ReadAgo}}Read {{.}} — {{end}}this window has already reset</span>
+        {{else}}
+        <span class="pay-bar" role="img" aria-label="{{printf "%.0f" .Share}}% used, stop at {{printf "%.0f" .Stop}}%{{if .HasPace}}, pace {{printf "%.0f" .Pace}}%{{end}}">
+          <span class="pay-fill" style="width: {{printf "%.1f" .Share}}%"></span>
+          <span class="pay-stop" style="left: {{printf "%.1f" .Stop}}%"></span>
+          {{if .HasPace}}<span class="pay-pace" style="left: {{printf "%.1f" .Pace}}%"></span>{{end}}
+        </span>
+        {{end}}
+      </li>
+      {{end}}
+    </ul>
+    {{end}}
+  </article>
+  {{end}}
+</section>
+{{end}}
+{{else}}
+<p class="muted">No program has reported its sources yet.</p>
+{{end}}
+{{end}}

@@ -663,8 +663,8 @@ or `actor` is refused. Each program's readings are one node in the system
 graph, under its actor, so they survive a restart and span workspaces. It is
 HTTP only: no MCP tool, and no read-back route yet — the readings are read
 board-side. These sources are the program's own, not the sources a workspace
-join merges. Pace, the per-source card page and the idle-capacity alarm are
-not built yet.
+join merges. Pace and the per-source card page are built (S-144, below); the
+idle-capacity alarm (S-145) remains.
 
 ## How it will be built
 
@@ -963,6 +963,23 @@ list is memory-only until a restart — a restart refills it from the board, and
 refill publishes nothing to anyone; alarms are not in the list; an event
 from a workspace the connection does not know rides with its slug until the
 connection reconnects.
+
+**Payroll: a card per source** (2026-12-16, S-144). `/payroll` shows the
+readings the programs report (S-143), so the owner can see them: a card per
+source, grouped per program with the time the board read its readings. A
+card carries the source's state and one-line reason, whether it is free or
+paid, the agents that use it, and one bar per window — the share used
+filled, with the stop and the pace as marks. Pace is the share of the window
+already gone, worked out at render time from the window's reset time and
+length, and capped to 0 to 100. A reading so old its window has already
+reset shows its age ("Read 3h ago — this window has already reset") instead
+of a capped pace bar that would mislead. The page reads the board's stored
+readings only — no new board read, no live updates: the readings change
+only when a program sends them, and a reload shows the latest. A program
+that reported nothing is not shown, and when nothing has been reported the
+page says so. It is linked from the floor's header and carries a way back to
+the floor; one navigation on every page is S-146's. The idle-capacity alarm
+(S-145) remains.
 
 **Out of scope, each needing its own approval:**
 - Moving any existing project onto Backpack. Each move is its own task in that
