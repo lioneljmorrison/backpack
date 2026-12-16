@@ -47,7 +47,7 @@ type page struct {
 	Actor string
 	Error string
 	// WS is the workspace a page is about, and Nav which of its pages.
-	// NavFloor marks the floor as the page the header's "Workspaces"
+	// NavFloor marks the floor as the page the header's "Projects"
 	// link leads away from.
 	WS       *board.Workspace
 	Nav      string
@@ -198,15 +198,6 @@ func loopback(host string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
-}
-
-func (s *site) workspaces(w http.ResponseWriter, r *http.Request) {
-	all, err := s.board.Workspaces()
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	s.render(w, r, http.StatusOK, "workspaces", page{Title: "Workspaces", Data: all})
 }
 
 // fail shows a board refusal with its reason, and hides anything else.

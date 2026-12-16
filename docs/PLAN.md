@@ -732,9 +732,7 @@ the grid says what the dots mean. The page is in the HQ look: a near-black
 page, desk cards and one blue accent, and it works at phone width. The fonts
 are Inter, Space Grotesk and JetBrains Mono where installed, with a system
 stack behind them — the service loads none of them from a CDN, so the floor
-renders the same on a machine that never reaches the internet. The workspace
-list the home page used to be stays at `/workspaces`, a link away in the
-header, until "Projects: every workspace at a glance".
+renders the same on a machine that never reaches the internet.
 
 **The floor updates live** (2026-12-15, S-132). The floor reads the company
 feed: each agent's update rebuilds its desk, and an update for an agent with
@@ -865,6 +863,26 @@ loop alarm still stands through review), and when the agent's lines move to
 another story. In memory only: after a restart the stage's clock starts
 afresh from its next line, and the summaries are read again from the graph,
 so the history needs no remembering.
+
+**Projects: every workspace at a glance** (2026-12-16, S-140). `/workspaces`
+is the projects page, a link away in the header: a card for every workspace
+the token may use, with how it stands when the page loads — the workspace by
+name and a link to its board, the current phase (the first that is neither
+complete nor closed) with its progress, the stories by column as one bar
+(backlog, in progress, in review, merged — released work counts as merged),
+what is on hold and why, and how many questions are open. A workspace with
+no phase or no stories still gets a card, its phase line saying there is no
+phase. A workspace the token may not use — one being joined into another, or
+one already joined into one, as on the floor — is never shown, and the page
+never fails because of it. The cards update live from the company feed: on a
+change the page is read again — at most about once a second, a burst of
+changes collapsing into one read, and at most one read in flight — and the
+fresh numbers and bar segments land on the cards the page rendered. Only
+the numbers and the bars are re-read: the phase line and the on-hold list
+stay as they were rendered until the page is loaded again.
+The cards are fixed when the page renders: an event updates the card its
+workspace has and never adds one, and a workspace the fresh page no longer
+has keeps the card and the numbers it has. The floor stays the home page.
 
 **Out of scope, each needing its own approval:**
 - Moving any existing project onto Backpack. Each move is its own task in that

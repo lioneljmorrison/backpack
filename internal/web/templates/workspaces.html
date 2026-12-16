@@ -1,12 +1,37 @@
 {{define "content"}}
-<h1>Workspaces</h1>
+<h1>Projects</h1>
 {{with .Data}}
-<ul class="workspaces">
+<div class="projects">
   {{range .}}
-  <li><a href="/w/{{.Slug}}"><strong>{{.Name}}</strong> <span class="muted">{{.Slug}}</span></a></li>
+  {{$card := .}}
+  <article class="project" data-ws="{{.Slug}}">
+    <h2><a href="/w/{{.Slug}}">{{.Name}}</a> <span class="muted">{{.Slug}}</span></h2>
+    {{with .Phase}}
+    <p class="project-phase">Phase {{.Number}} · <a href="/w/{{$card.Slug}}/phases/{{.Number}}">{{.Title}}</a></p>
+    <div class="progress" aria-hidden="true"><span style="width: {{percent .StoriesComplete .StoriesTotal}}%"></span></div>
+    <p class="muted">{{.StoriesComplete}} of {{.StoriesTotal}} complete</p>
+    {{else}}
+    <p class="muted">No phase yet.</p>
+    {{end}}
+    <div class="pjbar" aria-hidden="true">
+      <span class="pj-seg pj-backlog" style="flex-grow: {{.Backlog}}"></span>
+      <span class="pj-seg pj-progress" style="flex-grow: {{.InProgress}}"></span>
+      <span class="pj-seg pj-review" style="flex-grow: {{.InReview}}"></span>
+      <span class="pj-seg pj-merged" style="flex-grow: {{.Merged}}"></span>
+    </div>
+    <p class="pj-counts"><span class="pj-n" data-col="backlog">{{.Backlog}}</span> backlog · <span class="pj-n" data-col="progress">{{.InProgress}}</span> in progress · <span class="pj-n" data-col="review">{{.InReview}}</span> in review · <span class="pj-n" data-col="merged">{{.Merged}}</span> merged</p>
+    {{if or .OnHold .Questions}}
+    <p class="pj-wait">
+      {{range .OnHold}}<span class="pj-hold">{{.ID}} {{.Title}} — held: {{.HoldReason}}</span>
+      {{end}}
+      {{with .Questions}}<span class="pj-q">{{.}} question{{if ne . 1}}s{{end}} open</span>{{end}}
+    </p>
+    {{end}}
+  </article>
   {{end}}
-</ul>
+</div>
 {{else}}
 <p class="muted">No workspaces yet.</p>
 {{end}}
 {{end}}
+{{define "head"}}<script src="{{static "projects.js"}}" defer></script>{{end}}

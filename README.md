@@ -222,8 +222,10 @@ story line by line, newest at the bottom, earlier lines loading as the panel
 scrolls up, new lines arriving live as the agent works — the view stays at
 the bottom unless you have scrolled up — and a dropped connection reconnects
 and fills the gap from the board. Take back is offered for a story the agent
-has taken. The workspace
-list is a link away ("Workspaces" in the header). Each workspace has
+has taken. The projects page is a link away ("Projects" in the header): a
+card per workspace the token may use — its current phase and progress, its
+stories by column as one bar, what is on hold and why, how many questions
+are open — updating live from the company feed. Each workspace has
 its board, with where it stands above, and pages for each story, its phases (an
 index and a page for each phase), its releases, its ideas and search.
 From the pages you can approve or decline proposed stories, re-rank the
