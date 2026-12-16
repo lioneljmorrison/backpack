@@ -125,7 +125,7 @@ input, select, textarea {
 .pj-hold { display: block; color: var(--warn); }
 .pj-q { display: block; color: var(--accent); }
 
-.id { font-family: var(--mono); font-size: 0.85em; color: var(--muted); }
+.id { font-family: var(--mono); font-size: 0.85em; color: var(--muted); white-space: nowrap; }
 .text { white-space: pre-wrap; margin: 0.25rem 0 0.75rem; }
 .empty { color: var(--muted); font-size: 0.9em; margin: 0.25rem 0; }
 
@@ -146,6 +146,9 @@ input, select, textarea {
 .tag.bad { background: var(--bad-bg); color: var(--bad); border-color: transparent; }
 .tag.warn { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
 .tag.good { background: var(--good-bg); color: var(--good); border-color: transparent; }
+/* A status label is short: it wraps as a whole tag, never mid-word, where
+   rows flex and space runs out. The long warn tags stay wrappable. */
+.tag.status { white-space: nowrap; }
 h2 .tag, h1 .tag { vertical-align: middle; }
 .warn-text { color: var(--warn); }
 
@@ -215,6 +218,9 @@ h2 .tag, h1 .tag { vertical-align: middle; }
 .phase { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.5rem 1rem 1rem; margin-bottom: 1rem; }
 .goals { list-style: none; padding: 0; }
 .goals .met { color: var(--good); }
+/* A met goal reads met: the good colour on its panel, as the status colours
+   read elsewhere. */
+.goal.met { border-color: var(--good); }
 
 .list { display: grid; gap: 0.35rem; max-width: 48rem; }
 .row {
@@ -228,7 +234,9 @@ h2 .tag, h1 .tag { vertical-align: middle; }
 .row:hover { border-color: var(--accent); text-decoration: none; }
 .kind { font-size: 0.75rem; text-transform: uppercase; color: var(--muted); }
 
-.idea { max-width: 48rem; border-bottom: 1px solid var(--line); padding-bottom: 0.5rem; }
+/* An idea is a card like every other grouped block on these pages, not a
+   flat article with a separator. */
+.idea { max-width: 48rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.5rem 1rem 1rem; margin-bottom: 1rem; }
 .search { display: flex; gap: 0.5rem; max-width: 40rem; margin-bottom: 1rem; }
 .search input { flex: 1; min-width: 0; }
 
@@ -263,8 +271,11 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
 
 .approve { background: var(--warn-bg); border-radius: var(--radius); padding: 0.25rem 1rem 1rem; margin-bottom: 1rem; }
 .approve h2 { color: var(--warn); }
-.approve .row { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.35rem; }
+.approve .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.35rem; }
 .approve .row a { margin-left: auto; font-size: 0.85rem; }
+/* The phase page's forms read in the same column as every other block;
+   the board's approve form spans the board's own width. */
+.approve.narrow { max-width: 48rem; }
 .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
 .actions input { flex: 1; min-width: 10rem; }
 
@@ -393,6 +404,9 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
    the border is what makes a column read as one, as it does on a card. */
 .hq .column { border: 1px solid var(--line); }
 .hq .top { background: var(--surface); border-bottom-color: var(--line); }
+/* On the dark surface the progress groove, sunk in the page's own colour,
+   is invisible; the track colour is what makes it read as a groove. */
+.hq .progress { background: var(--track); }
 .hq .brand { color: var(--text); font-family: var(--display); }
 .hq .top nav a { color: var(--muted); }
 .hq .top nav a[aria-current="page"] { color: var(--text); }
