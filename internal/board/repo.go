@@ -20,6 +20,9 @@ func (b *Board) AddRepo(ws, actor string, r Repo) (Repo, error) {
 		return Repo{}, err
 	}
 	at := now()
+	// The IS NOT NULL projection makes the rule null-safe and gives the
+	// Conflict check below (which compares against true) the same true/false
+	// value (query-shape notes, rule 3, in board.go).
 	res, err := g.Query(`
 		MATCH (w:Workspace)
 		OPTIONAL MATCH (x:Repo {name: $name})

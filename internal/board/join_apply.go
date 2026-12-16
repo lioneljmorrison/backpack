@@ -205,6 +205,10 @@ func (b *Board) graphExists(slug string) (bool, error) {
 // workspace is being joined into it. It answers false, having written nothing,
 // when a rule does not hold. Freezing again to the same target is the resume.
 func (b *Board) freeze(req JoinRequest) (bool, error) {
+	// The two counts keep "no target entry yet" and "no other workspace
+	// joins into the target" comparable zeros (query-shape notes, rule 3, in
+	// board.go): a carried null would make taken = 0 and others = 0 unknown
+	// and the freeze would silently refuse without saying why.
 	res, err := b.system.Query(`
 		OPTIONAL MATCH (t:WorkspaceEntry) WHERE t.slug = $target
 		WITH count(t) AS taken
@@ -227,6 +231,10 @@ func (b *Board) freeze(req JoinRequest) (bool, error) {
 // that refuses to touch anything once the target has an entry. It answers how
 // many sources it unfroze.
 func (b *Board) unfreeze(into string) (int, error) {
+	// The count keeps taken = 0 comparable (query-shape notes, rule 3, in
+	// board.go): a carried null would make it unknown, the WHERE would match
+	// nothing and the unfreeze would be a no-op, breaking join resume and
+	// abort.
 	res, err := b.system.Query(`
 		OPTIONAL MATCH (t:WorkspaceEntry) WHERE t.slug = $target
 		WITH count(t) AS taken
@@ -259,6 +267,9 @@ func (b *Board) switchOver(plan JoinPlan, release bool, at string) (bool, error)
 		}
 		sources = append(sources, map[string]any{"slug": s.Slug, "repos": repos})
 	}
+	// The count keeps taken = 0 comparable (query-shape notes, rule 3, in
+	// board.go): a carried null would make the go expression unknown and
+	// switch-over would silently refuse without saying why.
 	res, err := b.system.Query(`
 		OPTIONAL MATCH (t:WorkspaceEntry) WHERE t.slug = $target
 		WITH count(t) AS taken

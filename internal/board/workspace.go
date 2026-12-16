@@ -97,6 +97,10 @@ func (b *Board) CreateWorkspace(actor string, w Workspace) (_ Workspace, err err
 		return Workspace{}, err
 	}
 	w.CreatedBy, w.CreatedAt = actor, at
+	// LIMIT 1 collapses the optional match to one row so the rule is a
+	// single decision, and the IS NOT NULL projection returns a true/false
+	// the Conflict check below (which compares against true) reads
+	// (query-shape notes, rule 3, in board.go).
 	res, err := b.system.Query(`
 		OPTIONAL MATCH (taken:WorkspaceEntry) WHERE taken.slug = $slug OR taken.joining = $slug
 		WITH taken LIMIT 1
