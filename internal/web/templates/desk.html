@@ -1,0 +1,37 @@
+{{define "content"}}
+<p class="muted"><a href="/">← The floor</a></p>
+<h1>Your desk</h1>
+{{with .Data}}
+{{range .}}
+<article class="desk-item {{.Kind}}">
+  <p class="desk-where">
+    <a href="/w/{{.WS}}">{{.WSName}}</a>{{if eq .Kind "question"}} · <a href="/w/{{.WS}}/stories/{{.StoryID}}"><span class="id">{{.StoryID}}</span> {{.StoryTitle}}</a>
+    {{else}} · <a href="/w/{{.WS}}/phases/{{.Phase}}">Phase {{.Phase}} {{with .Title}} {{.}}{{end}}</a>{{end}}
+  </p>
+  {{if eq .Kind "question"}}
+  <div class="question open">
+    <p class="text">{{.Question.Text}}</p>
+    <p class="muted">Asked by {{.Question.AskedBy}} <time datetime="{{.Question.AskedAt}}">{{when .Question.AskedAt}}</time></p>
+    <form method="post" action="/desk/answer" class="choices">
+      <input type="hidden" name="ws" value="{{.WS}}">
+      <input type="hidden" name="story" value="{{.StoryID}}">
+      <input type="hidden" name="question" value="{{.Question.ID}}">
+      {{range $i, $o := .Question.Options}}<button type="submit" name="option" value="{{$i}}">{{$o}}</button>{{end}}
+    </form>
+    <form method="post" action="/desk/answer">
+      <input type="hidden" name="ws" value="{{.WS}}">
+      <input type="hidden" name="story" value="{{.StoryID}}">
+      <input type="hidden" name="question" value="{{.Question.ID}}">
+      <label>Or answer in your own words <textarea name="text" rows="3" required></textarea></label>
+      <button type="submit">Answer</button>
+    </form>
+  </div>
+  {{else}}
+  <p class="muted">{{.Proposed}} {{if eq .Proposed 1}}story{{else}}stories{{end}} waiting for approval since <time datetime="{{.Waited}}">{{when .Waited}}</time>. <a href="/w/{{.WS}}/phases/{{.Phase}}">Review them</a>.</p>
+  {{end}}
+</article>
+{{end}}
+{{else}}
+<p class="muted">Nothing waits on you.</p>
+{{end}}
+{{end}}

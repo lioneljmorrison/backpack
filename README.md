@@ -156,7 +156,8 @@ server log says why. See `api/openapi.yaml`.
 
 A story that needs a person's decision can ask a question (see
 `api/openapi.yaml`, `ask_question`), and goes on hold until it is answered.
-Without anything below, the person answers on the story's page. With
+Without anything below, the person answers on the story's page, or on their
+desk (`/desk`), which gathers every open question oldest first. With
 Telegram set up, the question also arrives in their Telegram, with a button
 for each option; a press, or a reply to the message in their own words,
 answers it and the story carries on. The message holds only the story's title,
@@ -216,7 +217,10 @@ alarm cleared.
 Above the desks, the header
 shows the company pulse — the lines per minute over the last minute — and the
 counts: agents at work, stories in flight, things waiting for the owner and
-alarms, which update live too.
+alarms, which update live too. The waiting count links to the desk
+(`/desk`): every open question across the workspaces — answerable there with
+the same buttons and free text as a story's page — and every phase holding
+proposed stories, oldest first, updating live from the company feed.
 Clicking a desk opens its panel — over the shoulder: the agent's work on its
 story line by line, newest at the bottom, earlier lines loading as the panel
 scrolls up, new lines arriving live as the agent works — the view stays at

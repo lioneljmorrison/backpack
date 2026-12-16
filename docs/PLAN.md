@@ -461,10 +461,10 @@ already open, is a 409.
 
 A person **answers** with `POST .../stories/{id}/answer`, with an `option`
 (counted from 0) or free text (at most 1000 characters, plain text), from the
-story page (a button per option and a text box) or, when set up, Telegram
-(below). In one query: a decision is logged ("question → answer", its reason
-saying how it was given: over the API, on the story page, or by a button or
-reply in Telegram), the question closes, and the story returns to the Backlog
+story page (a button per option and a text box), from the desk (below), or,
+when set up, Telegram (below). In one query: a decision is logged ("question →
+answer", its reason saying how it was given: over the API, on the story page,
+on the desk, or by a button or reply in Telegram), the question closes, and the story returns to the Backlog
 with its mark and branch, so the job stream shows it again. An answer to a
 question that is not open is a 409, so of two answers at once one wins. Every
 answer can name the question's id; the page and Telegram always do, so a
@@ -775,7 +775,8 @@ line from the line counts the agent updates carry — and the counts: how many
 agents are at work (the same rule as the desks' dots), how many stories are
 in flight (in progress and in review) across the workspaces the page can
 read, and how many things wait for the owner (open questions and phases
-holding proposed stories). The counts update live from the company feed: at
+holding proposed stories) — the waiting count is the doorway to the desk
+(S-141, below). The counts update live from the company feed: at
 work is worked out from the desks' dots, and the board's two counts are read
 again from the page when the board changes, at most about once a second: a
 burst of changes collapses into one read, and at most one read is in flight.
@@ -908,6 +909,33 @@ stay as they were rendered until the page is loaded again.
 The cards are fixed when the page renders: an event updates the card its
 workspace has and never adds one, and a workspace the fresh page no longer
 has keeps the card and the numbers it has. The floor stays the home page.
+
+**Your desk: everything waiting on the owner** (2026-12-16, S-141). `/desk`
+is the owner's desk, doorway'd from the floor's waiting count: one place
+listing every open question and every phase waiting for approval, oldest
+first, and questions can be answered there. Every open question across the
+workspaces is listed with the story it waits on, answerable with the same
+buttons and free text as the story page's: the answer runs the board's
+one-query answer operation through the desk's own form route
+(`POST /desk/answer`), logged with its own reason wording ("Answered on the
+desk") beside the API's, the story page's and Telegram's ways, and a stale or
+repeated answer is refused by the board and shown on the desk, as on the
+story page. Every phase holding proposed stories is listed too, with a link
+to its approve page, waiting by the time its oldest proposal appeared — the
+wait begins when the first proposal appears, not when the phase was created.
+It is one list: questions by the time they were asked, phases by that time,
+with a deterministic tie-break (time, then workspace, then story id or phase
+number) keeping the order stable across reads. The desk holds exactly the
+floor's waiting count's composition, over the same readable workspaces: a
+workspace being joined into another, or one already joined into one, is
+never shown and never fails the page. The page is live like the others — the
+company feed, a whole-page re-read and swap, held while the person types (the
+page then says it changed rather than swapping under them) — with one change:
+the desk is a page without a workspace, so it watches the company feed
+(`/events`) itself, and only story-kind changes re-read it; a phase title or
+goals edit stays as rendered until the next read. Known limit, the feed's
+own: a workspace created after the page connects is carried after
+reconnecting.
 
 **Out of scope, each needing its own approval:**
 - Moving any existing project onto Backpack. Each move is its own task in that
