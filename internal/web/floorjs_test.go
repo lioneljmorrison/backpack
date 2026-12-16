@@ -97,9 +97,9 @@ const emit = (type, data) => {
 const desks = () => floor.children.filter((c) => c.tagName === "article");
 const deskOf = (id) => desks().find((d) => d.attrs["data-agent"] === id);
 const state = (o) => Object.assign({ name: "Alice", role: "agent" }, o);
-const a1 = (o) => state(Object.assign({ agent_id: "a1", colour: "#123456", workspace: "demo",
-  workspace_name: "Demo", story: "S-1", story_title: "Watched", stage: "build", try: 2,
-  text: "Read the plan", at: iso(fakeNow) }, o));
+const a1 = (o) => state(Object.assign({ agent_id: "a1", colour: "#123456", model: "m1",
+  workspace: "demo", workspace_name: "Demo", story: "S-1", story_title: "Watched",
+  stage: "build", try: 2, text: "Read the plan", at: iso(fakeNow) }, o));
 
 if (scenario === "apply") {
   check(source.url === "/events", "the script reads the company feed, got " + source.url);
@@ -112,21 +112,28 @@ if (scenario === "apply") {
   if (!d1) { check(false, "the snapshot built no desk for a1"); }
   else {
     const dot = d1.querySelector(".dot");
-    check(dot && dot.className === "dot live", "a fresh line shows no green dot, got " + (dot && dot.className));
+    check(dot && dot.className === "dot live", "a fresh line shows no teal dot, got " + (dot && dot.className));
     check(dot && dot.attrs["title"] === "last heard 0s ago", "the dot says " + (dot && dot.attrs["title"]));
+    const chip = d1.querySelector(".chip");
+    check(chip && chip.className === "chip live" && textOf(chip) === "Working",
+      "a working desk shows no working chip: " + JSON.stringify(chip));
+    const model = d1.querySelector(".model");
+    check(model && model.textContent === "m1", "the desk lacks the model line, got " + (model && model.textContent));
     const story = d1.querySelector(".desk-story");
     const t = textOf(story);
     check(t.includes("Demo"), "the desk lacks the workspace name: " + t);
     check(t.includes("S-1 Watched"), "the desk lacks the story by id and title: " + t);
-    check(t.includes("try"), "the desk lacks the try: " + t);
     check((story.children || []).some((c) => c.attrs && c.attrs["href"] === "/w/demo/stories/S-1"),
       "the desk's story link does not name the story");
     const line = d1.querySelector(".line");
     check(line && line.textContent === "Read the plan", "the desk lacks the line, got " + (line && line.textContent));
-    const steps = (d1.querySelector(".steps") || {}).children || [];
-    check(steps.length === 7, "the desk shows " + steps.length + " steps, want 7");
-    check(steps[0] && steps[0].className === "step done", "the stage behind shows " + (steps[0] && steps[0].className));
-    check(steps[2] && steps[2].className === "step now", "the stage stood on shows " + (steps[2] && steps[2].className));
+    check(d1.querySelector(".caret") !== null, "a working desk shows no typing caret");
+    const segs = (d1.querySelector(".segs") || {}).children || [];
+    check(segs.length === 7, "the desk shows " + segs.length + " stage segments, want 7");
+    check(segs[0] && segs[0].className === "st done", "the stage behind shows " + (segs[0] && segs[0].className));
+    check(segs[2] && segs[2].className === "st now", "the stage stood on shows " + (segs[2] && segs[2].className));
+    const stext = d1.querySelector(".stage-text");
+    check(stext && stext.textContent === "Build · try 2", "the stage text is " + (stext && stext.textContent));
     const heard = d1.querySelector(".heard");
     check(heard && heard.textContent === "last heard 0s ago", "the desk says " + (heard && heard.textContent));
     const ini = d1.querySelector(".initials");
@@ -135,25 +142,32 @@ if (scenario === "apply") {
   }
   const d2 = deskOf("a2");
   check(d2 && (d2.querySelector(".dot") || {}).className === "dot never", "an agent not heard from shows no grey dot");
+  check(d2 && (d2.querySelector(".chip") || {}).className === "chip never", "an agent not heard from shows no resting chip");
   check(d2 && (d2.querySelector(".heard") || {}).textContent === "Not heard from yet", "an agent not heard from says nothing");
+  check(d2 && d2.querySelector(".caret") === null, "an agent not heard from shows a caret");
 
   // An update applies to its desk: the new line, the new stage.
   emit("agent", a1({ text: "Wrote the tests", stage: "check", at: iso(fakeNow - 30000) }));
   check(desks().length === 2, "an update built " + desks().length + " desks, want no more");
   const u = deskOf("a1");
   check((u.querySelector(".line") || {}).textContent === "Wrote the tests", "the update's line did not land");
-  check((u.querySelector(".dot") || {}).className === "dot live", "a recent line shows no green dot");
-  const steps = (u.querySelector(".steps") || {}).children || [];
-  check(steps[3] && steps[3].className === "step now", "the update's stage did not land");
+  check((u.querySelector(".dot") || {}).className === "dot live", "a recent line shows no teal dot");
+  check(u.querySelector(".caret") !== null, "a working desk shows no typing caret");
+  const segs = (u.querySelector(".segs") || {}).children || [];
+  check(segs[3] && segs[3].className === "st now", "the update's stage did not land");
+  check((u.querySelector(".stage-text") || {}).textContent === "Check · try 2",
+    "the update's stage text did not land");
 
   // The dot turns amber two minutes after the heartbeat, and back with a
-  // fresh line.
+  // fresh line; the caret goes with the amber.
   emit("agent", a1({ at: iso(fakeNow - 121000) }));
   check((deskOf("a1").querySelector(".dot") || {}).className === "dot silent",
     "a line two minutes old shows no amber dot");
+  check(deskOf("a1").querySelector(".caret") === null, "a silent desk keeps its caret");
   emit("agent", a1({ at: iso(fakeNow - 119000) }));
   check((deskOf("a1").querySelector(".dot") || {}).className === "dot live",
-    "a line just under two minutes shows no green dot");
+    "a line just under two minutes shows no teal dot");
+  check(deskOf("a1").querySelector(".caret") !== null, "a fresh line shows no caret");
 
   // The timer turns the dot amber without an event: the heartbeat is old
   // enough now that the two minutes have passed.
@@ -161,6 +175,7 @@ if (scenario === "apply") {
   tickFn();
   const dot = deskOf("a1").querySelector(".dot");
   check(dot && dot.className === "dot silent", "the timer did not turn the dot amber");
+  check(deskOf("a1").querySelector(".caret") === null, "the timer left the caret on a silent desk");
   check((deskOf("a1").querySelector(".heard") || {}).textContent === "last heard 2m ago",
     "the timer did not re-read the last heard, got " + (deskOf("a1").querySelector(".heard") || {}).textContent);
   fakeNow = realNow;
@@ -193,8 +208,10 @@ if (scenario === "apply") {
   const d = deskOf("a1");
   check(d && textOf(d.querySelector(".desk-story")).includes("S-2 Second"), "the fresh message did not rebuild the story");
   check(d && (d.querySelector(".line") || {}).textContent === "Fresh start", "the fresh message did not rebuild the line");
-  const steps = (d.querySelector(".steps") || {}).children || [];
-  check(steps[0] && steps[0].className === "step now", "the fresh message did not rebuild the stage");
+  const segs = (d.querySelector(".segs") || {}).children || [];
+  check(segs[0] && segs[0].className === "st now", "the fresh message did not rebuild the stage");
+  check((d.querySelector(".stage-text") || {}).textContent === "Plan · try 1",
+    "the fresh message did not rebuild the stage text");
 
 } else {
   check(false, "unknown scenario " + scenario);

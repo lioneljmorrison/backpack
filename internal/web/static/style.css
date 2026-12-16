@@ -312,101 +312,165 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
 .question label { display: block; }
 .question textarea { display: block; width: 100%; max-width: 32rem; margin: .25rem 0 .5rem; }
 
-/* The floor: the home page, in its own dark, calm look — one accent, no
-   system palette. */
+/* The floor: the home page, in the HQ look — a near-black page, desk cards
+   and one blue accent. The fonts are the mock-up's — Inter, Space Grotesk
+   and JetBrains Mono — where installed, with a system stack behind them:
+   the service loads none of them from a CDN, so the floor renders the same
+   on a machine that never reaches the internet. */
 .floor-dark {
-  --bg: #131316;
-  --surface: #1c1c21;
-  --sunken: #17171b;
-  --text: #e8e6e1;
-  --muted: #9b99a0;
-  --line: #2c2c33;
-  --accent: #7ea1ff;
-  --accent-text: #10172b;
+  --bg: #0a0d13;
+  --surface: #111621;
+  --sunken: #0b0f17;
+  --text: #e7eaf0;
+  --story: #d5dae3;
+  --muted: #a9b2c3;
+  --faint: #8c96a8;
+  --line: #1e2634;
+  --line-hover: #34425a;
+  --accent: #7cc4ff;
+  --accent-text: #06121f;
+  --teal: #2dd4bf;
+  --amber: #f5b342;
+  --grey: #566070;
+  --track: #232b3a;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 14px;
   background: var(--bg);
   color: var(--text);
 }
 .floor-dark a { color: var(--accent); }
 .floor-dark .top { background: var(--surface); border-bottom-color: var(--line); }
-.floor-dark .brand { color: var(--text); }
+.floor-dark .brand { color: var(--text); font-family: var(--display); }
 .floor-dark .top nav a { color: var(--muted); }
 .floor-dark .top nav a[aria-current="page"] { color: var(--text); }
+.floor-dark h1 { font-family: var(--display); }
 
 .floor {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
-  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 12px;
 }
 .desk {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 12px;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 0.75rem 0.9rem;
-  display: grid;
-  gap: 0.4rem;
-  align-content: start;
+  min-width: 0;
 }
-.desk-head { display: flex; align-items: center; gap: 0.6rem; }
+.desk:hover { border-color: var(--line-hover); }
+.desk-head { display: flex; align-items: center; gap: 10px; }
+.avatar { position: relative; width: 40px; height: 40px; flex: none; }
 .initials {
-  width: 2.2rem;
-  height: 2.2rem;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font-size: 0.85rem;
-  font-weight: 700;
-  background: var(--sunken);
+  font-family: var(--display);
+  font-size: 0.9rem;
+  font-weight: 600;
+  background: var(--track);
   color: var(--muted);
-  border: 1px solid var(--line);
-  flex: none;
 }
 .initials[style] {
-  background: color-mix(in srgb, var(--agent) 18%, transparent);
+  background: color-mix(in srgb, var(--agent) 13%, transparent);
   color: var(--agent);
-  border-color: color-mix(in srgb, var(--agent) 45%, transparent);
 }
 .desk-head .who { display: grid; min-width: 0; }
-.desk-head .who strong { font-size: 0.95rem; }
-.dot {
-  width: 0.6rem;
-  height: 0.6rem;
-  border-radius: 50%;
+.desk-head .who strong { font-size: 15px; font-weight: 600; }
+.desk-head .who .muted { font-size: 12px; }
+/* The status chip: the dot's state in words, top right. */
+.chip {
   margin-left: auto;
-  flex: none;
-  background: var(--muted);
-}
-.dot.live { background: var(--good); }
-.dot.silent { background: var(--warn); }
-.dot.resting { background: var(--muted); }
-.dot.never { background: var(--muted); }
-.desk-story { margin: 0; font-size: 0.9rem; overflow-wrap: anywhere; }
-.steps {
-  list-style: none;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-  padding: 0;
-  margin: 0;
-  font-size: 0.75rem;
-}
-.step {
-  border: 1px solid var(--line);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
   border-radius: 999px;
-  padding: 0 0.45rem;
-  color: var(--muted);
-}
-.step.done { color: var(--text); border-color: var(--muted); }
-.step.now { color: var(--accent); border-color: var(--accent); }
-.step.merged { color: var(--good); border-color: var(--good); }
-/* A long line is cut on the desk, not wrapped over it. */
-.line {
-  margin: 0;
-  font-size: 0.85rem;
+  border: 1px solid;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
-.heard { margin: 0; font-size: 0.8rem; }
+.chip.live { color: var(--teal); border-color: #2dd4bf66; }
+.chip.silent { color: var(--amber); border-color: #f5b34266; }
+.chip.resting, .chip.never { color: var(--muted); border-color: #a9b2c366; }
+.model { font-family: var(--mono); font-size: 11px; color: var(--faint); }
+/* The heartbeat dot, on the avatar: teal pulses while lines arrive, amber
+   when the agent has gone silent, grey while it rests or is not heard from. */
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+  flex: none;
+  background: var(--grey);
+}
+.avatar .dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  border: 2px solid var(--surface);
+}
+.dot.live { background: var(--teal); --c: #2dd4bfaa; animation: pulse 1.4s infinite; }
+.dot.silent { background: var(--amber); }
+@keyframes pulse {
+  0% { box-shadow: 0 0 0 0 var(--c); }
+  70% { box-shadow: 0 0 0 9px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+.desk-story {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.desk-story .ws { font-size: 11px; color: var(--accent); }
+.desk-story .story { color: var(--story); }
+/* The stage bar: seven segments and where the agent stands on them. */
+.stage { display: flex; flex-direction: column; gap: 5px; }
+.segs { display: flex; gap: 3px; }
+.st { flex: 1; height: 4px; border-radius: 2px; background: var(--track); }
+.st.done, .st.merged { background: var(--teal); }
+.st.now { background: var(--accent); }
+.stage-text { font-size: 11px; color: var(--muted); }
+/* The latest line, in a sunken box, cut at two lines, with a typing caret
+   while the agent works. */
+.linebox {
+  margin: 0;
+  background: var(--sunken);
+  border-radius: 8px;
+  padding: 8px 10px;
+  min-height: 38px;
+}
+.line {
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.caret {
+  display: inline-block;
+  width: 7px;
+  height: 12px;
+  background: var(--accent);
+  vertical-align: -2px;
+  margin-left: 2px;
+  animation: blink 1s steps(1) infinite;
+}
+@keyframes blink { 50% { opacity: 0; } }
+.heard { margin: 0; font-size: 11px; color: var(--faint); }
+.legend { margin: 12px 0 0; font-size: 12px; color: var(--faint); }
 
 @media (max-width: 640px) {
   .floor { grid-template-columns: 1fr; }

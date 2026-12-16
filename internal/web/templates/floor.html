@@ -6,34 +6,39 @@
   {{range $d := .}}
   <article class="desk" data-agent="{{$d.AgentID}}">
     <header class="desk-head">
-      {{with agentColour $d.Colour}}<span class="initials" style="--agent: {{.}}">{{initials $d.Name}}</span>
-      {{else}}<span class="initials">{{initials $d.Name}}</span>{{end}}
+      <span class="avatar">
+        {{with agentColour $d.Colour}}<span class="initials" style="--agent: {{.}}">{{initials $d.Name}}</span>
+        {{else}}<span class="initials">{{initials $d.Name}}</span>{{end}}
+        <span class="dot {{$d.Dot}}" title="{{$d.LastHeard}}"></span>
+      </span>
       <span class="who">
         <strong>{{$d.Name}}</strong>
-        <span class="muted">{{$d.Role}}{{with $d.Model}} · {{.}}{{end}}</span>
+        <span class="muted">{{$d.Role}}</span>
       </span>
-      <span class="dot {{$d.Dot}}" title="{{$d.LastHeard}}"></span>
+      <span class="chip {{$d.Dot}}">{{chipLabel $d.Dot}}</span>
     </header>
+    {{with $d.Model}}<span class="model">{{.}}</span>{{end}}
     <p class="desk-story">
-      {{if and $d.Story $d.Merged}}<span class="muted">Resting{{with $d.Workspace}} · {{$d.WorkspaceName}}{{end}}</span>
-      {{else if $d.Story}}
-      {{if $d.Workspace}}<a href="/w/{{$d.Workspace}}">{{$d.WorkspaceName}}</a> · {{end}}<a href="/w/{{$d.Workspace}}/stories/{{$d.Story}}">{{$d.Story}} {{$d.StoryTitle}}</a>
-      {{with $d.Try}} <span class="muted">try {{.}}</span>{{end}}
+      {{if and $d.Story (not $d.Merged)}}
+      {{with $d.Workspace}}<a class="ws" href="/w/{{.}}">{{$d.WorkspaceName}}</a>
+      {{end}}<a class="story" href="/w/{{$d.Workspace}}/stories/{{$d.Story}}">{{$d.Story}} {{$d.StoryTitle}}</a>
       {{else}}<span class="muted">Resting{{with $d.Workspace}} · {{$d.WorkspaceName}}{{end}}</span>{{end}}
     </p>
     {{if $d.Story}}
-    <ol class="steps">
-      {{range stageSteps $d.AgentState $d.Merged}}<li class="step {{.State}}">{{.Label}}</li>{{end}}
-    </ol>
+    <div class="stage">
+      <span class="segs">{{range stageSteps $d.AgentState $d.Merged}}<span class="st{{with .State}} {{.}}{{end}}"></span>{{end}}</span>
+      {{with stageText $d.AgentState $d.Try}}<span class="stage-text">{{.}}</span>{{end}}
+    </div>
     {{end}}
-    {{with $d.Text}}<p class="line">{{.}}</p>{{end}}
-    <p class="muted heard">{{$d.LastHeard}}</p>
+    <p class="linebox">{{with $d.Text}}<span class="line">{{.}}</span>{{end}}{{if eq $d.Dot "live"}}<span class="caret"></span>{{end}}</p>
+    <p class="heard">{{$d.LastHeard}}</p>
   </article>
   {{end}}
   {{else}}
   <p class="muted empty-floor">No agents yet.</p>
   {{end}}
 </div>
+<p class="legend">Heartbeat: a steady teal pulse is working, amber means silent, grey is resting or not heard from yet.</p>
 {{end}}
 {{end}}
 {{define "head"}}<script src="{{static "floor.js"}}" defer></script>{{end}}

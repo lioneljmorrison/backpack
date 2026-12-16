@@ -86,13 +86,14 @@ func deskOf(t *testing.T, page, agent string) string {
 }
 
 // The home page is the floor: a desk for every agent of every roster, with
-// its staff details, and a link away to the workspace list.
+// its staff details — the model on its own mono line — and a link away to
+// the workspace list.
 func TestTheFloorShowsADeskForEveryAgent(t *testing.T) {
 	h, _ := floorSite(t)
 	w := get(h, "/", "bp_good")
 	page := w.Body.String()
 	for _, want := range []string{
-		`class="desk"`, "Alice", "agent", "m1", "Bob", "reviewer",
+		`class="desk"`, "Alice", "agent", `<span class="model">m1</span>`, "Bob", "reviewer",
 		`href="/workspaces"`,
 	} {
 		if !strings.Contains(page, want) {
@@ -178,9 +179,9 @@ func TestADeskShowsItsStoryWorkspaceAndLastHeard(t *testing.T) {
 	}
 }
 
-// The stage steps are the seven stages with the try, and the agent's stage
-// is the one it stands on.
-func TestADeskShowsTheStageStepsWithTheTry(t *testing.T) {
+// The stage bar is seven segments with the stage text under it: the stage
+// the agent stands on is the one lit, and the stage text carries the try.
+func TestADeskShowsItsStageBarAndTheTry(t *testing.T) {
 	h, b := floorSite(t)
 	id := heldStoryIn(t, b, "demo", "Watched")
 	body := `{"agent_id":"a1","kind":"stage","stage":"build","try":2,"text":"On the build stage"}` + "\n" +
@@ -189,14 +190,18 @@ func TestADeskShowsTheStageStepsWithTheTry(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := get(h, "/", "bp_good").Body.String()
-	for _, want := range []string{"Plan", "Tests", "Build", "Check", "Review", "PR", "Merged", "try 2", `class="step now"`} {
-		if !strings.Contains(page, want) {
-			t.Fatalf("the desk lacks %q; body %s", want, page)
+	desk := deskOf(t, page, "a1")
+	if n := strings.Count(desk, `<span class="st"`) + strings.Count(desk, `<span class="st `); n != 7 {
+		t.Fatalf("the desk shows %d stage segments, want 7; desk %s", n, desk)
+	}
+	for _, want := range []string{`class="st now"`, ">Build · try 2<"} {
+		if !strings.Contains(desk, want) {
+			t.Fatalf("the desk lacks %q; desk %s", want, desk)
 		}
 	}
 }
 
-// A merged story shows the merged step reached.
+// A merged story shows the merged segment reached.
 func TestAMergedStoryShowsTheMergedStep(t *testing.T) {
 	h, b := floorSite(t)
 	id := heldStoryIn(t, b, "demo", "Watched")
@@ -212,8 +217,71 @@ func TestAMergedStoryShowsTheMergedStep(t *testing.T) {
 		}
 	}
 	page := get(h, "/", "bp_good").Body.String()
-	if !strings.Contains(deskOf(t, page, "a1"), `class="step merged"`) {
-		t.Fatalf("a merged story shows no merged step; body %s", page)
+	if !strings.Contains(deskOf(t, page, "a1"), `class="st merged"`) {
+		t.Fatalf("a merged story shows no merged segment; body %s", page)
+	}
+}
+
+// A desk carries its state as a chip beside the name, worked out from the
+// dot: working while its lines arrive, silent when it has gone quiet, and
+// resting — the grey dot — when it holds no story or has not been heard
+// from yet.
+func TestADeskCarriesAStatusChip(t *testing.T) {
+	h, b := floorSite(t)
+	id := heldStoryIn(t, b, "demo", "Watched")
+	if err := b.PostWorkLines("demo", "prog", id, []byte(workLine+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	kept := heartbeatAt(t, b)
+	for _, c := range []struct {
+		at   time.Time
+		cls  string
+		word string
+	}{
+		{kept, `class="chip live"`, "Working"},
+		{kept.Add(3 * time.Minute), `class="chip silent"`, "Silent"},
+	} {
+		desk := deskOf(t, getAt(h, "/", c.at).Body.String(), "a1")
+		if !strings.Contains(desk, c.cls) || !strings.Contains(desk, ">"+c.word+"<") {
+			t.Fatalf("the desk at %s shows no %s chip; desk %s", c.at, c.word, desk)
+		}
+	}
+	// The agent never heard from rests too: its grey chip says so.
+	resting := deskOf(t, get(h, "/", "bp_good").Body.String(), "a2")
+	if !strings.Contains(resting, `class="chip never"`) || !strings.Contains(resting, ">Resting<") {
+		t.Fatalf("an agent not heard from shows no resting chip; desk %s", resting)
+	}
+}
+
+// The floor carries the legend the look does: what the dots mean, for the
+// states the board has.
+func TestTheFloorCarriesItsLegend(t *testing.T) {
+	h, _ := floorSite(t)
+	body := get(h, "/", "bp_good").Body.String()
+	if !strings.Contains(body, `class="legend"`) {
+		t.Fatalf("the floor has no legend; body %s", body)
+	}
+	if !strings.Contains(body, "Heartbeat:") {
+		t.Fatalf("the legend says nothing about the heartbeat; body %s", body)
+	}
+}
+
+// A working desk's latest line carries a typing caret; a desk that has gone
+// silent does not.
+func TestACaretShowsOnALiveLineOnly(t *testing.T) {
+	h, b := floorSite(t)
+	id := heldStoryIn(t, b, "demo", "Watched")
+	if err := b.PostWorkLines("demo", "prog", id, []byte(workLine+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	kept := heartbeatAt(t, b)
+	live := deskOf(t, getAt(h, "/", kept).Body.String(), "a1")
+	if !strings.Contains(live, `class="caret"`) {
+		t.Fatalf("a working desk shows no typing caret; desk %s", live)
+	}
+	silent := deskOf(t, getAt(h, "/", kept.Add(3*time.Minute)).Body.String(), "a1")
+	if strings.Contains(silent, `class="caret"`) {
+		t.Fatalf("a silent desk keeps its caret; desk %s", silent)
 	}
 }
 

@@ -57,6 +57,15 @@ document.addEventListener("DOMContentLoaded", () => {
     return words.slice(0, 2).map((w) => [...w][0]).join("").toUpperCase();
   }
 
+  // chipLabel is the desk's status chip, worked out from its dot: working
+  // while lines arrive, silent when it has gone quiet, resting — the grey
+  // dot — otherwise.
+  function chipLabel(dot) {
+    if (dot === "live") return "Working";
+    if (dot === "silent") return "Silent";
+    return "Resting";
+  }
+
   // colourOk is the agent's own colour only when it is a hex colour, so it
   // never reaches the style attribute as anything else.
   const colourOk = (c) => /^#[0-9a-fA-F]{6}$/.test(String(c || ""));
@@ -65,8 +74,8 @@ document.addEventListener("DOMContentLoaded", () => {
     return name === "pr" ? "PR" : name[0].toUpperCase() + name.slice(1);
   }
 
-  // storyOf is the desk's story line: the workspace and the story by name,
-  // the try it is on, or the word "Resting" when the agent holds no story —
+  // storyOf is the desk's story: the workspace by name over the story by
+  // id and title, or the word "Resting" when the agent holds no story —
   // none, or one that has merged.
   function storyOf(st) {
     const p = el("p", "desk-story");
@@ -76,24 +85,30 @@ document.addEventListener("DOMContentLoaded", () => {
       return p;
     }
     if (st.workspace) {
-      const a = el("a", "", st.workspace_name || st.workspace);
+      const a = el("a", "ws", st.workspace_name || st.workspace);
       a.setAttribute("href", "/w/" + st.workspace);
       p.appendChild(a);
-      p.appendChild(document.createTextNode(" · "));
     }
-    const a = el("a", "", st.story + " " + (st.story_title || st.story));
+    const a = el("a", "story", st.story + " " + (st.story_title || st.story));
     a.setAttribute("href", "/w/" + st.workspace + "/stories/" + st.story);
     p.appendChild(a);
-    if (st.try) {
-      p.appendChild(document.createTextNode(" "));
-      p.appendChild(el("span", "muted", "try " + st.try));
-    }
     return p;
   }
 
-  // stepsOf is the desk's seven steps and where the agent stands on them.
-  function stepsOf(st) {
-    const ol = el("ol", "steps");
+  // stageTextOf is the desk's stage line: the stage it stands on, with the
+  // try it is on.
+  function stageTextOf(st) {
+    const parts = [];
+    if (STAGES.indexOf(st.stage) >= 0) parts.push(stepLabel(st.stage));
+    if (st.try) parts.push("try " + st.try);
+    return parts.join(" · ");
+  }
+
+  // stageOf is the desk's stage bar: seven segments and where the agent
+  // stands on them, with the stage text under.
+  function stageOf(st) {
+    const div = el("div", "stage");
+    const segs = el("span", "segs");
     const cur = STAGES.indexOf(st.stage);
     STAGES.forEach((name, i) => {
       let state = "todo";
@@ -101,31 +116,41 @@ document.addEventListener("DOMContentLoaded", () => {
       else if (cur >= 0 && i < cur) state = "done";
       else if (name === st.stage) state = "now";
       else if (name === "merged") state = ""; // reached with the story
-      ol.appendChild(el("li", "step" + (state ? " " + state : ""), stepLabel(name)));
+      segs.appendChild(el("span", "st" + (state ? " " + state : "")));
     });
-    return ol;
+    div.appendChild(segs);
+    const text = stageTextOf(st);
+    if (text) div.appendChild(el("span", "stage-text", text));
+    return div;
   }
 
   function buildDesk(st) {
     const art = el("article", "desk");
     art.setAttribute("data-agent", st.agent_id);
     const head = el("header", "desk-head");
+    const avatar = el("span", "avatar");
     const ini = el("span", "initials", initials(st.name));
     if (colourOk(st.colour)) ini.setAttribute("style", "--agent: " + st.colour);
-    head.appendChild(ini);
-    const who = el("span", "who");
-    who.appendChild(el("strong", "", st.name || ""));
-    who.appendChild(el("span", "muted", (st.role || "") + (st.model ? " · " + st.model : "")));
-    head.appendChild(who);
+    avatar.appendChild(ini);
     const [dot, heard] = dotFor(st, Date.now());
     const dotEl = el("span", "dot " + dot);
     dotEl.setAttribute("title", heard);
-    head.appendChild(dotEl);
+    avatar.appendChild(dotEl);
+    head.appendChild(avatar);
+    const who = el("span", "who");
+    who.appendChild(el("strong", "", st.name || ""));
+    who.appendChild(el("span", "muted", st.role || ""));
+    head.appendChild(who);
+    head.appendChild(el("span", "chip " + dot, chipLabel(dot)));
     art.appendChild(head);
+    if (st.model) art.appendChild(el("span", "model", st.model));
     art.appendChild(storyOf(st));
-    if (st.story) art.appendChild(stepsOf(st));
-    if (st.text) art.appendChild(el("p", "line", st.text));
-    art.appendChild(el("p", "muted heard", heard));
+    if (st.story) art.appendChild(stageOf(st));
+    const box = el("p", "linebox");
+    if (st.text) box.appendChild(el("span", "line", st.text));
+    if (dot === "live") box.appendChild(el("span", "caret"));
+    art.appendChild(box);
+    art.appendChild(el("p", "heard", heard));
     return art;
   }
 
@@ -153,7 +178,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // tick re-reads the desks every second: the heartbeat is the truth, so a
   // dot turns amber on its own, two minutes after the last line, without an
-  // event to say so.
+  // event to say so. A desk whose dot changes is rebuilt whole, so the chip
+  // and the caret on its line follow the dot.
   function tick() {
     const now = Date.now();
     for (const [id, st] of states) {
@@ -161,9 +187,11 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!art) continue;
       const [dot, heard] = dotFor(st, now);
       const d = art.querySelector(".dot");
-      if (d) {
-        d.className = "dot " + dot;
-        d.setAttribute("title", heard);
+      if (d && d.className !== "dot " + dot) {
+        const fresh = buildDesk(st);
+        floor.replaceChild(fresh, art);
+        desks.set(id, fresh);
+        continue;
       }
       const h = art.querySelector(".heard");
       if (h) h.textContent = heard;
