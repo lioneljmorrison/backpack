@@ -106,8 +106,9 @@ const document = {
 
 const sources = [];
 class FakeEventSource {
-  constructor(url) { this.url = url; this.handlers = {}; sources.push(this); }
+  constructor(url) { this.url = url; this.handlers = {}; this.closed = false; sources.push(this); }
   addEventListener(type, fn) { (this.handlers[type] ||= []).push(fn); }
+  close() { this.closed = true; }
 }
 let tickFn = null;
 // The page re-read stub: fetches are recorded, and every one answers with
@@ -147,6 +148,16 @@ if (!source) { console.log("the script did not open the feed"); process.exit(0);
 const emit = (type, data) => {
   const raw = typeof data === "string" ? data : JSON.stringify(data);
   for (const fn of source.handlers[type] || []) fn({ data: raw });
+};
+
+// lineSource is the open panel's story-lines feed, if one is open.
+const lineSource = () => sources.filter((s) => /\/lines$/.test(s.url) && !s.closed).pop() || null;
+// fireLine sends one event to the open panel's story-lines feed.
+const fireLine = (type, data) => {
+  const s = lineSource();
+  if (!s) return;
+  const raw = typeof data === "string" ? data : JSON.stringify(data);
+  for (const fn of s.handlers[type] || []) fn({ data: raw });
 };
 
 const desks = () => floor.children.filter((c) => c.tagName === "article");
@@ -338,6 +349,79 @@ async function panelScenario() {
   check(pageReads().length === 1, "the end of the lines was read again: " + JSON.stringify(pageReads()));
 }
 
+// liveScenario checks the panel updating live: opening a desk subscribes to
+// the story's lines route, a new line appears at the bottom, the view stays
+// at the bottom unless the reader has scrolled up, an alarm on the desk leaves
+// the panel's lines be, and a dropped route reconnects and fills the gap from
+// the read route. It is the one scenario that waits: the gap fill is a fetch.
+async function liveScenario() {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  const sec = shoulder("a1", "demo", "S-1", ["first", "second"]);
+  emit("agents", [a1({})]);
+  const d1 = deskOf("a1");
+  if (!d1) { check(false, "the snapshot built no desk for a1"); return; }
+  fire(d1, "click", { target: d1.querySelector(".heard") });
+  check(sec.hidden === false, "clicking the desk did not open its panel");
+  const lines = sec.querySelector(".shoulder-lines");
+  check(lines !== null, "the panel has no line area");
+  check(lineSource() !== null, "opening the panel did not subscribe to the story's lines");
+  // wlText is one line's text, or a marker when the line is not there, so a
+  // missing line fails the check cleanly rather than crashing.
+  const wlText = (i) => {
+    const c = lines.children[i];
+    return c && c.children && c.children[1] ? c.children[1].textContent : "(no line " + i + ")";
+  };
+
+  // The panel sits at the bottom: scrollHeight minus scrollTop minus the
+  // visible height is nothing.
+  lines.clientHeight = 300;
+  lines.scrollHeight = 1000;
+  lines.scrollTop = 700;
+
+  // A new line appears at the bottom, and the view stays at the bottom.
+  fireLine("line", { agent_id: "a1", kind: "step", text: "third", at: "2026-12-15T10:00:00Z" });
+  check(lines.children.length === 3, "the new line did not appear: " + lines.children.length + " lines");
+  check(wlText(2) === "third", "the new line's text is " + wlText(2));
+  check(lines.children[2] && lines.children[2].children[0] &&
+        lines.children[2].children[0].textContent === "2026-12-15 10:00",
+    "the new line's time is " + (lines.children[2] && lines.children[2].children[0] && lines.children[2].children[0].textContent));
+  check(lines.scrollTop === lines.scrollHeight,
+    "the panel did not stay at the bottom: " + lines.scrollTop + " of " + lines.scrollHeight);
+
+  // Scrolled up, a new line appears but the view does not jump: the new
+  // lines wait below where the reader is.
+  lines.scrollTop = 100;
+  fireLine("line", { agent_id: "a1", kind: "step", text: "fourth", at: "2026-12-15T10:01:00Z" });
+  check(lines.children.length === 4, "the new line did not appear while scrolled up: " + lines.children.length);
+  check(lines.scrollTop === 100, "the panel jumped while the reader was scrolled up: " + lines.scrollTop);
+
+  // An alarm on the desk leaves the panel's lines be.
+  emit("alarm", { kind: "silent", actor: "prog", agent_id: "a1",
+    since: iso(fakeNow - 120000), text: "no line for 2 minutes" });
+  check(lines.children.length === 4, "an alarm disturbed the panel's lines: " + lines.children.length);
+
+  // The route drops and reconnects: the gap is filled from the read route,
+  // whose page is newest first — the lines newer than the newest the panel
+  // has are appended, oldest first.
+  fireLine("error");
+  pageJson = JSON.stringify({ lines: [
+    { agent_id: "a1", kind: "step", text: "sixth", at: "2026-12-15T10:03:00Z" },
+    { agent_id: "a1", kind: "step", text: "fifth", at: "2026-12-15T10:02:00Z" },
+    { agent_id: "a1", kind: "step", text: "fourth", at: "2026-12-15T10:01:00Z" },
+  ]});
+  lines.scrollHeight = 1400;
+  lines.clientHeight = 300;
+  lines.scrollTop = 1100; // at the bottom again
+  fireLine("open");
+  await sleep(20);
+  check(lines.children.length === 6, "the reconnect did not fill the gap: " + lines.children.length + " lines");
+  check(wlText(4) === "fifth", "the gap is not oldest first: " + wlText(4));
+  check(wlText(5) === "sixth", "the gap's newest line is " + wlText(5));
+  check(lines.scrollTop === lines.scrollHeight,
+    "the panel did not stay at the bottom after the gap fill: " + lines.scrollTop + " of " + lines.scrollHeight);
+}
+
 // alarmScenario checks the alarm: an alarm event raises the alarm on its
 // desk and in the header's count, a cleared event takes them away, an alarm
 // for an agent with no desk is counted and lands when a desk arrives, and
@@ -385,6 +469,8 @@ if (scenario === "header") {
   headerScenario().then(finish);
 } else if (scenario === "panel") {
   panelScenario().then(finish);
+} else if (scenario === "live") {
+  liveScenario().then(finish);
 } else if (scenario === "alarm") {
   alarmScenario();
 } else if (scenario === "apply") {
@@ -503,7 +589,7 @@ if (scenario === "header") {
   check(false, "unknown scenario " + scenario);
 }
 
-if (scenario !== "header" && scenario !== "panel") finish();
+if (scenario !== "header" && scenario !== "panel" && scenario !== "live") finish();
 `
 
 func runFloorHarness(t *testing.T, scenario string) {
@@ -554,6 +640,14 @@ func TestTheFloorScriptKeepsTheHeaderCurrent(t *testing.T) {
 // when a page answers fewer lines than the page size.
 func TestTheFloorScriptOpensThePanelAndLoadsEarlierLines(t *testing.T) {
 	runFloorHarness(t, "panel")
+}
+
+// Opening a desk's panel subscribes to the story's lines route: a new line
+// appears at the bottom and the view stays at the bottom unless the reader
+// has scrolled up, an alarm on the desk leaves the panel's lines be, and a
+// dropped route reconnects and fills the gap from the read route.
+func TestTheFloorScriptUpdatesThePanelLive(t *testing.T) {
+	runFloorHarness(t, "live")
 }
 
 // The floor's script shows the alarm on its desk and in the header's count

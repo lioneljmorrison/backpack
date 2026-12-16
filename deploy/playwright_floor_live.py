@@ -9,7 +9,9 @@ Run against a stack that is up (make up) with a token from
 
 It signs in and opens the floor, then posts work lines through the API and
 checks the agent's desk changes without a reload: the line lands on the desk,
-its dot turns green, and the story it holds is named.
+its dot turns green, and the story it holds is named. It then reloads, opens
+the desk's panel, and checks the panel updates live too: a third line lands
+in the open panel without a reload.
 
 The script sets its own fixture so it does not touch real work: it replaces
 the calling program's roster with one test agent, creates (or reuses) the
@@ -134,6 +136,28 @@ def main():
             if status != 204:
                 fail("posting the second line answered %d, want 204" % status)
             wait_line("Wrote the tests")
+
+            # The panel updates live too. The page is reloaded first, so the
+            # panel renders with the two lines above to append to, and the
+            # subscription the opening click makes is given a moment to land
+            # before the third line is posted.
+            page.goto(URL + "/")
+            page.wait_for_selector(desk, timeout=5000)
+            panel = 'section.shoulder[data-agent="%s"]' % AGENT
+            page.click(desk + " .heard")
+            last_panel_line = """([sel, t]) => {
+                const s = document.querySelector(sel);
+                if (!s || s.hidden) return false;
+                const lines = s.querySelectorAll(".shoulder-lines .wl");
+                return lines.length > 0 && (lines[lines.length - 1].textContent || "").includes(t);
+            }"""
+            page.wait_for_function(last_panel_line, arg=[panel, "Wrote the tests"], timeout=5000)
+            page.wait_for_timeout(1000)  # the panel's subscription to the story's lines
+            status, _ = api("POST", "/v1/workspaces/%s/stories/%s/stream" % (WS, sid),
+                            ndjson='{"agent_id": "%s", "kind": "step", "text": "Ran the gates"}\n' % AGENT)
+            if status != 204:
+                fail("posting the third line answered %d, want 204" % status)
+            page.wait_for_function(last_panel_line, arg=[panel, "Ran the gates"], timeout=5000)
             browser.close()
     finally:
         # Best effort: close the story so a finished run leaves the backlog
@@ -143,7 +167,7 @@ def main():
                 {"to": "closed", "reason": "the floor live run is done"})
         except OSError:
             pass  # the stack is out of reach; the run's own verdict stands
-    print("ok: the floor updates live as a line is posted")
+    print("ok: the floor and its open panel update live as a line is posted")
 
 
 if __name__ == "__main__":

@@ -767,7 +767,26 @@ with no lines says so, a completed story says it is done, and a story the
 agent has taken carries Take back — the story page's own form to the
 backlog. The click opens the panel from the desk's body; the desk's story
 and workspace links still navigate. Markup in a line is shown as text. The
-panel does not update live — the desks do — that comes with its own story.
+panel does not update from the company feed — the desks do — it reads the
+story's own lines stream, which is its own story, next.
+
+**Over the shoulder updates live** (2026-12-15, S-135). An open panel
+subscribes to its story's lines stream — the one that carries each accepted
+work line, in order — and adds every new line at the bottom, so the panel
+shows the agent's work as it happens. The view stays at the bottom while
+lines arrive, unless the reader has scrolled up: a reader scrolled up is
+left where they are, and the new lines wait below them. The subscription
+lives and dies with the panel — closing it, or choosing another desk, ends
+it. The stream carries no history and drops a watcher that falls behind, and
+the browser reconnects on its own; the reconnect is when the panel fills the
+gap, from the paged read: the newest page is turned oldest first to match
+the panel, and every line newer than the panel's newest line is appended. A
+work line has no id of its own, so the panel knows its newest line by what
+it shows — the time to the minute, the kind and the text — and a gap of a
+whole page or more is filled from the newest page only; the lines below it
+wait for a reload. Two limits come with the page as it renders: a panel
+opened on a story with no lines has no line area for them yet, and its first
+lines wait for a reload.
 
 **The alarm when an agent goes silent** (2026-12-15, S-136). An agent that
 holds a story in progress and goes silent — no work line for two minutes —
