@@ -470,11 +470,29 @@ document.addEventListener("DOMContentLoaded", () => {
     return "/w/" + sec.getAttribute("data-ws") + "/stories/" + sec.getAttribute("data-story");
   }
 
+  // buildLinesArea builds the panel's line area in the place of the "No
+  // lines yet." note, for a story the page rendered with no lines: the note
+  // goes, the area takes its place, wired for the earlier-lines read. Null
+  // when the panel holds no note — a merged story's panel takes no lines.
+  function buildLinesArea(sec) {
+    const empty = sec.querySelector(".wl-empty");
+    if (!empty || !empty.parentNode) return null;
+    const lines = document.createElement("div");
+    lines.className = "shoulder-lines";
+    empty.parentNode.insertBefore(lines, empty);
+    empty.remove();
+    wireEarlier(lines, sec);
+    return lines;
+  }
+
   // appendLine adds one line at the bottom of the panel's lines, and keeps
-  // the view at the bottom unless the person has scrolled up.
+  // the view at the bottom unless the person has scrolled up. A story the
+  // page rendered with no lines has its area built as the first line
+  // arrives, and starts at the bottom.
   function appendLine(sec, l) {
-    const lines = sec.querySelector(".shoulder-lines");
-    if (!lines) return; // a story the page rendered with no lines has no area
+    let lines = sec.querySelector(".shoulder-lines");
+    if (!lines) lines = buildLinesArea(sec);
+    if (!lines) return;
     const wasBottom = atBottom(lines);
     lines.appendChild(lineOf(l));
     if (wasBottom) lines.scrollTop = lines.scrollHeight;
@@ -534,14 +552,18 @@ document.addEventListener("DOMContentLoaded", () => {
   // newer than the newest line the panel has: the page answers newest first,
   // the panel is oldest first, so it is turned. The panel's newest line is
   // found by its identity; a page that holds no such line holds nothing the
-  // panel has, and every line on it is appended.
+  // panel has, and every line on it is appended. A story the page rendered
+  // with no lines has its area built when the page answers — by then a live
+  // line may have arrived and built it first, so the area is read again
+  // after the fetch and the live line anchors the page.
   function fillGap(sec) {
-    const lines = sec.querySelector(".shoulder-lines");
-    if (!lines) return;
     fetch(linesUrl(sec) + "/lines/page?offset=0&limit=" + SHOULDER_PAGE)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!data || !Array.isArray(data.lines) || data.lines.length === 0) return;
+        let lines = sec.querySelector(".shoulder-lines");
+        if (!lines) lines = buildLinesArea(sec);
+        if (!lines) return;
         const fresh = data.lines.slice().reverse();
         const anchor = newestKeyOf(lines);
         let start = 0;
