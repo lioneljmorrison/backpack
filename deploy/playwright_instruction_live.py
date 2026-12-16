@@ -150,17 +150,21 @@ def main():
                 page.wait_for_selector(desk, timeout=5000)
                 open_panel()
 
-            def wait_instr(js, what):
+            def wait_instr(js, what, extra=()):
                 """Wait for the open panel to show (or not show) something,
-                without any reload having happened."""
-                page.wait_for_function(js, arg=panel, timeout=5000)
+                without any reload having happened. The checks' JS takes the
+                panel selector as an array's first element (and any extra
+                values after it), so the argument must be an array: a bare
+                string would destructure into single characters."""
+                page.wait_for_function(js, arg=[panel, *extra], timeout=5000)
                 if page.url != URL + "/":
                     fail("the page navigated away while the panel updated")
                 print("ok:", what)
 
             # 1. A nudge posted through the panel's own form shows as sent.
             open_panel()
-            page.fill(panel + ' input[name=text]', "wrap up soon")
+            nudge_text = "wrap up soon"
+            page.fill(panel + ' input[name=text]', nudge_text)
             post_form(panel + ' button[name=kind][value=nudge]')
             wait_instr(
                 """([sel, t]) => {
@@ -168,7 +172,7 @@ def main():
                     const rows = s ? s.querySelectorAll(".shoulder-instructions .instr-nudge") : [];
                     return rows.length === 1 && (rows[0].textContent || "").includes(t);
                 }""",
-                "the nudge posted from the form shows as sent")
+                "the nudge posted from the form shows as sent", [nudge_text])
 
             # 2. The holding program acknowledges it done through the API, and
             # the open panel shows the outcome live, without a reload.
