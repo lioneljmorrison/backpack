@@ -25,8 +25,9 @@ type Board interface {
 }
 
 // Service sends questions to one person's Telegram chat and takes their
-// answers. A nil *Service is Telegram switched off: every method does
-// nothing and the route is 404.
+// answers, and carries the alarms raised on the board to the same person
+// (AlarmRaised, AlarmCleared). A nil *Service is Telegram switched off: every
+// method does nothing and the route is 404.
 //
 // What there is to do is read from the board each time, never remembered: a
 // question that is open and has no message yet is sent; one that is closed,
@@ -60,6 +61,8 @@ type Service struct {
 	again  map[board.Change]bool
 	tries  map[board.Change]int
 	timers map[board.Change]*time.Timer // at most one retry wait pending per story
+
+	alarms map[alarmKey]*alarmState // alarms on their way to Telegram, and their messages
 }
 
 // New returns the service for cfg and board b. Start begins its work.
@@ -73,6 +76,7 @@ func New(cfg Config, b Board) *Service {
 		firstWait: time.Second, maxWait: 5 * time.Minute, unit: time.Second, editTries: 4,
 		busy: map[board.Change]bool{}, again: map[board.Change]bool{}, tries: map[board.Change]int{},
 		timers: map[board.Change]*time.Timer{},
+		alarms: map[alarmKey]*alarmState{},
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	return s

@@ -533,6 +533,15 @@ values (README); nothing else is configured by hand.
   was moved) the sender edits the message to show the answer, or that it is no
   longer needed, and removes the buttons. A failed edit is tried a few times,
   then logged and dropped (the board remembers it was given up on).
+- **Alarms (S-139).** Telegram carries alarms and, in phase 10, chat, and
+  board content may pass through it (owner, 2026-12-13). Each alarm raised on
+  the floor — silent, loop, overrun — reaches the owner once: the story's
+  title, the agent and what is wrong, sent in the background so the alarm on
+  the page is never held up, and the message is edited to show when the alarm
+  clears. The sender rules are the questions': a growing wait between retries
+  while Telegram is down, a refusal Telegram would repeat logged and left,
+  and an alarm that clears before it was sent is not sent. With Telegram off,
+  alarms raise and clear on the page exactly as before.
 - **The token is a secret.** Telegram's URL contains it and Go's `net/http` puts
   the URL in its errors, so requests are made in one place, which drops the URL
   from every error and cuts the token out of what is left, follows no redirect,
