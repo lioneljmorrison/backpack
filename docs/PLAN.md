@@ -656,8 +656,8 @@ revalidated when the roster changes later; share and stop run 0 to 100;
 `reset_at` is RFC 3339; `length` is a positive duration. A missing, null or
 unknown member, a repeated member name, text that is not valid UTF-8 (or an
 unpaired `\u` surrogate escape) and anything after the object are refused
-with a 400
-naming the field where there is one, and the saved list is left as it was.
+with a 400 naming the field where there is one, and the saved list is left
+as it was.
 The board sets the time read from its own clock, and a client-sent `read_at`
 or `actor` is refused. Each program's readings are one node in the system
 graph, under its actor, so they survive a restart and span workspaces. It is
