@@ -62,16 +62,40 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  // questions rebuilds the card's questions line from the fresh page's
-  // number, plural and all: the line is rebuilt whole, so the word follows
-  // the number. A card the page rendered with no questions line has none
-  // to rebuild and keeps what it has; so has one whose fresh card has none.
+  // questions keeps the card's questions line in step with the fresh page's
+  // number: the line is rebuilt whole, plural and all, so the word follows
+  // the number. The line grows when the fresh card has one and this card
+  // has none — in the template's place, a waiting line after the counts —
+  // and goes when the fresh card has none, the waiting line with it when
+  // nothing else waits in it. The held lines are never touched: the on-hold
+  // list stays as the page rendered it.
   function questions(card, fresh) {
-    const e = card.querySelector(".pj-q");
-    if (!e) return;
     const m = /class="pj-q">([0-9]+)/.exec(fresh);
-    if (!m) return;
-    e.textContent = m[1] + (m[1] === "1" ? " question open" : " questions open");
+    let e = card.querySelector(".pj-q");
+    if (!m) {
+      if (!e) return;
+      e.remove();
+      const w = card.querySelector(".pj-wait");
+      if (w && !w.textContent.trim() && !w.children.length) w.remove();
+      return;
+    }
+    const text = m[1] + (m[1] === "1" ? " question open" : " questions open");
+    if (e) {
+      e.textContent = text;
+      return;
+    }
+    e = document.createElement("span");
+    e.className = "pj-q";
+    e.textContent = text;
+    let w = card.querySelector(".pj-wait");
+    if (!w) {
+      w = document.createElement("p");
+      w.className = "pj-wait";
+      const counts = card.querySelector(".pj-counts");
+      if (counts) counts.after(w);
+      else card.appendChild(w);
+    }
+    w.appendChild(e); // after any held lines, as the template orders them
   }
 
   // cardOf is one workspace's card in the fetched page's markup, or null

@@ -29,7 +29,22 @@ function El(tag) {
 }
 El.prototype.setAttribute = function (k, v) { this.attrs[k] = String(v); };
 El.prototype.getAttribute = function (k) { return k in this.attrs ? this.attrs[k] : null; };
-El.prototype.appendChild = function (n) { this.children.push(n); return n; };
+// parent links a child to its parent, non-enumerably, so remove and after
+// can find it and the stand-in elements still stringify cleanly.
+function parent(n, p) { if (n && typeof n === "object") Object.defineProperty(n, "parentNode", { value: p, configurable: true, writable: true }); }
+El.prototype.appendChild = function (n) { this.children.push(n); parent(n, this); return n; };
+El.prototype.remove = function () {
+  const p = this.parentNode;
+  if (!p) return;
+  const i = p.children.indexOf(this);
+  if (i >= 0) p.children.splice(i, 1);
+};
+El.prototype.after = function (n) {
+  const p = this.parentNode;
+  if (!p) return;
+  p.children.splice(p.children.indexOf(this) + 1, 0, n);
+  parent(n, p);
+};
 function matches(el, sel) {
   let m;
   if ((m = /^\[data-([a-z-]+)="([^"]+)"\]$/.exec(sel))) return el.attrs["data-" + m[1]] === m[2];
@@ -50,52 +65,77 @@ function all(el, sel) {
 El.prototype.querySelectorAll = function (sel) { return all(this, sel); };
 El.prototype.querySelector = function (sel) { return all(this, sel)[0] || null; };
 
-// The list the page renders: one card per workspace, each holding its
-// numbers and its bar's segments. The markup mirrors the committed
-// template's, for every number the script updates: the bar's columns are
-// pj-n spans with a data-col each, and the questions line is a pj-q span
-// whose whole text is the number and the plural — the template renders it
-// only when the card has something waiting, so a card with nothing waiting
-// has no pj-q span, as here "other" has none.
+// The list the page renders: one card per workspace. The markup mirrors the
+// committed template's, for every part of the card the script updates: the
+// bar's segments, the counts line holding the pj-n numbers, and — only when
+// something waits — the waiting line holding the held stories and then the
+// questions line, whose whole text is the number and the plural. "other"
+// waits on nothing and has no waiting line; "holds" waits on a held story
+// and one question.
 const list = new El("div");
 list.className = "projects";
 const COLS = ["backlog", "progress", "review", "merged"];
 const qLine = (n) => n + (n === 1 ? " question open" : " questions open");
+const holdLine = (i) => '<span class="pj-hold">S-9 Held ' + i + " — held: Invented</span>";
 function card(ws, n) {
   const a = new El("article");
   a.className = "project";
   a.setAttribute("data-ws", ws);
+  const bar = new El("div");
+  bar.className = "pjbar";
+  const counts = new El("p");
+  counts.className = "pj-counts";
   for (const col of COLS) {
+    const seg = new El("span");
+    seg.className = "pj-seg pj-" + col;
+    seg.setAttribute("style", "flex-grow: " + n[col]);
+    bar.appendChild(seg);
     const s = new El("span");
     s.className = "pj-n";
     s.setAttribute("data-col", col);
     s.textContent = String(n[col]);
-    a.appendChild(s);
-    const seg = new El("span");
-    seg.className = "pj-seg pj-" + col;
-    seg.setAttribute("style", "flex-grow: " + n[col]);
-    a.appendChild(seg);
+    counts.appendChild(s);
   }
-  if (n.questions > 0) {
-    const q = new El("span");
-    q.className = "pj-q";
-    q.textContent = qLine(n.questions);
-    a.appendChild(q);
+  a.appendChild(bar);
+  a.appendChild(counts);
+  if (n.hold > 0 || n.questions > 0) {
+    const w = new El("p");
+    w.className = "pj-wait";
+    for (let i = 0; i < n.hold; i++) {
+      const h = new El("span");
+      h.className = "pj-hold";
+      h.textContent = "S-9 Held " + i + " — held: Invented";
+      w.appendChild(h);
+    }
+    if (n.questions > 0) {
+      const q = new El("span");
+      q.className = "pj-q";
+      q.textContent = qLine(n.questions);
+      w.appendChild(q);
+    }
+    a.appendChild(w);
   }
   list.appendChild(a);
   return a;
 }
-const demo = card("demo", { backlog: 1, progress: 0, review: 0, merged: 0, questions: 1 });
-card("other", { backlog: 0, progress: 0, review: 0, merged: 0, questions: 0 });
+const demo = card("demo", { backlog: 1, progress: 0, review: 0, merged: 0, questions: 1, hold: 0 });
+const other = card("other", { backlog: 0, progress: 0, review: 0, merged: 0, questions: 0, hold: 0 });
+const holds = card("holds", { backlog: 0, progress: 0, review: 0, merged: 0, questions: 1, hold: 1 });
 
 // The markup the page re-read answers with: one card per workspace, with the
 // numbers the scenario sets, in the template's own shape.
-let fetched = { demo: { backlog: 1, progress: 0, review: 0, merged: 0, questions: 1 },
-  other: { backlog: 0, progress: 0, review: 0, merged: 0, questions: 0 } };
+let fetched = {
+  demo: { backlog: 1, progress: 0, review: 0, merged: 0, questions: 1, hold: 0 },
+  other: { backlog: 0, progress: 0, review: 0, merged: 0, questions: 0, hold: 0 },
+  holds: { backlog: 0, progress: 0, review: 0, merged: 0, questions: 1, hold: 1 },
+};
 const cardHtml = (ws, n) => '<article class="project" data-ws="' + ws + '">' +
-  COLS.map((c) => '<span class="pj-n" data-col="' + c + '">' + n[c] + "</span>" +
-    '<span class="pj-seg pj-' + c + '" style="flex-grow: ' + n[c] + '"></span>').join("") +
-  (n.questions > 0 ? '<span class="pj-q">' + qLine(n.questions) + "</span>" : "") +
+  '<div class="pjbar">' + COLS.map((c) => '<span class="pj-seg pj-' + c + '" style="flex-grow: ' + n[c] + '"></span>').join("") + "</div>" +
+  '<p class="pj-counts">' + COLS.map((c) => '<span class="pj-n" data-col="' + c + '">' + n[c] + "</span>").join("") + "</p>" +
+  ((n.hold > 0 || n.questions > 0)
+    ? '<p class="pj-wait">' + Array.from({ length: n.hold }, (_, i) => holdLine(i)).join("") +
+      (n.questions > 0 ? '<span class="pj-q">' + qLine(n.questions) + "</span>" : "") + "</p>"
+    : "") +
   "</article>";
 const fetchHtml = () => Object.entries(fetched).map(([ws, n]) => cardHtml(ws, n)).join("");
 
@@ -103,6 +143,7 @@ const readyFns = [];
 const document = {
   addEventListener(name, fn) { if (name === "DOMContentLoaded") readyFns.push(fn); },
   querySelector(sel) { return sel === ".projects" ? list : null; },
+  createElement(tag) { return new El(tag); },
 };
 const sources = [];
 class FakeEventSource {
@@ -198,15 +239,48 @@ async function main() {
   await sleep(1100);
   check(pjQ(demo) === "1 question open", "the questions line is " + pjQ(demo) + ", want 1 question open");
 
+  // A card rendered with no questions line grows one when the fresh card
+  // has one, in the template's place: a waiting line after the counts.
+  fetched.other.questions = 1;
+  emit("other");
+  await sleep(1100);
+  const ow = other.querySelector(".pj-wait");
+  check(ow !== null && ow.tagName === "p", "the grown card has no waiting line");
+  check(pjQ(other) === "1 question open", "the grown line reads " + pjQ(other) + ", want 1 question open");
+  const oc = other.querySelector(".pj-counts");
+  check(other.children.indexOf(ow) > other.children.indexOf(oc), "the grown waiting line is not after the counts");
+  check(fetches.length === 6, "the grown line's change made " + fetches.length + " reads, want 6");
+
+  // The line goes when the fresh card's is gone. A card holding a held
+  // story keeps its waiting line for the held stories — they are never
+  // touched — and loses only the questions line.
+  fetched.holds.questions = 0;
+  emit("holds");
+  await sleep(1100);
+  check(pjQ(holds) === null, "the answered question's line is still there: " + pjQ(holds));
+  const hw = holds.querySelector(".pj-wait");
+  check(hw !== null && hw.children.length === 1 && hw.children[0].className === "pj-hold",
+    "the held lines did not stay: " + JSON.stringify(hw && hw.children.map((c) => c.className)));
+  check(fetches.length === 7, "the answered question's change made " + fetches.length + " reads, want 7");
+
+  // A card with nothing left waiting loses the waiting line whole: no empty
+  // shell is left behind.
+  fetched.demo.questions = 0;
+  emit("demo");
+  await sleep(1100);
+  check(pjQ(demo) === null, "the answered question's line is still there: " + pjQ(demo));
+  check(demo.querySelector(".pj-wait") === null, "an empty waiting shell is left behind");
+  check(fetches.length === 8, "the empty shell's change made " + fetches.length + " reads, want 8");
+
   // An event never adds a card the page did not render: a change for a
   // workspace with no card leaves the cards as they are.
   emit("stranger");
   await sleep(1100);
-  check(list.querySelectorAll("[data-ws]").length === 2, "an event added a card: " + list.querySelectorAll("[data-ws]").length + " cards");
+  check(list.querySelectorAll("[data-ws]").length === 3, "an event added a card: " + list.querySelectorAll("[data-ws]").length + " cards");
 
   // The fresh page's card for a workspace the page has no card for is not
   // taken as one to build: nothing about the stranger appears.
-  check(fetches.length === 6, "the stranger's change made " + fetches.length + " reads, want 6");
+  check(fetches.length === 9, "the stranger's change made " + fetches.length + " reads, want 9");
 
   console.log(fails.join("\n"));
 }
