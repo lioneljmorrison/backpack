@@ -43,9 +43,9 @@ def main():
         title = page.text_content("h1") or ""
         if "floor" not in title.lower():
             fail("the home page is not the floor: h1 is %r" % title)
-        # The dark look: the floor page carries its own class.
-        if "floor-dark" not in (page.get_attribute("body", "class") or ""):
-            fail("the body lacks the floor-dark class")
+        # The dark look: every page carries the shared class.
+        if "hq" not in (page.get_attribute("body", "class") or "").split():
+            fail("the body lacks the hq class")
         desks = page.locator(".desk").count()
         if desks == 0:
             # An empty board has no agents; the page must still say so.

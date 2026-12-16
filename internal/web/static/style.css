@@ -367,12 +367,12 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
 .pay-stop { background: var(--bad); }
 .pay-pace { background: var(--text); }
 
-/* The floor: the home page, in the HQ look — a near-black page, desk cards
+/* The look every page wears — the HQ look: a near-black page, desk cards
    and one blue accent. The fonts are the mock-up's — Inter, Space Grotesk
    and JetBrains Mono — where installed, with a system stack behind them:
-   the service loads none of them from a CDN, so the floor renders the same
+   the service loads none of them from a CDN, so a page renders the same
    on a machine that never reaches the internet. */
-.floor-dark {
+.hq {
   --bg: #0a0d13;
   --surface: #111621;
   --sunken: #0b0f17;
@@ -396,12 +396,12 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
   background: var(--bg);
   color: var(--text);
 }
-.floor-dark a { color: var(--accent); }
-.floor-dark .top { background: var(--surface); border-bottom-color: var(--line); }
-.floor-dark .brand { color: var(--text); font-family: var(--display); }
-.floor-dark .top nav a { color: var(--muted); }
-.floor-dark .top nav a[aria-current="page"] { color: var(--text); }
-.floor-dark h1 { font-family: var(--display); }
+.hq a { color: var(--accent); }
+.hq .top { background: var(--surface); border-bottom-color: var(--line); }
+.hq .brand { color: var(--text); font-family: var(--display); }
+.hq .top nav a { color: var(--muted); }
+.hq .top nav a[aria-current="page"] { color: var(--text); }
+.hq h1 { font-family: var(--display); }
 
 /* The floor's header: the pulse — the company's lines per minute over the
    last minute, drawn as a line — and the counts. It wraps at phone width. */
