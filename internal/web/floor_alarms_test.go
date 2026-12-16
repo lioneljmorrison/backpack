@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -22,8 +23,10 @@ const alarmSilence = 100 * time.Millisecond
 // alarmSite serves the pages over a board with workspace "demo", a files
 // directory and "prog" a roster of two agents, with the alarms tracker wired
 // to the board's hooks the way the server wires it: lines rear the silence
-// timer, story changes clear what has moved on.
-func alarmSite(t *testing.T) (http.Handler, *board.Board) {
+// timer, story changes clear what has moved on. The silence timer is the
+// duration given: the loop tests give it an hour, so only the loop alarm can
+// rise under them.
+func alarmSite(t *testing.T, after time.Duration) (http.Handler, *board.Board) {
 	t.Helper()
 	db, prefix := falkortest.Prefix(t)
 	b, err := board.New(db, prefix+"system", prefix+"ws:")
@@ -34,7 +37,10 @@ func alarmSite(t *testing.T) (http.Handler, *board.Board) {
 	alarms := live.NewAlarms(func(ws, id string) bool {
 		s, err := b.Story(ws, id)
 		return err == nil && s.ID != "" && s.Status == board.InProgress
-	}, hub.PublishAlarm, hub.PublishAlarm, alarmSilence)
+	}, func(ws, id string) bool {
+		s, err := b.Story(ws, id)
+		return err == nil && s.ID != "" && (s.Status == board.InProgress || s.Status == board.InReview)
+	}, hub.PublishAlarm, hub.PublishAlarm, after)
 	b.OnChange(func(c board.Change) {
 		hub.Publish(c)
 		alarms.Changed(c)
@@ -75,7 +81,7 @@ func raiseAlarm(t *testing.T, b *board.Board) string {
 // A desk whose agent has gone silent on a story in progress carries the
 // alarm in red, and the header counts it.
 func TestTheFloorDeskShowsTheSilentAlarm(t *testing.T) {
-	h, b := alarmSite(t)
+	h, b := alarmSite(t, alarmSilence)
 	raiseAlarm(t, b)
 	page := get(h, "/", "bp_good").Body.String()
 	desk := deskOf(t, page, "a1")
@@ -115,7 +121,7 @@ func TestTheAlarmClearsOnALineAndOnTheStoryMoving(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h, b := alarmSite(t)
+			h, b := alarmSite(t, alarmSilence)
 			id := raiseAlarm(t, b)
 			if !strings.Contains(get(h, "/", "bp_good").Body.String(), `class="desk-alarm"`) {
 				t.Fatal("the alarm was not raised")
@@ -132,7 +138,7 @@ func TestTheAlarmClearsOnALineAndOnTheStoryMoving(t *testing.T) {
 // The company feed carries the alarm as it is raised and as it clears, and
 // the opening message carries the alarms raised now.
 func TestTheCompanyFeedCarriesTheAlarm(t *testing.T) {
-	h, b := alarmSite(t)
+	h, b := alarmSite(t, alarmSilence)
 	id := heldStoryIn(t, b, "demo", "Watched")
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close) // after the stream is closed: cleanups run last first
@@ -177,10 +183,42 @@ func TestTheCompanyFeedCarriesTheAlarm(t *testing.T) {
 	}
 }
 
+// stageLineJSON is one of a1's stage lines on build, at the given try.
+func stageLineJSON(try int) string {
+	return fmt.Sprintf(`{"agent_id":"a1","kind":"stage","text":"On build, try %d","stage":"build","try":%d}`, try, try)
+}
+
+// A looping agent's third try at one stage raises the loop alarm: its desk
+// carries it in red and the header counts it, in the same shape as the
+// silence alarm. Two tries raise nothing.
+func TestTheFloorDeskShowsTheLoopAlarm(t *testing.T) {
+	h, b := alarmSite(t, time.Hour) // only the loop alarm can rise here
+	id := heldStoryIn(t, b, "demo", "Looping")
+	post := func(lines ...string) {
+		t.Helper()
+		if err := b.PostWorkLines("demo", "prog", id, []byte(strings.Join(lines, "\n")+"\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	post(stageLineJSON(1), stageLineJSON(2))
+	if strings.Contains(get(h, "/", "bp_good").Body.String(), `class="desk-alarm"`) {
+		t.Fatal("two tries at one stage raised an alarm")
+	}
+	post(stageLineJSON(3))
+	page := get(h, "/", "bp_good").Body.String()
+	desk := deskOf(t, page, "a1")
+	if !strings.Contains(desk, `class="desk-alarm"`) || !strings.Contains(desk, "try 3 at build") {
+		t.Fatalf("the looping desk shows no alarm; desk %s", desk)
+	}
+	if !strings.Contains(page, `<strong class="n-alarm">1</strong>`) {
+		t.Fatalf("the header does not count the alarm; body %s", page)
+	}
+}
+
 // A page that connects while an alarm stands is told of it in the opening:
 // the alarms raised now, after the agents' states.
 func TestTheFeedOpeningCarriesTheRaisedAlarms(t *testing.T) {
-	h, b := alarmSite(t)
+	h, b := alarmSite(t, alarmSilence)
 	id := raiseAlarm(t, b)
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)

@@ -811,6 +811,26 @@ on. After a restart nothing is remembered: the alarms are worked out again
 as lines arrive. The alarm's shape — kind, agent, story, since, text — is
 what the stories that follow build on.
 
+**The alarm when an agent loops** (2026-12-15, S-137). A looping agent's
+heartbeat is healthy, so the silence alarm cannot catch it; this one does.
+It is counted from the work lines themselves, per agent, with no clock: a
+stage line whose try is 3 or more — the agent's own count of its tries at
+that stage — raises it, and so does the same failure text three times in a
+row. Failures are compared to that agent's previous failure line: a
+different failure text starts the run again, and step, command and same-
+stage lines do not break it, because a retry interleaves them. The alarm
+rides the silence alarm's shape — kind `loop`, since the raising line's
+time, and the words "try 3 at build" or "same failure 3 times in a row" —
+so the desk shows it in red, the header counts it and the company feed
+carries it. One agent never has two alarms of the same kind, and may hold
+one of each at once; the desk shows one per agent, and when an agent holds
+both the desk shows the silence alarm. It clears when the stage changes — a new stage starts
+its count again — when the story leaves in progress *and* in review (the
+silence alarm still clears on leaving in progress alone: a program may
+post lines on a story it sent to review), and when the agent's lines move
+to another story, which starts the count afresh there. In memory only:
+after a restart the loop count starts afresh from new lines.
+
 **Out of scope, each needing its own approval:**
 - Moving any existing project onto Backpack. Each move is its own task in that
   project.

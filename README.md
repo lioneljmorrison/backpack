@@ -203,7 +203,9 @@ reaches the internet. The desks update live from the company feed: a line
 lands on its desk without a reload, and the dot turns amber two minutes after
 an agent's last line. An alarm shows when an agent goes silent on a story in
 progress: its desk carries it in red, the header counts it, and it clears
-itself when a line arrives or the story moves on. Above the desks, the header
+itself when a line arrives or the story moves on. Another shows when an
+agent loops — a third try at one stage, or the same failure three times in
+a row — and clears when the stage changes or the story moves on. Above the desks, the header
 shows the company pulse — the lines per minute over the last minute — and the
 counts: agents at work, stories in flight, things waiting for the owner and
 alarms, which update live too.
