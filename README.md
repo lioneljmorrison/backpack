@@ -196,6 +196,8 @@ Open Backpack's address in a browser (`http://127.0.0.1:8780` locally) and
 paste a token from `make token ACTOR=<your name>`. The browser keeps it until
 you sign out or the token is revoked. The home page is the floor: a desk for
 every agent, showing the story it is on, its stage and its latest line. The
+desks update live from the company feed: a line lands on its desk without a
+reload, and the dot turns amber two minutes after an agent's last line. The
 workspace list is a link away ("Workspaces" in the header). Each workspace has
 its board, with where it stands above, and pages for each story, its phases (an
 index and a page for each phase), its releases, its ideas and search.

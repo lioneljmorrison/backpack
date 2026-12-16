@@ -33,7 +33,9 @@ def main():
         page.goto(URL + "/sign-in")
         page.fill("input[name=token]", TOKEN)
         page.click("button[type=submit]")
-        page.wait_for_load_state("networkidle")
+        # "load", not "networkidle": the floor holds an open feed connection,
+        # so the network never goes idle there.
+        page.wait_for_load_state("load")
         if page.url == URL + "/sign-in":
             fail("still on the sign-in page after signing in")
         page.wait_for_selector("h1", timeout=5000)

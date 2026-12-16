@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -230,5 +231,29 @@ func TestHTMLInALineIsEscaped(t *testing.T) {
 	}
 	if !strings.Contains(page, "&lt;script&gt;alert(1)&lt;/script&gt;") {
 		t.Fatalf("the line is not escaped; body %s", page)
+	}
+}
+
+// The floor page loads its script, versioned like the other static files, so
+// the desks can update live.
+func TestTheFloorPageLoadsItsScript(t *testing.T) {
+	h, _ := floorSite(t)
+	body := get(h, "/", "bp_good").Body.String()
+	if !regexp.MustCompile(`/static/floor\.js\?v=[0-9a-f]{12}`).MatchString(body) {
+		t.Fatalf("the floor page does not load a versioned floor.js; body %s", body)
+	}
+}
+
+// An empty floor still carries its desk container, so the script can add a
+// desk to a floor that starts with no agents.
+func TestAnEmptyFloorStillHasItsDeskContainer(t *testing.T) {
+	h, b := newSite(t)
+	must[board.Workspace](t)(b.CreateWorkspace("tester", board.Workspace{Slug: "demo", Name: "Demo"}))
+	body := get(h, "/", "bp_good").Body.String()
+	if !strings.Contains(body, `<div class="floor"`) {
+		t.Fatalf("an empty floor has no desk container; body %s", body)
+	}
+	if !strings.Contains(body, "No agents yet") {
+		t.Fatalf("an empty floor says nothing; body %s", body)
 	}
 }

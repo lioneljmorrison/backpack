@@ -50,8 +50,24 @@ func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	for i := range states {
-		states[i] = carried(states[i], slugs)
+	names := make(map[string]string, len(all))
+	for _, ws := range all {
+		names[ws.Slug] = ws.Name
+	}
+	feedOf := func(st board.AgentState) feedAgent {
+		f := feedAgent{AgentState: st, WorkspaceName: names[st.Workspace]}
+		if st.Story != "" {
+			// The held story is read as it stands, never cached: the desk's
+			// dot turns grey when the story has merged, and an update sent
+			// after the merge must say so.
+			if s, err := s.board.Story(st.Workspace, st.Story); err == nil && s.ID != "" {
+				f.StoryTitle = s.Title
+				f.Merged = s.Status == board.Merged || s.Status == board.Released
+			} else {
+				f.StoryTitle = st.Story
+			}
+		}
+		return f
 	}
 	tok, _ := r.Cookie(cookieName) // there is one: the page is signed in
 
@@ -63,8 +79,12 @@ func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	rc.Flush()
 
-	opening, _ := json.Marshal(states)
-	fmt.Fprintf(w, "event: agents\ndata: %s\n\n", opening)
+	opening := make([]feedAgent, len(states))
+	for i := range states {
+		opening[i] = feedOf(carried(states[i], slugs))
+	}
+	data, _ := json.Marshal(opening)
+	fmt.Fprintf(w, "event: agents\ndata: %s\n\n", data)
 	if err := rc.Flush(); err != nil {
 		return
 	}
@@ -85,7 +105,7 @@ func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return // dropped or shut down: the page reconnects
 			}
-			data, _ := json.Marshal(carried(st, slugs))
+			data, _ := json.Marshal(feedOf(carried(st, slugs)))
 			fmt.Fprintf(w, "event: agent\ndata: %s\n\n", data)
 		case <-ping.C:
 			if _, ok, err := s.lookup(tok.Value); err != nil || !ok {
@@ -97,6 +117,17 @@ func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+}
+
+// feedAgent is an agent's state with the names a floor desk shows beside
+// it: the workspace by name and the story it holds by title, and whether
+// that story has merged. The floor's script builds its desks from these;
+// other watchers ignore the fields they do not know.
+type feedAgent struct {
+	board.AgentState
+	WorkspaceName string `json:"workspace_name,omitempty"`
+	StoryTitle    string `json:"story_title,omitempty"`
+	Merged        bool   `json:"merged,omitempty"`
 }
 
 // carried is the agent's state as this connection may show it. An agent
