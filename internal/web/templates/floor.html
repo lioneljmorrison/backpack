@@ -36,6 +36,10 @@
   </ol>
   <p class="chat-empty muted"{{if .Chat}} hidden{{end}}>Nothing asked yet.</p>
   <p class="chat-wait" data-chat-wait{{if not .ChatWaiting}} hidden{{end}}>{{.ChatWaiting}}</p>
+  <form class="chat-form" method="post" action="/chat">
+    <input type="text" name="text" maxlength="4000" placeholder="Ask the company" aria-label="Ask the company">
+    <button type="submit">Ask</button>
+  </form>
 </section>
 <div class="floor">
   {{with .Desks}}

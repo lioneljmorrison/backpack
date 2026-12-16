@@ -450,6 +450,8 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
 .chat-actor { flex: none; }
 .chat-text { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .chat-wait { margin: 8px 0 0; font-size: 12px; color: var(--story); }
+.chat-form { display: flex; gap: 6px; margin-top: 8px; }
+.chat-form input { flex: 1; min-width: 0; }
 .feed-heading { margin: 0 0 6px; font-size: 0.85rem; }
 .feed-list {
   list-style: none;
