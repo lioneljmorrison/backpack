@@ -49,16 +49,28 @@ if [[ -e $config || -L $config ]]; then
 		exit 1
 	fi
 	# Read as data: no sourcing, no evaluation, and nothing decoded or trimmed.
+	# A line that is not exactly NAME=value for one of the four settings stops
+	# the deploy, naming the line number and never the line's contents.
+	lineno=0
 	while IFS= read -r line || [[ -n $line ]]; do
+		lineno=$((lineno + 1))
+		if [[ $line == *$'\r' ]]; then
+			echo "up: .env.deploy line $lineno ends with a carriage return; save the file with Unix (LF) line endings." >&2
+			exit 1
+		fi
 		[[ -z $line || $line == \#* ]] && continue
-		[[ $line == *=* ]] || continue
-		key=${line%%=*}
-		value=${line#*=}
-		case $key in
-		BACKPACK_GITHUB_SECRET | TELEGRAM_BOT_TOKEN | TELEGRAM_USER_ID | BACKPACK_PUBLIC_URL)
-			file_values[$key]=$value
-			;;
-		esac
+		if [[ $line == *=* ]]; then
+			key=${line%%=*}
+			value=${line#*=}
+			for name in "${names[@]}"; do
+				if [[ $key == "$name" ]]; then
+					file_values[$name]=$value
+					continue 2
+				fi
+			done
+		fi
+		echo "up: .env.deploy line $lineno cannot be used; every line but a blank one or a comment must be exactly NAME=value for BACKPACK_GITHUB_SECRET, TELEGRAM_BOT_TOKEN, TELEGRAM_USER_ID or BACKPACK_PUBLIC_URL. The line is never printed." >&2
+		exit 1
 	done < "$config"
 fi
 

@@ -172,6 +172,54 @@ func TestMakeUpRefusesToLoseASettingInAContainerThatIsNotRunning(t *testing.T) {
 	}
 }
 
+// A .env.deploy line `make up` cannot use — a spaced assignment, an export,
+// or a file with DOS line endings — stops the deploy before any Docker
+// command runs, naming .env.deploy and the line number, never the line.
+func TestMakeUpRefusesAnUnusableDeploymentFileLine(t *testing.T) {
+	cases := []struct {
+		name   string
+		config string
+		line   int
+		secret string
+	}{
+		{
+			name:   "spaced assignment",
+			config: "BACKPACK_GITHUB_SECRET=pretend-hook-ash\nTELEGRAM_BOT_TOKEN = pretend-bot-moss\n",
+			line:   2,
+			secret: "pretend-bot-moss",
+		},
+		{
+			name:   "export line",
+			config: "# the four settings\nexport TELEGRAM_USER_ID=10482\n",
+			line:   2,
+			secret: "10482",
+		},
+		{
+			name:   "carriage return line endings",
+			config: "BACKPACK_PUBLIC_URL=https://river.example.test\r\nTELEGRAM_USER_ID=10482\r\n",
+			line:   1,
+			secret: "https://river.example.test",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := makeUp(t, tc.config, 0o600, nil)
+			if r.code == 0 {
+				t.Fatalf("exit %d, output %q", r.code, r.output)
+			}
+			if !strings.Contains(r.output, ".env.deploy") || !strings.Contains(r.output, fmt.Sprintf("line %d", tc.line)) {
+				t.Errorf("refusal does not name the file and the line: %q", r.output)
+			}
+			if strings.Contains(r.output, tc.secret) {
+				t.Error("the refusal printed the unusable line")
+			}
+			if r.calls != "" || r.settings != "" {
+				t.Errorf("make up ran Docker before refusing the file: %q", r.calls)
+			}
+		})
+	}
+}
+
 func TestMakeUpRejectsASymlinkedDeploymentFile(t *testing.T) {
 	const secret = "pretend-hook-link"
 	r := makeUp(t, "BACKPACK_GITHUB_SECRET="+secret+"\n", os.ModeSymlink|0o600, nil)
