@@ -372,3 +372,70 @@ func TestClosingEndsAlarmWatchers(t *testing.T) {
 	stop() // stopping after closing is harmless
 	h.PublishAlarm(live.Alarm{Actor: "prog"})
 }
+
+// Notable watchers are not keyed by a workspace or a story: every one of
+// them hears every notable event, and a stopped one hears nothing more.
+func TestNotablesReachEveryNotableWatcher(t *testing.T) {
+	h := live.New()
+	a, stopA := h.SubscribeNotables()
+	defer stopA()
+	b, stopB := h.SubscribeNotables()
+	defer stopB()
+
+	reviewed := live.Notable{Workspace: "demo", Story: "S-1", StoryTitle: "Watched", Text: "moved to review", At: "2026-12-16T10:00:00Z", ID: "L-1"}
+	merged := live.Notable{Workspace: "demo", Story: "S-1", StoryTitle: "Watched", Text: "merged into dev (b6ae87b)", At: "2026-12-16T10:01:00Z", ID: "L-2"}
+	h.PublishNotable(reviewed)
+	h.PublishNotable(merged)
+	for _, ch := range []<-chan live.Notable{a, b} {
+		for _, want := range []live.Notable{reviewed, merged} {
+			select {
+			case got, ok := <-ch:
+				if !ok || got != want {
+					t.Fatalf("got %+v (open %v), want %+v", got, ok, want)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("no notable arrived")
+			}
+		}
+	}
+	stopA()
+	stopA() // stopping twice is harmless
+	h.PublishNotable(reviewed)
+	if _, ok := <-a; ok {
+		t.Fatal("a stopped watcher got a notable")
+	}
+}
+
+// A notable watcher that falls behind is dropped, and its channel closes,
+// as the agents' and the alarms' are.
+func TestAFallingBehindNotablesWatcherIsDropped(t *testing.T) {
+	h := live.New()
+	slow, stop := h.SubscribeNotables()
+	defer stop()
+	nt := live.Notable{Workspace: "demo", Story: "S-1", Text: "moved to review", At: "2026-12-16T10:00:00Z", ID: "L-1"}
+	for range live.Buffer {
+		h.PublishNotable(nt) // nobody reads: the buffer fills
+	}
+	h.PublishNotable(nt) // one past the buffer: dropped, the channel closes
+	for range live.Buffer {
+		if _, ok := <-slow; !ok {
+			t.Fatal("the watcher was dropped inside its buffer")
+		}
+	}
+	if _, ok := <-slow; ok {
+		t.Fatal("the watcher that fell behind was kept")
+	}
+}
+
+// Closing ends the notable watchers with the rest, and publishing after it
+// does nothing.
+func TestClosingEndsNotablesWatchers(t *testing.T) {
+	h := live.New()
+	ch, stop := h.SubscribeNotables()
+	h.Close()
+	if _, ok := <-ch; ok {
+		t.Fatal("a notable watcher was kept")
+	}
+	stop() // stopping after closing is harmless
+	h.PublishNotable(live.Notable{Workspace: "demo"})
+}
