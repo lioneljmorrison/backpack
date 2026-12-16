@@ -16,6 +16,37 @@ import (
 // migrations for every workspace graph. Append only. Story.rank is not
 // indexed: FalkorDB 4.20 answers a range comparison on an indexed string
 // property (rank > $r) with no rows; Idea.rank likewise.
+
+// Query-shape notes. A few board queries carry odd shapes — a count wrapped
+// in an aggregation step, a found/not-found boolean projected before the
+// rule reads it — that keep the rule checks honest rather than serving the
+// query. Verified against FalkorDB v4.20.7, the version pinned in
+// deploy/docker-compose.yml (the test databases use the same image). Three
+// rules bite, and all are invisible at the call site:
+//
+//  1. After a write, rows cannot be expanded (UNWIND) — or matched — without
+//     a counting step in between. The store refuses an expansion directly
+//     after a writing clause ("A WITH clause is required to introduce UNWIND
+//     after an updating clause"); the aggregation step is what makes the
+//     following expansion legal at all.
+//  2. An expansion runs once per row that reaches it. Two expansions in a
+//     row multiply the rows (three become nine) unless a counting step
+//     collapses them to one in between.
+//  3. "Found nothing" must become a value the rule can compare. An optional
+//     match that finds nothing carries null, and a comparison against null
+//     is "unknown", not true — the rule then silently fails: a freeze or
+//     switch-over refuses without saying why, an unfreeze unfreezes nothing.
+//     Counting the optional match turns "found nothing" into a 0 the rule
+//     can compare; projecting found/not-found into a true/false value keeps
+//     the rule and the Go-side check (which compares against true) reading
+//     the same safe value.
+//
+// The families: the join queries count their optional matches to get
+// comparable zeros (freeze, unfreeze, switch-over — rule 3); the
+// single-query registrations project a found/not-found boolean (AddRepo,
+// CreateWorkspace — rule 3); the chat test seed collapses rows between two
+// expansions (rules 1 and 2). Each site carries a note naming its rule.
+
 var migrations = []string{
 	"CREATE INDEX FOR (s:Story) ON (s.id)",
 	"CREATE INDEX FOR (p:Phase) ON (p.number)",

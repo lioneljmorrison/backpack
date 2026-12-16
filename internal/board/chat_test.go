@@ -73,8 +73,12 @@ func TestChatPostTrimsOnlyAnsweredPastKept(t *testing.T) {
 	b, g := chatBoard(t)
 	// 205 answered and 5 waiting messages, seeded through the graph: the cap
 	// keeps 200 answered, so the post below trims the 5 oldest answered and
-	// must never touch a waiting question. The count(*) between the UNWINDs
-	// collapses the rows to one, so each UNWIND runs over exactly one row.
+	// must never touch a waiting question. The store refuses UNWIND straight
+	// after a write, so the count(*) between CREATE and UNWIND is what makes
+	// the expansion legal at all, and it collapses the rows to one, so each
+	// UNWIND runs over exactly one row — without the collapse the two
+	// expansions multiply (205 × 5 messages). See the query-shape notes,
+	// rules 1 and 2, in board.go.
 	if _, err := g.Query(`
 		CREATE (:ChatCounter {key: 'chat', next_seq: 210})
 		WITH count(*) AS dummy
