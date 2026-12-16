@@ -13,12 +13,14 @@ import (
 
 // The desk is one place for everything waiting on the owner: every open
 // question across the workspaces, answerable there with the same buttons and
-// free text as the story page's, and every phase holding proposed stories,
-// each linking to its approve page. One list, oldest first: questions by the
-// time they were asked, phases by the time their oldest proposed story was
-// created — the wait begins when the first proposal appears, not when the
-// phase was created. A deterministic tie-break (time, then workspace, then
-// story id or phase number) keeps the order stable across reads.
+// free text as the story page's, every phase holding proposed stories, each
+// linking to its approve page, and every proposed story in no phase, linking
+// to its board's approval section where it can be approved. One list, oldest
+// first: questions by the time they were asked, phases by the time their
+// oldest proposed story was created — the wait begins when the first proposal
+// appears, not when the phase was created — and phase-less proposals by the
+// time they were created. A deterministic tie-break (time, then workspace,
+// then story id or phase number) keeps the order stable across reads.
 //
 // The desk holds exactly the floor's waiting count's composition, over the
 // same readable workspaces: a workspace being joined into another, or one
@@ -29,17 +31,20 @@ import (
 
 // deskEntry is one thing waiting on the owner, on the desk.
 type deskEntry struct {
-	// Kind is "question" or "phase".
+	// Kind is "question", "phase" or "story": a phase-less proposal waiting
+	// on its own.
 	Kind   string
 	WS     string
 	WSName string
 	// Waited is when the wait began, as recorded: when the question was
-	// asked, or when the phase's oldest proposed story was created.
+	// asked, when the phase's oldest proposed story was created, or when
+	// the phase-less proposal was created.
 	Waited string
-	// The question's story and question, when Kind is "question".
+	// The story the question or the phase-less proposal sits on.
 	StoryID    string
 	StoryTitle string
-	Question   *board.Question
+	// The question, when Kind is "question".
+	Question *board.Question
 	// The phase and how many proposed stories wait in it, when Kind is
 	// "phase".
 	Phase    int
@@ -49,7 +54,7 @@ type deskEntry struct {
 
 // key is the desk's last tie-break: the story's id, or the phase's number.
 func (e deskEntry) key() string {
-	if e.Kind == "question" {
+	if e.Kind == "question" || e.Kind == "story" {
 		return e.StoryID
 	}
 	return strconv.Itoa(e.Phase)
@@ -88,6 +93,17 @@ func (s *site) desk(w http.ResponseWriter, r *http.Request) {
 			entries = append(entries, deskEntry{
 				Kind: "question", WS: ws.Slug, WSName: ws.Name, Waited: st.Question.AskedAt,
 				StoryID: st.ID, StoryTitle: st.Title, Question: st.Question,
+			})
+		}
+		// A proposed story in no phase waits on its own, oldest first by
+		// its creation time.
+		for _, st := range w2.Proposed {
+			if st.Phase > 0 {
+				continue
+			}
+			entries = append(entries, deskEntry{
+				Kind: "story", WS: ws.Slug, WSName: ws.Name, Waited: st.CreatedAt,
+				StoryID: st.ID, StoryTitle: st.Title,
 			})
 		}
 		// A phase waits by its oldest proposed story.

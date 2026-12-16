@@ -6,6 +6,7 @@
 <article class="desk-item {{.Kind}}">
   <p class="desk-where">
     <a href="/w/{{.WS}}">{{.WSName}}</a>{{if eq .Kind "question"}} · <a href="/w/{{.WS}}/stories/{{.StoryID}}"><span class="id">{{.StoryID}}</span> {{.StoryTitle}}</a>
+    {{else if eq .Kind "story"}} · <a href="/w/{{.WS}}#approve"><span class="id">{{.StoryID}}</span> {{.StoryTitle}}</a>
     {{else}} · <a href="/w/{{.WS}}/phases/{{.Phase}}">Phase {{.Phase}} {{with .Title}} {{.}}{{end}}</a>{{end}}
   </p>
   {{if eq .Kind "question"}}
@@ -26,6 +27,8 @@
       <button type="submit">Answer</button>
     </form>
   </div>
+  {{else if eq .Kind "story"}}
+  <p class="muted">In no phase, waiting for approval since <time datetime="{{.Waited}}">{{when .Waited}}</time>. <a href="/w/{{.WS}}#approve">Approve it on the board</a>.</p>
   {{else}}
   <p class="muted">{{.Proposed}} {{if eq .Proposed 1}}story{{else}}stories{{end}} waiting for approval since <time datetime="{{.Waited}}">{{when .Waited}}</time>. <a href="/w/{{.WS}}/phases/{{.Phase}}">Review them</a>.</p>
   {{end}}

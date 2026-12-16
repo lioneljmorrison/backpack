@@ -24,7 +24,7 @@
 </section>
 
 {{with .Where.Proposed}}
-<form class="approve" method="post" action="/w/{{$ws}}/approve">
+<form class="approve" id="approve" method="post" action="/w/{{$ws}}/approve">
   {{/* Enter in the reason box must not approve: this first, disabled button takes it. */}}
   <button type="submit" disabled hidden aria-hidden="true"></button>
   <h2>Waiting for approval</h2>
