@@ -77,6 +77,20 @@ func (p *Programs) Watch(ws, program string) {
 	}
 }
 
+// Connected reports whether program has a jobs connection open in any
+// workspace: the pages ask it about the chat, whose question waits for
+// whoever can answer, anywhere.
+func (p *Programs) Connected(program string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for k := range p.conns {
+		if k.program == program {
+			return true
+		}
+	}
+	return false
+}
+
 // Close is for the server's shutdown: no timer fires after it, so nothing is
 // given back because streams ended with the server.
 func (p *Programs) Close() {

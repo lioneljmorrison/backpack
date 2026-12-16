@@ -35,8 +35,11 @@ type feedEvent struct {
 // notables (S-142): after the alarms, the first message carries the whole
 // list of notable events, and then one event per new one, carrying it
 // whole — the list lives in memory too, but the page reads it as it opens,
-// so a reconnect carries it again. A slow watcher is dropped by the hub
-// and reconnects, as a workspace's feed does.
+// so a reconnect carries it again. And the company conversation (S-115):
+// after the agents, the opening carries the whole conversation, so a
+// reconnect rebuilds the panel, and then one event per new message, carrying
+// its content. A slow watcher is dropped by the hub and reconnects, as a
+// workspace's feed does.
 func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 	all, err := s.board.Workspaces()
 	if err != nil {
@@ -47,17 +50,19 @@ func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 	for i := range all {
 		slugs[i] = all[i].Slug
 	}
-	// All four subscriptions come before the opening state is read, so no
-	// change, agent update, alarm or notable event falls into a gap between
-	// them.
+	// All five subscriptions come before the opening state is read, so no
+	// change, agent update, alarm, notable or message event falls into a gap
+	// between them.
 	changes, stop := s.live.SubscribeAll(slugs)
 	agents, stopAgents := s.live.SubscribeAgents()
 	alarmCh, stopAlarms := s.live.SubscribeAlarms()
 	notableCh, stopNotables := s.live.SubscribeNotables()
+	chats, stopChats := s.live.SubscribeChats()
 	defer stop()
 	defer stopAgents()
 	defer stopAlarms()
 	defer stopNotables()
+	defer stopChats()
 	states, err := s.board.AgentStates()
 	if err != nil {
 		s.fail(w, r, err)
@@ -98,6 +103,16 @@ func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 	}
 	data, _ := json.Marshal(opening)
 	fmt.Fprintf(w, "event: agents\ndata: %s\n\n", data)
+	// The opening carries the whole conversation, read as it stands: a page
+	// that reconnects rebuilds its panel from this. A read that fails leaves
+	// the panel as the page rendered it.
+	if kept, err := s.board.Chat(); err == nil {
+		if kept == nil {
+			kept = []board.ChatEntry{}
+		}
+		data, _ = json.Marshal(kept)
+		fmt.Fprintf(w, "event: chat\ndata: %s\n\n", data)
+	}
 	for _, al := range append(s.alarms.List(), s.idle.List()...) {
 		data, _ = json.Marshal(al)
 		fmt.Fprintf(w, "event: alarm\ndata: %s\n\n", data)
@@ -149,6 +164,12 @@ func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 			}
 			data, _ = json.Marshal(feedNotable{Notable: nt, WorkspaceName: names[nt.Workspace]})
 			fmt.Fprintf(w, "event: notable\ndata: %s\n\n", data)
+		case e, ok := <-chats:
+			if !ok {
+				return // dropped or shut down: the page reconnects
+			}
+			data, _ := json.Marshal(e)
+			fmt.Fprintf(w, "event: chat-message\ndata: %s\n\n", data)
 		case <-ping.C:
 			if _, ok, err := s.lookup(tok.Value); err != nil || !ok {
 				return

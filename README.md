@@ -223,6 +223,10 @@ A taken story's desk also carries the story's instructions — a nudge, a pause,
 a resume or a reassign — what is sent, and the program's answer, done or
 refused with its reason, updating live; the program holding the story hears
 each one on its jobs stream.
+The floor also carries the company conversation: ask Backpack from its panel
+and every question is kept — who asked, what and when — and shown there live
+to every page watching the company. When no program that answers the chat is
+connected, the panel says plainly that the message waits.
 With Telegram set up, each raised alarm also reaches you in your Telegram chat once —
 the story's title, the agent and what is wrong, the idle alarm naming the program and
 its source in place of a title — and its message is edited to show the

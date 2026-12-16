@@ -73,10 +73,17 @@ type streamSpan struct{ start, end int }
 // cutStreamSecrets cuts the known secret shapes from one line's text and then
 // cuts the result to MaxStreamLineText characters. The secrets are cut first,
 // so the length cut can never leave half a secret behind; the length cut lands
-// on a character boundary. Every match is found in the original text and cut,
-// so overlapping shapes (a Bearer credential that is also a key, or a Bearer
-// before the Telegram token) are removed once, not piecemeal.
+// on a character boundary.
 func cutStreamSecrets(text, telegramToken string) string {
+	return cutStreamLength(cutSecretShapes(text, telegramToken))
+}
+
+// cutSecretShapes cuts the known secret shapes from text. Every match is
+// found in the original text and cut, so overlapping shapes (a Bearer
+// credential that is also a key, or a Bearer before the Telegram token) are
+// removed once, not piecemeal. The chat keeps messages up to a length it
+// refuses rather than truncates, so it cuts the shapes without a length cut.
+func cutSecretShapes(text, telegramToken string) string {
 	var spans []streamSpan
 	for _, m := range streamBearer.FindAllStringSubmatchIndex(text, -1) {
 		if m[2] >= 0 {
@@ -111,7 +118,7 @@ func cutStreamSecrets(text, telegramToken string) string {
 		next = s.end
 	}
 	kept.WriteString(text[next:])
-	return cutStreamLength(kept.String())
+	return kept.String()
 }
 
 // cutStreamLength cuts s to MaxStreamLineText characters, at a character

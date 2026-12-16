@@ -27,8 +27,9 @@ func feedSite(t *testing.T) (http.Handler, *board.Board, *live.Hub) {
 	b.OnChange(hub.Publish)
 	b.OnAgents(hub.PublishAgent)
 	b.OnWorkLines(hub.PublishLines)
+	b.OnChat(hub.PublishChat)
 	must[board.Workspace](t)(b.CreateWorkspace("tester", board.Workspace{Slug: "demo", Name: "Demo"}))
-	return New(known, b, nil, hub, nil, nil, nil), b, hub
+	return New(known, b, nil, hub, nil, nil, nil, nil), b, hub
 }
 
 // workLine is one kept line of a1's, as a program posts it.
@@ -59,11 +60,16 @@ func nextEvent(t *testing.T, lines <-chan string) (string, string) {
 	}
 }
 
-// openAgents consumes the connection's opening message: every agent's state.
+// openAgents consumes the connection's opening: every agent's state, and the
+// conversation message that follows it (S-115), so what a test reads next is
+// an event that came after the opening.
 func openAgents(t *testing.T, lines <-chan string) {
 	t.Helper()
 	if ev, _ := nextEvent(t, lines); ev != "agents" {
 		t.Fatalf("the feed opened with %q, want agents", ev)
+	}
+	if ev, _ := nextEvent(t, lines); ev != "chat" {
+		t.Fatalf("the feed opened agents with %q, want chat", ev)
 	}
 }
 

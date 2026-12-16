@@ -44,6 +44,10 @@ type site struct {
 	// notables holds the company feed's list of notable events, in memory;
 	// nil keeps the pages' feed band as it is, empty.
 	notables *live.Notables
+	// programs tracks each program's jobs connections; the floor's chat
+	// panel asks it whether a chat-capable program is connected. Nil keeps
+	// the panel's note as it is: no program ever reads as connected.
+	programs *live.Programs
 	pages    map[string]*template.Template
 }
 
@@ -67,12 +71,13 @@ type page struct {
 // New returns the pages. Only /sign-in and /static/ are open without a
 // token. Pages that watch the board hear of its changes from hub; the floor
 // reads the alarms raised now from alarms and the idle-capacity alarms from
-// idle, and the company feed's list of notable events from notables; any may
-// be nil, and the pages stay as they are.
-func New(lookup auth.LookupFunc, b *board.Board, x *search.Index, hub *live.Hub, alarms *live.Alarms, idle *live.Idle, notables *live.Notables) http.Handler {
+// idle, the company feed's list of notable events from notables, and asks
+// programs whether a chat-capable program is connected; any may be nil, and
+// the pages stay as they are.
+func New(lookup auth.LookupFunc, b *board.Board, x *search.Index, hub *live.Hub, alarms *live.Alarms, idle *live.Idle, notables *live.Notables, programs *live.Programs) http.Handler {
 	static, _ := fs.Sub(files, "static")
 	assets := newAssets(static)
-	s := &site{lookup: lookup, board: b, search: x, live: hub, alarms: alarms, idle: idle, notables: notables, pages: parse(assets)}
+	s := &site{lookup: lookup, board: b, search: x, live: hub, alarms: alarms, idle: idle, notables: notables, programs: programs, pages: parse(assets)}
 
 	signedIn := http.NewServeMux()
 	signedIn.HandleFunc("GET /{$}", s.floor)

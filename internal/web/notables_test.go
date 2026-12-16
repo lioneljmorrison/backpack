@@ -63,7 +63,7 @@ func notablesSite(t *testing.T) (http.Handler, *board.Board, *live.Hub, *falkord
 	}); err != nil {
 		t.Fatal(err)
 	}
-	return New(known, b, nil, hub, alarms, nil, notables), b, hub, db, prefix
+	return New(known, b, nil, hub, alarms, nil, notables, nil), b, hub, db, prefix
 }
 
 // toReview moves a story to review, as a program with a pull request does.
@@ -157,7 +157,7 @@ func TestTheFloorPageLeavesOutAWorkspaceBeingJoined(t *testing.T) {
 	hub := live.New()
 	n := live.NewNotables(b.Workspaces, b.NotableEntries, b.ProgramStaff, hub.PublishNotable)
 	n.Fill()
-	h := New(known, b, nil, hub, nil, nil, n)
+	h := New(known, b, nil, hub, nil, nil, n, nil)
 	w := get(h, "/", "bp_good")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d; body %s", w.Code, w.Body)
@@ -196,7 +196,7 @@ func TestTheFloorPageRendersAtMostFiftyRows(t *testing.T) {
 		func() ([]board.ProgramStaff, error) { return nil, nil },
 		hub.PublishNotable)
 	n.Fill()
-	h := New(known, b, nil, hub, nil, nil, n)
+	h := New(known, b, nil, hub, nil, nil, n, nil)
 	w := get(h, "/", "bp_good")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d", w.Code)
@@ -215,8 +215,8 @@ func TestTheFloorPageRendersAtMostFiftyRows(t *testing.T) {
 }
 
 // The feed opens with the whole list as one notables message, the workspace
-// names enriched, after the agents and the alarms — the openings keep their
-// order.
+// names enriched, after the agents, the conversation and the alarms — the
+// openings keep their order.
 func TestTheFeedOpeningCarriesTheNotablesList(t *testing.T) {
 	h, b, _, _, _ := notablesSite(t)
 	id := heldStoryIn(t, b, "demo", "Watched")
@@ -236,8 +236,11 @@ func TestTheFeedOpeningCarriesTheNotablesList(t *testing.T) {
 	if ev, _ := nextEvent(t, lines); ev != "agents" {
 		t.Fatalf("the feed opened with %q, want agents", ev)
 	}
+	if ev, _ := nextEvent(t, lines); ev != "chat" {
+		t.Fatalf("the feed opened with %q after the agents, want chat", ev)
+	}
 	if ev, _ := nextEvent(t, lines); ev != "alarm" {
-		t.Fatalf("the feed opened with %q after the agents, want alarm", ev)
+		t.Fatalf("the feed opened with %q after the conversation, want alarm", ev)
 	}
 	ev, data := nextEvent(t, lines)
 	if ev != "notables" {

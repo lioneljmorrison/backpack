@@ -69,7 +69,7 @@ func alarmSite(t *testing.T, after time.Duration) (http.Handler, *board.Board) {
 		t.Fatal(err)
 	}
 	idle.Start()
-	return New(known, b, nil, hub, alarms, idle, nil), b
+	return New(known, b, nil, hub, alarms, idle, nil, nil), b
 }
 
 // workWaits answers whether some workspace has a story waiting to be built,
@@ -244,7 +244,7 @@ func TestTheFloorDeskShowsTheLoopAlarm(t *testing.T) {
 }
 
 // A page that connects while an alarm stands is told of it in the opening:
-// the alarms raised now, after the agents' states.
+// the alarms raised now, after the agents' states and the conversation.
 func TestTheFeedOpeningCarriesTheRaisedAlarms(t *testing.T) {
 	h, b := alarmSite(t, alarmSilence)
 	id := raiseAlarm(t, b)

@@ -8,7 +8,9 @@
 // leaving the others standing.
 // And it carries the company feed's band: the opening notables message
 // rebuilds the band of notable events whole, and each notable event goes to
-// its top, the band holding the fifty newest.
+// its top, the band holding the fifty newest. And the company
+// conversation: the opening message rebuilds the panel whole, and each kept
+// message is appended as it arrives.
 // The header keeps the pulse — the lines per minute over the last
 // minute — and the counts. The dot is worked out from the heartbeat time and
 // turns amber two minutes after the last line, so the desks are re-read
@@ -896,6 +898,74 @@ document.addEventListener("DOMContentLoaded", () => {
     feedList.insertBefore(feedRow(nt), feedList.firstChild);
     trimFeed();
     refreshFeedEmpty();
+  });
+  // The company conversation's panel: the company's questions, oldest
+  // first. The opening message rebuilds the panel whole — a reconnect is
+  // told of the conversation again, and no message is left behind or
+  // doubled — and each kept message is appended as it arrives. A message's
+  // sequence is its identity, so a repeated message is skipped. Everything
+  // is set with textContent, so a message is shown as text, never as markup.
+  const chatList = document.querySelector("[data-chat-list]");
+  const chatEmpty = document.querySelector(".chat-empty");
+  const seenChats = new Set(); // sequence numbers: one row per message
+
+  function chatItem(m) {
+    const li = el("li", "chat-item");
+    li.setAttribute("data-seq", String(m.seq));
+    li.appendChild(el("strong", "chat-actor", m.actor == null ? "" : String(m.actor)));
+    li.appendChild(el("span", "chat-text", m.text == null ? "" : String(m.text)));
+    const time = el("time", "", whenAt(m.at));
+    time.setAttribute("datetime", String(m.at == null ? "" : m.at));
+    li.appendChild(time);
+    return li;
+  }
+
+  // refreshChatEmpty shows the empty note when the panel holds no messages
+  // and hides the list with them, as the page renders them.
+  function refreshChatEmpty() {
+    if (!chatList || !chatEmpty) return;
+    const empty = chatList.children.length === 0;
+    chatList.hidden = empty;
+    chatEmpty.hidden = !empty;
+  }
+
+  // applyChat takes the opening message — the whole conversation — as the
+  // whole truth: the panel stands on it, and no message on anything before it.
+  function applyChat(list) {
+    if (!chatList) return;
+    chatList.replaceChildren();
+    seenChats.clear();
+    for (const m of list) {
+      if (!m || typeof m !== "object" || typeof m.seq !== "number") continue;
+      if (seenChats.has(m.seq)) continue;
+      seenChats.add(m.seq);
+      chatList.appendChild(chatItem(m));
+    }
+    refreshChatEmpty();
+  }
+
+  source.addEventListener("chat", (e) => {
+    let list;
+    try {
+      list = JSON.parse(e.data);
+    } catch {
+      return; // not an event this page understands
+    }
+    if (Array.isArray(list)) applyChat(list);
+  });
+  source.addEventListener("chat-message", (e) => {
+    let m;
+    try {
+      m = JSON.parse(e.data);
+    } catch {
+      return; // not an event this page understands
+    }
+    if (!m || typeof m !== "object" || typeof m.seq !== "number") return;
+    if (seenChats.has(m.seq)) return;
+    seenChats.add(m.seq);
+    if (!chatList) return;
+    chatList.appendChild(chatItem(m));
+    refreshChatEmpty();
   });
   // The counts that need the board — stories in flight and what waits for
   // the owner — are read again from the page itself on a change: the markup

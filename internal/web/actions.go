@@ -41,9 +41,23 @@ func (s *site) routeActions(mux *http.ServeMux) {
 	mux.HandleFunc("POST /w/{ws}/phases/{n}/goals/{id}/met", s.setGoalMet)
 	mux.HandleFunc("POST /w/{ws}/phases/{n}/stories", s.addPhaseStories)
 	mux.HandleFunc("POST /desk/answer", s.deskAnswer)
+	mux.HandleFunc("POST /chat", s.chatPost)
 	mux.HandleFunc("POST /w/{ws}/ideas", s.addIdea)
 	mux.HandleFunc("POST /w/{ws}/ideas/{id}/refine", s.refineIdea)
 	mux.HandleFunc("POST /w/{ws}/ideas/{id}/drop", s.dropIdea)
+}
+
+// chatPost stores a question from the floor's panel in the company-wide
+// conversation. It is a company-wide page action, like the desk's answer
+// action: the message is stored under the poster's actor, and a refusal —
+// empty, oversized or not plain text — is shown on the floor with the
+// board's reason.
+func (s *site) chatPost(w http.ResponseWriter, r *http.Request) {
+	if !s.formRead(w, r, "/") {
+		return
+	}
+	_, err := s.board.ChatPost(actor(r), r.PostFormValue("text"))
+	s.done(w, r, "/", err)
 }
 
 func actor(r *http.Request) string {

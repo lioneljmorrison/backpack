@@ -86,7 +86,7 @@ func New(checks map[string]health.Check, lookup auth.LookupFunc, b *board.Board,
 	mux.Handle("POST /v1/telegram", telegramRoute(o.telegram))
 	mux.Handle("/v1/", auth.Require(lookup)(v1))
 	mux.Handle("/mcp", auth.Require(lookup)(mcpserver.New(b, x)))
-	mux.Handle("/", web.New(lookup, b, x, hub, o.alarms, o.idle, o.notables))
+	mux.Handle("/", web.New(lookup, b, x, hub, o.alarms, o.idle, o.notables, programs))
 	return mux
 }
 
