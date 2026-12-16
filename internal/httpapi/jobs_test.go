@@ -48,6 +48,7 @@ func newJobsRig(t *testing.T) *jobsRig {
 	}
 	hub := live.New()
 	b.OnChange(hub.Publish)
+	b.OnChat(hub.PublishChat)
 	rig := &jobsRig{b: b, hub: hub, gave: make(chan string, 16), tokens: map[string]string{"bp_a": "prog-a", "bp_b": "prog-b"}}
 	lookup := func(tok string) (string, bool, error) {
 		rig.mu.Lock()
@@ -128,6 +129,7 @@ type jobList struct {
 	Build  []struct{ Story, Repo string }
 	Taken  []string
 	Review []reviewJob
+	Chat   []chatJob // the feed gained its chat list with S-156
 }
 
 type reviewJob struct {
@@ -226,9 +228,9 @@ func TestConnectingGivesTheWholeListAtOnceWithEmptyListsNotNull(t *testing.T) {
 	r := newJobsRig(t)
 	s := r.open(t, "bp_a")
 	_, raw, ok, _ := s.nextList(3 * time.Second)
-	// The feed gained its instructions list with S-114, always present and
-	// empty when there is nothing to carry.
-	if !ok || raw != `{"build":[],"taken":[],"review":[],"instructions":[]}` {
+	// The feed gained its instructions list with S-114 and its chat list with
+	// S-156: both always present and empty when there is nothing to carry.
+	if !ok || raw != `{"build":[],"taken":[],"review":[],"instructions":[],"chat":[]}` {
 		t.Fatalf("empty board: %q", raw)
 	}
 
