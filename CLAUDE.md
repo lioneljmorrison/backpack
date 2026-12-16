@@ -103,7 +103,11 @@ provision it with `(umask 077 && touch .env.deploy && chmod 600 .env.deploy)`,
 then add one `NAME=value` per line; the `umask 077` keeps the file private from
 the moment it is created. It must be a readable regular file (not a symlink)
 you own with no group or other permission bits, or the deploy stops naming
-`.env.deploy`. A variable already set in the caller's environment wins over the
+`.env.deploy`. Every line but a blank one or a comment must be exactly
+`NAME=value` for one of the four names: any other line — a spaced assignment,
+an `export` line, an unknown name, or a carriage return (DOS line endings) —
+stops the deploy, naming the file and the line number and never printing the
+line. A variable already set in the caller's environment wins over the
 file, even when explicitly empty; inputs absent from both are passed to Compose
 as empty.
 Before rebuilding, both compare the proposed values with any existing

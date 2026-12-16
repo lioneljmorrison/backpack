@@ -73,7 +73,11 @@ keeps the file private from the moment it is created — then add one
 `NAME=value` per line, using `BACKPACK_GITHUB_SECRET`, `TELEGRAM_BOT_TOKEN`,
 `TELEGRAM_USER_ID` and `BACKPACK_PUBLIC_URL`. It must be a readable regular
 file (not a symlink) you own, with no group or other permission bits. Values are read
-literally, so no quotes or expansion are needed. A variable already set in the
+literally, so no quotes or expansion are needed. Every line but a blank one or
+a comment must be exactly `NAME=value` for one of the four names: any other
+line — a spaced assignment, an `export` line, an unknown name, or a carriage
+return (DOS line endings) — stops `make up` and `make tunnel`, naming the file
+and the line number and never printing the line. A variable already set in the
 environment takes precedence over the file, even when it is explicitly empty;
 an input absent from both is passed to Compose as empty. Before rebuilding,
 both check any existing Backpack container and refuse if a setting would go from
