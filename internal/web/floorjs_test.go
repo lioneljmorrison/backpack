@@ -95,16 +95,26 @@ class FakeEventSource {
 }
 let tickFn = null;
 // The page re-read stub: fetches are recorded, and every one answers with
-// the markup the scenario sets in fetchHtml.
+// the markup the scenario sets in fetchHtml. With holdFetch set, a fetch
+// waits until the scenario calls releaseFetch, so one can be in flight.
 let fetchHtml = "";
+let holdFetch = false;
+let releaseFetch = null;
 const fetches = [];
 const ctx = {
   document,
   window: { EventSource: FakeEventSource },
   EventSource: FakeEventSource,
   setInterval: (fn) => { tickFn = fn; return 1; },
+  setTimeout: (fn, ms) => setTimeout(fn, ms),
+  clearTimeout: (t) => clearTimeout(t),
   Date: FakeDate,
-  fetch: (url) => { fetches.push(url); return Promise.resolve({ ok: true, text: () => Promise.resolve(fetchHtml) }); },
+  fetch: (url) => {
+    fetches.push(url);
+    const answer = { ok: true, text: () => Promise.resolve(fetchHtml) };
+    if (holdFetch) return new Promise((resolve) => { releaseFetch = () => resolve(answer); });
+    return Promise.resolve(answer);
+  },
   console,
 };
 vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), ctx);
@@ -151,14 +161,43 @@ async function headerScenario() {
   check(String(pulseLine.attrs["points"]).endsWith("120.0,23.0"), "the pulse does not fall flat after the minute, got " + pulseLine.attrs["points"]);
   check(nAt.textContent === "0", "a heartbeat two minutes old still counts as at work: " + nAt.textContent);
 
-  // A change event reads the board's counts again from the page itself.
+  // A change event reads the board's counts again from the page itself —
+  // not at once: the read waits a moment after the change, so a burst
+  // collapses into one.
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   fetchHtml = '<span class="stat" data-stat="in-flight"><strong class="n-flight">7</strong> stories in flight</span>' +
     '<span class="stat" data-stat="waiting"><strong class="n-wait">3</strong> waiting for you</span>';
   emit("change", { workspace: "demo", kind: "story", id: "S-1" });
-  await new Promise((r) => setTimeout(r, 0));
+  check(fetches.length === 0, "the change read the page at once: " + fetches.length + " reads so far");
+  await sleep(1100);
   check(fetches.length === 1 && fetches[0] === "/", "the change event did not read the page again: " + JSON.stringify(fetches));
   check(nFlight.textContent === "7", "the change event left " + nFlight.textContent + " in flight, want 7");
   check(nWait.textContent === "3", "the change event left " + nWait.textContent + " waiting, want 3");
+
+  // A burst of changes in quick succession is one read, trailing the last.
+  fetchHtml = fetchHtml.replace(">7<", ">8<").replace(">3<", ">4<");
+  emit("change", { workspace: "demo", kind: "story", id: "S-2" });
+  emit("change", { workspace: "demo", kind: "story", id: "S-3" });
+  check(fetches.length === 1, "the burst read the page at once: " + fetches.length + " reads so far");
+  await sleep(1100);
+  check(fetches.length === 2, "a burst of two changes made " + fetches.length + " reads in all, want 2");
+  check(nFlight.textContent === "8" && nWait.textContent === "4", "the burst left " + nFlight.textContent + "/" + nWait.textContent + ", want 8/4");
+
+  // A change that lands while a read is in flight waits for it: at most one
+  // read at a time, and a trailing one once it lands.
+  holdFetch = true;
+  fetchHtml = fetchHtml.replace(">8<", ">9<").replace(">4<", ">5<");
+  emit("change", { workspace: "demo", kind: "story", id: "S-4" });
+  await sleep(1100);
+  check(fetches.length === 3, "the read after the window did not start: " + fetches.length + " reads");
+  emit("change", { workspace: "demo", kind: "story", id: "S-5" });
+  check(fetches.length === 3, "a change during the read fetched at once: " + fetches.length + " reads");
+  holdFetch = false;
+  releaseFetch();
+  await sleep(20);
+  check(nFlight.textContent === "9" && nWait.textContent === "5", "the landed read left " + nFlight.textContent + "/" + nWait.textContent + ", want 9/5");
+  await sleep(1100);
+  check(fetches.length === 4, "the trailing read did not follow the landed one: " + fetches.length + " reads");
 }
 
 const finish = () => console.log(fails.join("\n"));
@@ -318,7 +357,8 @@ func TestTheFloorScriptTakesTheFreshFirstMessageOnReconnect(t *testing.T) {
 
 // The floor's script keeps the header current: at work from the desks' dots,
 // the pulse from the lines the agent updates carry, and the board's counts
-// read again from the page when the board changes.
+// read again from the page when the board changes — coalesced, so a burst of
+// changes makes one read and at most one read is in flight.
 func TestTheFloorScriptKeepsTheHeaderCurrent(t *testing.T) {
 	runFloorHarness(t, "header")
 }

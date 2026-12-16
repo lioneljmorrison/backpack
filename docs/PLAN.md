@@ -745,8 +745,10 @@ in flight (in progress and in review) across the workspaces the page can
 read, and how many things wait for the owner (open questions and phases
 holding proposed stories). The counts update live from the company feed: at
 work is worked out from the desks' dots, and the board's two counts are read
-again from the page when the board changes. The pulse window starts empty on
-page load — a snapshot carries no lines — and fills as lines arrive. A
+again from the page when the board changes, at most about once a second: a
+burst of changes collapses into one read, and at most one read is in flight.
+The pulse window starts empty on page load — a snapshot carries no lines —
+and fills as lines arrive. A
 workspace being joined into another is left out of every count, and never
 fails the page. The alarm when an agent goes silent comes with its own
 story, not this one.

@@ -282,8 +282,28 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   // The counts that need the board — stories in flight and what waits for
   // the owner — are read again from the page itself on a change: the markup
-  // the server renders carries their numbers.
-  source.addEventListener("change", () => {
+  // the server renders carries their numbers. A burst of changes collapses
+  // into one read: the read waits a moment after the last change, and a
+  // change that lands while a read is in flight waits for it, so at most one
+  // read is in flight and the counts may lag a moment.
+  const REFETCH_AFTER = 1000;
+  let refetchTimer = null;
+  let refetching = false;
+
+  function scheduleRefetch() {
+    if (refetchTimer) clearTimeout(refetchTimer);
+    refetchTimer = setTimeout(() => {
+      refetchTimer = null;
+      refetchCounts();
+    }, REFETCH_AFTER);
+  }
+
+  function refetchCounts() {
+    if (refetching) {
+      scheduleRefetch(); // the read in flight is followed by this one
+      return;
+    }
+    refetching = true;
     fetch("/")
       .then((res) => (res.ok ? res.text() : ""))
       .then((html) => {
@@ -296,6 +316,9 @@ document.addEventListener("DOMContentLoaded", () => {
         pick("n-flight");
         pick("n-wait");
       })
-      .catch(() => {}); // the page keeps the counts it has
-  });
+      .catch(() => {}) // the page keeps the counts it has
+      .finally(() => { refetching = false; });
+  }
+
+  source.addEventListener("change", scheduleRefetch);
 });
