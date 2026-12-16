@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -93,16 +94,65 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 		d.Dot, d.LastHeard = dotState(st, d.Merged, now)
 		dsk = append(dsk, d)
 	}
+	counts, err := s.floorCounts(dsk, all)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	s.render(w, r, http.StatusOK, "floor", page{
 		Title:    "The floor",
 		NavFloor: true,
-		Data:     floorData{Desks: dsk},
+		Data:     floorData{Desks: dsk, Head: counts},
 	})
 }
 
 // floorData is what the floor template is given.
 type floorData struct {
 	Desks []desk
+	Head  headerCounts
+}
+
+// headerCounts are the numbers the floor's header shows: the agents at
+// work, the stories in flight — in progress and in review — across the
+// workspaces the page can read, and what waits for the owner: open questions
+// and phases holding proposed stories.
+type headerCounts struct {
+	AtWork   int
+	InFlight int
+	Waiting  int
+}
+
+// floorCounts reads the header's counts from the board: at work from the
+// desks as they stand, the rest from every workspace the page can read. A
+// workspace whose reads refuse — one being joined into another — is left
+// out of every count, and never fails the page.
+func (s *site) floorCounts(desks []desk, all []board.Workspace) (headerCounts, error) {
+	c := headerCounts{}
+	for _, d := range desks {
+		if d.Dot == "live" {
+			c.AtWork++
+		}
+	}
+	inPhase := map[int]bool{}
+	for _, ws := range all {
+		w, err := s.board.Where(ws.Slug)
+		var be *board.Error
+		if errors.As(err, &be) && (be.Kind == board.NotFound || be.Kind == board.Conflict) {
+			continue
+		}
+		if err != nil {
+			return c, err
+		}
+		c.InFlight += len(w.InProgress) + len(w.InReview)
+		c.Waiting += len(w.Questions)
+		for _, st := range w.Proposed {
+			if st.Phase > 0 {
+				inPhase[st.Phase] = true
+			}
+		}
+	}
+	c.Waiting += len(inPhase)
+	return c, nil
 }
 
 // dotState is the desk's dot and its last-heard words: the dot is green

@@ -1,6 +1,12 @@
 {{define "content"}}
 {{with .Data}}
 <h1>The floor</h1>
+<div class="floor-head">
+  <svg class="pulse" viewBox="0 0 120 24" preserveAspectRatio="none" aria-hidden="true"><polyline class="pulse-line" points="0,23 120,23"></polyline></svg>
+  <span class="stat" data-stat="at-work"><strong class="n-at">{{.Head.AtWork}}</strong> at work</span>
+  <span class="stat" data-stat="in-flight"><strong class="n-flight">{{.Head.InFlight}}</strong> stories in flight</span>
+  <span class="stat" data-stat="waiting"><strong class="n-wait">{{.Head.Waiting}}</strong> waiting for you</span>
+</div>
 <div class="floor">
   {{with .Desks}}
   {{range $d := .}}

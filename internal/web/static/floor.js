@@ -1,12 +1,15 @@
-// Keep the floor's desks current. The page reads the company feed: it opens
-// with every agent's state — the fresh first message a reconnect takes too
-// — and then sends one update per agent. Each update rebuilds that agent's
-// desk, and an update for an agent with no desk adds one. The dot is worked
-// out from the heartbeat time and turns amber two minutes after the last
-// line, so the desks are re-read every second, without waiting for an event.
+// Keep the floor's desks and header current. The page reads the company
+// feed: it opens with every agent's state — the fresh first message a
+// reconnect takes too — and then sends one update per agent. Each update
+// rebuilds that agent's desk, and an update for an agent with no desk adds
+// one. The header keeps the pulse — the lines per minute over the last
+// minute — and the counts. The dot is worked out from the heartbeat time and
+// turns amber two minutes after the last line, so the desks are re-read
+// every second, without waiting for an event.
 document.addEventListener("DOMContentLoaded", () => {
   const floor = document.querySelector(".floor");
-  if (!floor || !window.EventSource) return;
+  const head = document.querySelector(".floor-head");
+  if (!floor || !head || !window.EventSource) return;
 
   // The company feed: the one address that carries every agent, whatever
   // workspace they work in.
@@ -69,6 +72,58 @@ document.addEventListener("DOMContentLoaded", () => {
   // colourOk is the agent's own colour only when it is a hex colour, so it
   // never reaches the style attribute as anything else.
   const colourOk = (c) => /^#[0-9a-fA-F]{6}$/.test(String(c || ""));
+
+  // The header's pulse: the company's lines per minute over the last minute,
+  // drawn as a line. Agent updates carry the lines of one accepted batch;
+  // the window keeps a minute of them, in twelve five-second bins, the
+  // newest at the right. It starts empty on page load — a snapshot carries
+  // no lines — and fills as lines arrive.
+  const WINDOW = 60000;
+  const BINS = 12;
+  const BIN = WINDOW / BINS;
+  const W = 120;
+  const H = 24;
+  const pulseLine = head.querySelector(".pulse-line");
+  let arrivals = []; // {at, lines}, oldest first
+
+  function notePulse(st, now) {
+    if (st && typeof st.lines === "number" && st.lines > 0) arrivals.push({ at: now, lines: st.lines });
+  }
+
+  // pulsePoints is the line's points: each bin's lines as a per-minute
+  // rate, scaled to the window's top; a flat line along the bottom when the
+  // window holds no lines.
+  function pulsePoints(now) {
+    while (arrivals.length && now - arrivals[0].at >= WINDOW) arrivals.shift();
+    const bins = new Array(BINS).fill(0);
+    for (const a of arrivals) {
+      const i = BINS - 1 - Math.floor((now - a.at) / BIN);
+      if (i >= 0) bins[i] += a.lines;
+    }
+    const rates = bins.map((n) => n * (WINDOW / BIN));
+    const top = Math.max(1, ...rates);
+    return rates
+      .map((r, i) => {
+        const x = (i * W) / (BINS - 1);
+        const y = H - 1 - (r / top) * (H - 3);
+        return x.toFixed(1) + "," + y.toFixed(1);
+      })
+      .join(" ");
+  }
+
+  function drawPulse(now) {
+    if (pulseLine) pulseLine.setAttribute("points", pulsePoints(now));
+  }
+
+  // refreshAtWork counts the agents whose dot is live — the same rule the
+  // desks work it out by.
+  function refreshAtWork() {
+    const now = Date.now();
+    let n = 0;
+    for (const st of states.values()) if (dotFor(st, now)[0] === "live") n++;
+    const e = head.querySelector(".n-at");
+    if (e) e.textContent = String(n);
+  }
 
   function stepLabel(name) {
     return name === "pr" ? "PR" : name[0].toUpperCase() + name.slice(1);
@@ -155,10 +210,14 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // apply puts one agent's state on the floor: its desk is rebuilt, or
-  // added when it has none.
+  // added when it has none. The lines it carries feed the pulse, and the
+  // header's at-work count follows the dot.
   function apply(st) {
     if (!st || typeof st.agent_id !== "string" || !st.agent_id) return;
     states.set(st.agent_id, st);
+    notePulse(st, Date.now());
+    drawPulse(Date.now());
+    refreshAtWork();
     const fresh = buildDesk(st);
     const old = desks.get(st.agent_id);
     if (old) floor.replaceChild(fresh, old);
@@ -174,6 +233,7 @@ document.addEventListener("DOMContentLoaded", () => {
     floor.replaceChildren();
     for (const st of list) apply(st);
     if (desks.size === 0) floor.appendChild(el("p", "muted empty-floor", "No agents yet."));
+    refreshAtWork();
   }
 
   // tick re-reads the desks every second: the heartbeat is the truth, so a
@@ -182,6 +242,8 @@ document.addEventListener("DOMContentLoaded", () => {
   // and the caret on its line follow the dot.
   function tick() {
     const now = Date.now();
+    drawPulse(now);
+    refreshAtWork();
     for (const [id, st] of states) {
       const art = desks.get(id);
       if (!art) continue;
@@ -218,4 +280,45 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     apply(st);
   });
+  // The counts that need the board — stories in flight and what waits for
+  // the owner — are read again from the page itself on a change: the markup
+  // the server renders carries their numbers. A burst of changes collapses
+  // into one read: the read waits a moment after the last change, and a
+  // change that lands while a read is in flight waits for it, so at most one
+  // read is in flight and the counts may lag a moment.
+  const REFETCH_AFTER = 1000;
+  let refetchTimer = null;
+  let refetching = false;
+
+  function scheduleRefetch() {
+    if (refetchTimer) clearTimeout(refetchTimer);
+    refetchTimer = setTimeout(() => {
+      refetchTimer = null;
+      refetchCounts();
+    }, REFETCH_AFTER);
+  }
+
+  function refetchCounts() {
+    if (refetching) {
+      scheduleRefetch(); // the read in flight is followed by this one
+      return;
+    }
+    refetching = true;
+    fetch("/")
+      .then((res) => (res.ok ? res.text() : ""))
+      .then((html) => {
+        if (!html) return;
+        const pick = (cls) => {
+          const m = html.match(new RegExp('<strong class="' + cls + '">([0-9]+)'));
+          const e = m && head.querySelector("." + cls);
+          if (e) e.textContent = m[1];
+        };
+        pick("n-flight");
+        pick("n-wait");
+      })
+      .catch(() => {}) // the page keeps the counts it has
+      .finally(() => { refetching = false; });
+  }
+
+  source.addEventListener("change", scheduleRefetch);
 });

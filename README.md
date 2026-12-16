@@ -201,7 +201,9 @@ fonts are Inter, Space Grotesk and JetBrains Mono where installed, with a
 system stack behind them, so it renders the same on a machine that never
 reaches the internet. The desks update live from the company feed: a line
 lands on its desk without a reload, and the dot turns amber two minutes after
-an agent's last line. The
+an agent's last line. Above the desks, the header shows the company pulse —
+the lines per minute over the last minute — and the counts: agents at work,
+stories in flight and things waiting for the owner, which update live too. The
 workspace list is a link away ("Workspaces" in the header). Each workspace has
 its board, with where it stands above, and pages for each story, its phases (an
 index and a page for each phase), its releases, its ideas and search.
