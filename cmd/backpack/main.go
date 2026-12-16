@@ -369,7 +369,7 @@ func serve(cfg config) error {
 	}
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           httpapi.New(checks, store.ActorFor, b, x, hub, programs, httpapi.WithGitHubSecret(cfg.GitHubSecret), httpapi.WithTelegram(tg.Handler())),
+		Handler:           newAPIHandler(cfg, checks, store.ActorFor, b, x, hub, programs, tg, alarms),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -400,6 +400,15 @@ func serve(cfg config) error {
 		return err
 	}
 	return nil
+}
+
+// newAPIHandler assembles the server's handler: the API under /v1 and MCP,
+// the pages for people, and the webhook routes GitHub and Telegram open.
+// The alarms tracker rides to the pages with WithAlarms: the floor reads the
+// alarms raised now when it loads, and the company feed opens with them.
+func newAPIHandler(cfg config, checks map[string]health.Check, lookup auth.LookupFunc, b *board.Board, x *search.Index, hub *live.Hub, programs *live.Programs, tg *telegram.Service, alarms *live.Alarms) http.Handler {
+	return httpapi.New(checks, lookup, b, x, hub, programs,
+		httpapi.WithGitHubSecret(cfg.GitHubSecret), httpapi.WithTelegram(tg.Handler()), httpapi.WithAlarms(alarms))
 }
 
 // rebuild loads the search model, then refills every workspace's search
