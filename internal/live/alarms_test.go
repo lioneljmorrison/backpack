@@ -18,12 +18,19 @@ type alarmNotes struct {
 	raised   []Alarm
 	cleared  []Alarm
 	progress map[string]bool
+	flight   map[string]bool
 }
 
 func (n *alarmNotes) inProgress(ws, id string) bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	return n.progress[id]
+}
+
+func (n *alarmNotes) inFlight(ws, id string) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.flight[id]
 }
 
 func (n *alarmNotes) raise(a Alarm) {
@@ -70,7 +77,7 @@ func workLine(agent, at string) board.WorkLine {
 func TestAnAgentSilentOnAnInProgressStoryAlarmsAfterTwoMinutes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := &alarmNotes{progress: map[string]bool{"S-1": true}}
-		a := NewAlarms(n.inProgress, n.raise, n.clear, SilentAfter)
+		a := NewAlarms(n.inProgress, n.inFlight, n.raise, n.clear, SilentAfter)
 		a.Lines("demo", "S-1", []board.WorkLine{workLine("a1", "2026-12-15T10:00:00Z")})
 
 		time.Sleep(SilentAfter - time.Nanosecond)
@@ -98,7 +105,7 @@ func TestAnAgentSilentOnAnInProgressStoryAlarmsAfterTwoMinutes(t *testing.T) {
 func TestAFreshLineResetsTheSilence(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := &alarmNotes{progress: map[string]bool{"S-1": true}}
-		a := NewAlarms(n.inProgress, n.raise, n.clear, SilentAfter)
+		a := NewAlarms(n.inProgress, n.inFlight, n.raise, n.clear, SilentAfter)
 		a.Lines("demo", "S-1", []board.WorkLine{workLine("a1", "2026-12-15T10:00:00Z")})
 		time.Sleep(119 * time.Second)
 		a.Lines("demo", "S-1", []board.WorkLine{workLine("a1", "2026-12-15T10:01:59Z")}) // reset
@@ -115,7 +122,7 @@ func TestAFreshLineResetsTheSilence(t *testing.T) {
 func TestALineClearsARaisedAlarmAndRearsTheTimer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := &alarmNotes{progress: map[string]bool{"S-1": true}}
-		a := NewAlarms(n.inProgress, n.raise, n.clear, SilentAfter)
+		a := NewAlarms(n.inProgress, n.inFlight, n.raise, n.clear, SilentAfter)
 		a.Lines("demo", "S-1", []board.WorkLine{workLine("a1", "2026-12-15T10:00:00Z")})
 		time.Sleep(SilentAfter)
 		wantAlarms(t, n, 1, 0)
@@ -142,7 +149,7 @@ func TestALineClearsARaisedAlarmAndRearsTheTimer(t *testing.T) {
 func TestAMovedStoryClearsTheAlarm(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := &alarmNotes{progress: map[string]bool{"S-1": true}}
-		a := NewAlarms(n.inProgress, n.raise, n.clear, SilentAfter)
+		a := NewAlarms(n.inProgress, n.inFlight, n.raise, n.clear, SilentAfter)
 		a.Lines("demo", "S-1", []board.WorkLine{workLine("a1", "2026-12-15T10:00:00Z")})
 		time.Sleep(SilentAfter)
 		wantAlarms(t, n, 1, 0)
@@ -166,7 +173,7 @@ func TestAMovedStoryClearsTheAlarm(t *testing.T) {
 func TestAnAgentWithNoStoryNeverAlarms(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := &alarmNotes{progress: map[string]bool{"S-1": false}}
-		a := NewAlarms(n.inProgress, n.raise, n.clear, SilentAfter)
+		a := NewAlarms(n.inProgress, n.inFlight, n.raise, n.clear, SilentAfter)
 
 		// An agent that has never sent a line: no timer, no alarm.
 		time.Sleep(time.Hour)
@@ -186,7 +193,7 @@ func TestAnAgentWithNoStoryNeverAlarms(t *testing.T) {
 func TestOneAgentNeverHasTwoAlarmsAndTwoAgentsHaveTheirOwn(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := &alarmNotes{progress: map[string]bool{"S-1": true, "S-2": true}}
-		a := NewAlarms(n.inProgress, n.raise, n.clear, SilentAfter)
+		a := NewAlarms(n.inProgress, n.inFlight, n.raise, n.clear, SilentAfter)
 
 		// One batch, two agents: each has its own timer and its own alarm.
 		a.Lines("demo", "S-1", []board.WorkLine{
@@ -218,7 +225,7 @@ func TestOneAgentNeverHasTwoAlarmsAndTwoAgentsHaveTheirOwn(t *testing.T) {
 func TestATimerThatIsNoLongerCurrentNeverAlarms(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := &alarmNotes{progress: map[string]bool{"S-1": true}}
-		a := NewAlarms(n.inProgress, n.raise, n.clear, SilentAfter)
+		a := NewAlarms(n.inProgress, n.inFlight, n.raise, n.clear, SilentAfter)
 		k := alarmKey{"prog", "a1"}
 		a.Lines("demo", "S-1", []board.WorkLine{workLine("a1", "2026-12-15T10:00:00Z")})
 		old := a.timers[k]
@@ -239,7 +246,7 @@ func TestATimerThatIsNoLongerCurrentNeverAlarms(t *testing.T) {
 func TestNothingAlarmsOnceTheServerIsShuttingDown(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := &alarmNotes{progress: map[string]bool{"S-1": true}}
-		a := NewAlarms(n.inProgress, n.raise, n.clear, SilentAfter)
+		a := NewAlarms(n.inProgress, n.inFlight, n.raise, n.clear, SilentAfter)
 		a.Lines("demo", "S-1", []board.WorkLine{workLine("a1", "2026-12-15T10:00:00Z")})
 		a.Close()
 		time.Sleep(time.Hour)

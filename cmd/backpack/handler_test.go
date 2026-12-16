@@ -29,6 +29,9 @@ func TestTheServersHandlerGivesThePagesTheAlarms(t *testing.T) {
 	alarms := live.NewAlarms(func(ws, id string) bool {
 		st, err := b.Story(ws, id)
 		return err == nil && st.ID != "" && st.Status == board.InProgress
+	}, func(ws, id string) bool {
+		st, err := b.Story(ws, id)
+		return err == nil && st.ID != "" && (st.Status == board.InProgress || st.Status == board.InReview)
 	}, hub.PublishAlarm, hub.PublishAlarm, 100*time.Millisecond)
 	b.OnChange(func(c board.Change) {
 		hub.Publish(c)

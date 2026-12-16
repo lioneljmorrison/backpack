@@ -331,11 +331,19 @@ func serve(cfg config) error {
 	hub := live.New()
 	// An alarm when an agent goes silent on a story in progress: one timer
 	// per agent, reset by each line, raised and cleared on the company feed
-	// through the hub, and read by the floor at load. In memory only: after
-	// a restart the alarms are worked out again as lines arrive.
+	// through the hub, and read by the floor at load. The tracker raises a
+	// second alarm when an agent loops — three tries at one stage, or the
+	// same failure three times in a row — which stands while the story is
+	// in progress or in review, so it is told both rules: in progress for
+	// the silence, in flight (in progress or in review) for the loop. In
+	// memory only: after a restart the alarms are worked out again as lines
+	// arrive, and the loop count starts afresh.
 	alarms := live.NewAlarms(func(ws, id string) bool {
 		st, err := b.Story(ws, id)
 		return err == nil && st.ID != "" && st.Status == board.InProgress
+	}, func(ws, id string) bool {
+		st, err := b.Story(ws, id)
+		return err == nil && st.ID != "" && (st.Status == board.InProgress || st.Status == board.InReview)
 	}, hub.PublishAlarm, hub.PublishAlarm, live.SilentAfter)
 	b.OnChange(func(c board.Change) {
 		hub.Publish(c)
