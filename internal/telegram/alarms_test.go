@@ -108,17 +108,34 @@ func TestAnIdleAlarmIsSentWithItsSourceAndNoTitle(t *testing.T) {
 }
 
 // Two idle sources of one program are two alarms: both messages are sent,
-// and clearing one edits its own message alone.
+// and clearing one edits its own message alone. The two sends race — each
+// alarm's send runs in its own goroutine — and the fake stamps message ids
+// by arrival order, so which alarm carries which id is not decided here:
+// the test reads claude's alarm's own id from the service and asserts its
+// message is the one edited.
 func TestTwoIdleSourcesOfOneProgramAreTwoAlarms(t *testing.T) {
 	r := newRig(t)
 	r.s.AlarmRaised(idleOn("claude"))
 	r.s.AlarmRaised(idleOn("codex"))
 	eventually(t, "both alarms to be sent", func() bool { return len(r.f.of("sendMessage")) == 2 })
+	// Claude's message number, as the service recorded it once the send
+	// landed — whichever number the fake gave it.
+	claudeID := int64(0)
+	eventually(t, "claude's alarm to carry its message number", func() bool {
+		r.s.mu.Lock()
+		defer r.s.mu.Unlock()
+		st, ok := r.s.alarms[alarmKey{live.AlarmKindIdle, "prog-a", "", "claude"}]
+		if !ok || st.msgID == 0 {
+			return false
+		}
+		claudeID = st.msgID
+		return true
+	})
 	r.s.AlarmCleared(idleOn("claude"))
-	eventually(t, "the first alarm's message to be edited", func() bool { return len(r.f.of("editMessageText")) == 1 })
+	eventually(t, "claude's message to be edited", func() bool { return len(r.f.of("editMessageText")) == 1 })
 	e := r.f.of("editMessageText")[0].Body
-	if e["message_id"] != float64(101) {
-		t.Fatalf("edited message_id %v, want the first alarm's message", e["message_id"])
+	if e["message_id"] != float64(claudeID) {
+		t.Fatalf("edited message_id %v, want claude's own message %d", e["message_id"], claudeID)
 	}
-	never(t, "the second alarm edited", func() bool { return len(r.f.of("editMessageText")) > 1 })
+	never(t, "codex's message edited", func() bool { return len(r.f.of("editMessageText")) > 1 })
 }
