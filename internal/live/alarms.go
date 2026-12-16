@@ -31,6 +31,13 @@ const AlarmKindLoop = "loop"
 // flow.
 const AlarmKindOverrun = "overrun"
 
+// AlarmKindIdle is the kind of the alarm a program's free source left
+// unused raises: the source is open and free, none of its agents holds a
+// story, and some workspace has a story waiting to be built, for five
+// minutes. It is raised by the idle tracker (idle.go), not by the alarms
+// tracker, and keys on the source rather than an agent.
+const AlarmKindIdle = "idle"
+
 // silentText is what the alarm says on the desk.
 const silentText = "no line for 2 minutes"
 
@@ -55,12 +62,14 @@ const overrunMinSummaries = 5
 // workspace and story it works, when the silence began or the loop was
 // counted (the raising line's time) and the words it says. Cleared marks an
 // alarm the tracker has just cleared, so one feed event type says both.
-// Alarms live in the tracker's memory only: after a restart they are worked
-// out again as lines arrive.
+// The idle alarm has no agent, workspace or story: it names the program's
+// actor and, in Source, the source left idle. Alarms live in the tracker's
+// memory only: after a restart they are worked out again as lines arrive.
 type Alarm struct {
 	Kind      string `json:"kind"`
 	Actor     string `json:"actor"`
 	AgentID   string `json:"agent_id"`
+	Source    string `json:"source,omitempty"`
 	Workspace string `json:"workspace"`
 	Story     string `json:"story"`
 	Since     string `json:"since"`
@@ -74,10 +83,12 @@ type Alarm struct {
 type alarmKey struct{ actor, agent string }
 
 // raisedKey is one agent's alarm of one kind: an agent looping and silent at
-// once holds two, one per kind.
+// once holds two, one per kind. The idle alarm keys on its source instead of
+// an agent, so two idle sources of one program hold two alarms.
 type raisedKey struct {
 	kind         string
 	actor, agent string
+	source       string
 }
 
 // loopState is one agent's loop count: the story and the stage it is on, and
@@ -312,7 +323,7 @@ func (a *Alarms) touch(k alarmKey, ws, story, since string) {
 		a.mu.Unlock()
 		return
 	}
-	sk := raisedKey{AlarmKindSilent, k.actor, k.agent}
+	sk := raisedKey{AlarmKindSilent, k.actor, k.agent, ""}
 	var cleared []Alarm
 	if al, ok := a.alarms[sk]; ok {
 		delete(a.alarms, sk)
@@ -358,7 +369,7 @@ func (a *Alarms) fire(k alarmKey, e *alarmEntry) {
 	}
 	al := Alarm{Kind: AlarmKindSilent, Actor: k.actor, AgentID: k.agent,
 		Workspace: e.ws, Story: e.story, Since: e.since, Text: silentText}
-	a.alarms[raisedKey{AlarmKindSilent, k.actor, k.agent}] = al
+	a.alarms[raisedKey{AlarmKindSilent, k.actor, k.agent, ""}] = al
 	a.mu.Unlock()
 	a.raise(al)
 }
@@ -378,7 +389,7 @@ func (a *Alarms) loopLine(ws, id string, l board.WorkLine) {
 		return
 	}
 	k := alarmKey{l.Actor, l.AgentID}
-	rk := raisedKey{AlarmKindLoop, k.actor, k.agent}
+	rk := raisedKey{AlarmKindLoop, k.actor, k.agent, ""}
 	a.mu.Lock()
 	if a.closed {
 		a.mu.Unlock()
@@ -468,7 +479,7 @@ func (a *Alarms) overrunLine(ws, id string, l board.WorkLine) {
 		a.mu.Unlock()
 		return // the running stage posts on: its clock and alarm are its own
 	}
-	rk := raisedKey{AlarmKindOverrun, k.actor, k.agent}
+	rk := raisedKey{AlarmKindOverrun, k.actor, k.agent, ""}
 	var cleared []Alarm
 	if al, ok := a.alarms[rk]; ok {
 		delete(a.alarms, rk)
@@ -540,7 +551,7 @@ func (a *Alarms) overrunFire(k alarmKey, e *overrunEntry) {
 	al := Alarm{Kind: AlarmKindOverrun, Actor: k.actor, AgentID: k.agent,
 		Workspace: e.ws, Story: e.story, Since: e.since,
 		Text: fmt.Sprintf("%s running more than %d times its usual length", e.stage, overrunFactor)}
-	a.alarms[raisedKey{AlarmKindOverrun, k.actor, k.agent}] = al
+	a.alarms[raisedKey{AlarmKindOverrun, k.actor, k.agent, ""}] = al
 	a.mu.Unlock()
 	a.raise(al)
 }
