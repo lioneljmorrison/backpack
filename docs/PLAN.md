@@ -877,7 +877,9 @@ one already joined into one, as on the floor — is never shown, and the page
 never fails because of it. The cards update live from the company feed: on a
 change the page is read again — at most about once a second, a burst of
 changes collapsing into one read, and at most one read in flight — and the
-fresh numbers land on the cards the page rendered, and their bars with them.
+fresh numbers and bar segments land on the cards the page rendered. Only
+the numbers and the bars are re-read: the phase line and the on-hold list
+stay as they were rendered until the page is loaded again.
 The cards are fixed when the page renders: an event updates the card its
 workspace has and never adds one, and a workspace the fresh page no longer
 has keeps the card and the numbers it has. The floor stays the home page.

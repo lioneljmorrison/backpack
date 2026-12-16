@@ -30,6 +30,13 @@ func TestTheProjectsPageShowsACardPerWorkspace(t *testing.T) {
 	if _, err := b.AskQuestion("demo", "tester", asked.ID, board.NewQuestion{Text: "Which way?", Options: []string{"One", "Two"}}); err != nil {
 		t.Fatal(err)
 	}
+	// Other project has two open questions, so the plural reads differently.
+	for _, title := range []string{"Asked one", "Asked two"} {
+		s := must[board.Story](t)(b.AddStory("other", "tester", board.NewStory{Title: title}))
+		if _, err := b.AskQuestion("other", "tester", s.ID, board.NewQuestion{Text: "Which way?", Options: []string{"One", "Two"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	w := get(h, "/workspaces", "bp_good")
 	wantPage(t, w,
 		// Every workspace gets a card, by name, with a link to its board.
@@ -41,8 +48,11 @@ func TestTheProjectsPageShowsACardPerWorkspace(t *testing.T) {
 		`data-col="backlog">1<`, `data-col="progress">0<`, `data-col="review">0<`, `data-col="merged">0<`,
 		// What is on hold, and why.
 		"Held story", "Waiting on a decision",
-		// How many questions are open.
-		"1 question open",
+		// How many questions are open, plural and all. The script rebuilds
+		// this line from the number it reads, so the rendered markup is the
+		// hook it depends on: the class and the number at its head.
+		`<span class="pj-q">1 question open</span>`,
+		`<span class="pj-q">2 questions open</span>`,
 	)
 }
 

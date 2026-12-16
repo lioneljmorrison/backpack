@@ -51,10 +51,16 @@ El.prototype.querySelectorAll = function (sel) { return all(this, sel); };
 El.prototype.querySelector = function (sel) { return all(this, sel)[0] || null; };
 
 // The list the page renders: one card per workspace, each holding its
-// numbers and its bar's segments, as the template renders them.
+// numbers and its bar's segments. The markup mirrors the committed
+// template's, for every number the script updates: the bar's columns are
+// pj-n spans with a data-col each, and the questions line is a pj-q span
+// whose whole text is the number and the plural — the template renders it
+// only when the card has something waiting, so a card with nothing waiting
+// has no pj-q span, as here "other" has none.
 const list = new El("div");
 list.className = "projects";
-const COLS = ["backlog", "progress", "review", "merged", "questions"];
+const COLS = ["backlog", "progress", "review", "merged"];
+const qLine = (n) => n + (n === 1 ? " question open" : " questions open");
 function card(ws, n) {
   const a = new El("article");
   a.className = "project";
@@ -65,26 +71,31 @@ function card(ws, n) {
     s.setAttribute("data-col", col);
     s.textContent = String(n[col]);
     a.appendChild(s);
-    if (col !== "questions") {
-      const seg = new El("span");
-      seg.className = "pj-seg pj-" + col;
-      seg.setAttribute("style", "flex-grow: " + n[col]);
-      a.appendChild(seg);
-    }
+    const seg = new El("span");
+    seg.className = "pj-seg pj-" + col;
+    seg.setAttribute("style", "flex-grow: " + n[col]);
+    a.appendChild(seg);
+  }
+  if (n.questions > 0) {
+    const q = new El("span");
+    q.className = "pj-q";
+    q.textContent = qLine(n.questions);
+    a.appendChild(q);
   }
   list.appendChild(a);
   return a;
 }
-const demo = card("demo", { backlog: 1, progress: 0, review: 0, merged: 0, questions: 0 });
+const demo = card("demo", { backlog: 1, progress: 0, review: 0, merged: 0, questions: 1 });
 card("other", { backlog: 0, progress: 0, review: 0, merged: 0, questions: 0 });
 
 // The markup the page re-read answers with: one card per workspace, with the
-// numbers the scenario sets.
-let fetched = { demo: { backlog: 1, progress: 0, review: 0, merged: 0, questions: 0 },
+// numbers the scenario sets, in the template's own shape.
+let fetched = { demo: { backlog: 1, progress: 0, review: 0, merged: 0, questions: 1 },
   other: { backlog: 0, progress: 0, review: 0, merged: 0, questions: 0 } };
 const cardHtml = (ws, n) => '<article class="project" data-ws="' + ws + '">' +
   COLS.map((c) => '<span class="pj-n" data-col="' + c + '">' + n[c] + "</span>" +
-    (c === "questions" ? "" : '<span class="pj-seg pj-' + c + '" style="flex-grow: ' + n[c] + '"></span>')).join("") +
+    '<span class="pj-seg pj-' + c + '" style="flex-grow: ' + n[c] + '"></span>').join("") +
+  (n.questions > 0 ? '<span class="pj-q">' + qLine(n.questions) + "</span>" : "") +
   "</article>";
 const fetchHtml = () => Object.entries(fetched).map(([ws, n]) => cardHtml(ws, n)).join("");
 
@@ -134,19 +145,25 @@ const emit = (ws) => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const num = (art, col) => { const e = art.querySelector('[data-col="' + col + '"]'); return e && e.textContent; };
 const seg = (art, col) => { const e = art.querySelector(".pj-" + col); return e && e.attrs["style"]; };
+const pjQ = (art) => { const e = art.querySelector(".pj-q"); return e && e.textContent; };
 
 async function main() {
+  // The card starts as the page rendered it: one question open, singular.
+  check(pjQ(demo) === "1 question open", "the card does not start with its questions line: " + pjQ(demo));
+
   // A change does not read the page at once: the read waits a moment after
   // the change, so a burst collapses into one.
   emit("demo");
   check(fetches.length === 0, "the change read the page at once: " + fetches.length + " reads so far");
-  fetched.demo = { backlog: 0, progress: 1, review: 0, merged: 0, questions: 0 };
+  fetched.demo = { backlog: 0, progress: 1, review: 0, merged: 0, questions: 2 };
   await sleep(1100);
   check(fetches.length === 1 && fetches[0] === "/workspaces", "the change event did not read the page again: " + JSON.stringify(fetches));
   check(num(demo, "backlog") === "0", "the moved card's backlog is " + num(demo, "backlog") + ", want 0");
   check(num(demo, "progress") === "1", "the moved card's progress is " + num(demo, "progress") + ", want 1");
   check(seg(demo, "backlog") === "flex-grow: 0", "the bar's backlog segment is " + seg(demo, "backlog"));
   check(seg(demo, "progress") === "flex-grow: 1", "the bar's progress segment is " + seg(demo, "progress"));
+  // The questions line follows the number live, plural and all.
+  check(pjQ(demo) === "2 questions open", "the questions line is " + pjQ(demo) + ", want 2 questions open");
   // The other card keeps its numbers: the fresh page agrees with them.
   check(num(list.querySelectorAll("[data-ws]")[1], "backlog") === "0", "the untouched card's numbers moved");
 
@@ -175,6 +192,12 @@ async function main() {
   await sleep(1100);
   check(fetches.length === 4, "the trailing read did not follow the landed one: " + fetches.length + " reads");
 
+  // The line reads singular again when the number falls back to one.
+  fetched.demo.questions = 1;
+  emit("demo");
+  await sleep(1100);
+  check(pjQ(demo) === "1 question open", "the questions line is " + pjQ(demo) + ", want 1 question open");
+
   // An event never adds a card the page did not render: a change for a
   // workspace with no card leaves the cards as they are.
   emit("stranger");
@@ -183,7 +206,7 @@ async function main() {
 
   // The fresh page's card for a workspace the page has no card for is not
   // taken as one to build: nothing about the stranger appears.
-  check(fetches.length === 5, "the stranger's change made " + fetches.length + " reads, want 5");
+  check(fetches.length === 6, "the stranger's change made " + fetches.length + " reads, want 6");
 
   console.log(fails.join("\n"));
 }

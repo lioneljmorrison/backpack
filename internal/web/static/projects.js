@@ -10,9 +10,10 @@ document.addEventListener("DOMContentLoaded", () => {
   const list = document.querySelector(".projects");
   if (!list || !window.EventSource) return;
 
-  // The numbers a card carries, by the column they count.
-  const COLS = ["backlog", "progress", "review", "merged", "questions"];
-  // The bar's segments, by the column they colour; questions has none.
+  // The numbers a card carries, by the column they count. The questions
+  // line is not one of them: it is rebuilt whole below, plural and all.
+  const COLS = ["backlog", "progress", "review", "merged"];
+  // The bar's segments, by the column they colour.
   const SEGS = ["backlog", "progress", "review", "merged"];
   const REFETCH_AFTER = 1000;
   let timer = null;
@@ -57,7 +58,20 @@ document.addEventListener("DOMContentLoaded", () => {
         const seg = card.querySelector(".pj-" + col);
         if (n !== null && seg) seg.setAttribute("style", "flex-grow: " + n);
       }
+      questions(card, fresh);
     }
+  }
+
+  // questions rebuilds the card's questions line from the fresh page's
+  // number, plural and all: the line is rebuilt whole, so the word follows
+  // the number. A card the page rendered with no questions line has none
+  // to rebuild and keeps what it has; so has one whose fresh card has none.
+  function questions(card, fresh) {
+    const e = card.querySelector(".pj-q");
+    if (!e) return;
+    const m = /class="pj-q">([0-9]+)/.exec(fresh);
+    if (!m) return;
+    e.textContent = m[1] + (m[1] === "1" ? " question open" : " questions open");
   }
 
   // cardOf is one workspace's card in the fetched page's markup, or null
