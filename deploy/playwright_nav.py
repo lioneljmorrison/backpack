@@ -107,8 +107,12 @@ def fixture():
         fail("holding the card answered %d, want 200" % status)
 
     rel_id_story = add_story("pw-nav released card", repo="alpha")
-    for move in ({"to": "backlog"}, {"to": "in_progress", "take": True},
-                 {"to": "in_review"}, {"to": "merged", "commit": "pw1234567"}):
+    # A story is created in the backlog (Proposed has no API field), and
+    # "take" is for taking a story into automatic building — it needs the
+    # story marked for auto-build. The lifecycle moves alone, proven with
+    # curl against origin/dev: in_progress, in_review, merged.
+    for move in ({"to": "in_progress"}, {"to": "in_review"},
+                 {"to": "merged", "commit": "pw1234567"}):
         status, _ = api("POST", "/v1/workspaces/%s/stories/%s/status" % (WS, rel_id_story), move)
         if status != 200:
             fail("moving the card to %s answered %d, want 200" % (move["to"], status))
