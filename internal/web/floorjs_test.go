@@ -44,7 +44,7 @@ El.prototype.getAttribute = function (k) { return k in this.attrs ? this.attrs[k
 function parent(n, p) { if (n && typeof n === "object") Object.defineProperty(n, "parentNode", { value: p, configurable: true, writable: true }); }
 El.prototype.appendChild = function (n) { this.children.push(n); parent(n, this); return n; };
 El.prototype.replaceChildren = function (...ns) { this.children.length = 0; for (const n of ns) this.appendChild(n); };
-El.prototype.replaceChild = function (n, o) { const i = this.children.indexOf(o); if (i >= 0) this.children[i] = n; return n; };
+El.prototype.replaceChild = function (n, o) { const i = this.children.indexOf(o); if (i >= 0) { this.children[i] = n; parent(n, this); } return n; };
 El.prototype.remove = function () {
   const p = this.parentNode;
   if (!p) return;
@@ -134,8 +134,12 @@ let tickFn = null;
 // waits until the scenario calls releaseFetch, so one can be in flight.
 let fetchHtml = "";
 // The answer to a read of the panel's earlier lines, as the page route
-// answers it: JSON, newest first.
+// answers it: JSON, newest first. With holdPages set, such a read waits
+// until the scenario calls releasePages, so one can be in flight.
 let pageJson = '{"lines":[]}';
+let holdPages = 0;
+const pendingPages = [];
+const releasePages = () => { const fn = pendingPages.shift(); if (fn) fn(); };
 let holdFetch = false;
 let releaseFetch = null;
 const fetches = [];
@@ -150,7 +154,15 @@ const ctx = {
   fetch: (url) => {
     fetches.push(url);
     if (url.indexOf("/lines/page") >= 0) {
-      return Promise.resolve({ ok: true, json: () => Promise.resolve(JSON.parse(pageJson)) });
+      // The answer is read when the read starts, so a held read keeps its
+      // own page whatever the scenario sets next.
+      const payload = JSON.parse(pageJson);
+      const answer = { ok: true, json: () => Promise.resolve(payload) };
+      if (holdPages > 0) {
+        holdPages--;
+        return new Promise((resolve) => { pendingPages.push(() => resolve(answer)); });
+      }
+      return Promise.resolve(answer);
     }
     const answer = { ok: true, text: () => Promise.resolve(fetchHtml) };
     if (holdFetch) return new Promise((resolve) => { releaseFetch = () => resolve(answer); });
@@ -186,16 +198,51 @@ const a1 = (o) => state(Object.assign({ agent_id: "a1", colour: "#123456", model
   stage: "build", try: 2, text: "Read the plan", at: iso(fakeNow) }, o));
 
 // shoulder builds one panel as the floor page renders it: a section per
-// desk, holding its lines oldest at the top in the scrolling area. An
-// empty texts array is a story with no lines, which the page renders as
-// the "No lines yet." note in place of the area.
-function shoulder(agent, ws, story, texts) {
+// desk, holding its story link, its stage, its lines oldest at the top in
+// the scrolling area, and its controls. An empty texts array is a story
+// with no lines, which the page renders as the "No lines yet." note in
+// place of the area. meta is optional: wsName, storyTitle and stageText
+// name what the panel starts showing.
+function shoulder(agent, ws, story, texts, meta) {
+  meta = meta || {};
   const sec = new El("section");
   sec.className = "shoulder";
   sec.setAttribute("data-agent", agent);
   sec.setAttribute("data-ws", ws);
   sec.setAttribute("data-story", story);
   sec.hidden = true;
+  const head = new El("div");
+  head.className = "shoulder-head";
+  const sp = new El("p");
+  sp.className = "shoulder-story";
+  const wa = new El("a");
+  wa.className = "ws";
+  wa.setAttribute("href", "/w/" + ws);
+  wa.textContent = meta.wsName || ws;
+  sp.appendChild(wa);
+  sp.appendChild({ textContent: " · " });
+  const sa = new El("a");
+  sa.className = "story";
+  sa.setAttribute("href", "/w/" + ws + "/stories/" + story);
+  sa.textContent = meta.storyTitle ? story + " " + meta.storyTitle : story;
+  sp.appendChild(sa);
+  head.appendChild(sp);
+  sec.appendChild(head);
+  const stage = new El("div");
+  stage.className = "stage";
+  const segs = new El("span");
+  segs.className = "segs";
+  for (let i = 0; i < 7; i++) {
+    const s = new El("span");
+    s.className = "st";
+    segs.appendChild(s);
+  }
+  stage.appendChild(segs);
+  const stext = new El("span");
+  stext.className = "stage-text";
+  stext.textContent = meta.stageText || "";
+  stage.appendChild(stext);
+  sec.appendChild(stage);
   if (texts.length > 0) {
     const lines = new El("div");
     lines.className = "shoulder-lines";
@@ -219,6 +266,17 @@ function shoulder(agent, ws, story, texts) {
     empty.textContent = "No lines yet.";
     sec.appendChild(empty);
   }
+  const controls = new El("div");
+  controls.className = "shoulder-controls";
+  for (const action of ["/status", "/instruction"]) {
+    const form = new El("form");
+    form.setAttribute("action", "/w/" + ws + "/stories/" + story + action);
+    controls.appendChild(form);
+  }
+  const heard = new El("span");
+  heard.className = "heard";
+  controls.appendChild(heard);
+  sec.appendChild(controls);
   sections.push(sec);
   return sec;
 }
@@ -692,6 +750,135 @@ function notablesScenario() {
     "the event text is not shown as text: " + JSON.stringify(span && { tag: span.tagName, text: span.textContent }));
 }
 
+// followScenario checks the open panel following its agent: an update
+// naming a different story rebuilds the panel from the new story's first
+// page — oldest first, the lines feed re-subscribed, the story link, the
+// stage and the control forms re-pointed — a read in flight for the old
+// story lands nowhere the panel shows, an update naming no story keeps the
+// panel as it has, a story that merges while open says it is done, and a
+// closed panel has nothing to follow. It is the one scenario that waits:
+// the rebuild reads a page.
+async function followScenario() {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const pageReads = () => fetches.filter((u) => u.indexOf("/lines/page") >= 0);
+
+  // The panel starts on a full page of the old story, so scrolling up
+  // reads an earlier one.
+  const texts = [];
+  for (let i = 0; i < 50; i++) texts.push("line " + i);
+  const sec = shoulder("a1", "demo", "S-1", texts,
+    { wsName: "Demo", storyTitle: "Watched", stageText: "Build · try 2" });
+  emit("agents", [a1({})]);
+  const d1 = deskOf("a1");
+  if (!d1) { check(false, "the snapshot built no desk for a1"); return; }
+  fire(d1, "click", { target: d1.querySelector(".heard") });
+  check(sec.hidden === false, "clicking the desk did not open its panel");
+  const lines1 = sec.querySelector(".shoulder-lines");
+  check(lines1 !== null && lines1.children.length === 50,
+    "the panel does not start with the story's lines");
+  check(lineSource() !== null && lineSource().url === "/w/demo/stories/S-1/lines",
+    "opening the panel did not subscribe to the story's lines");
+
+  // The reader scrolls up: an earlier page for the old story is in flight
+  // when the agent moves.
+  holdPages = 1;
+  pageJson = JSON.stringify({ lines: [
+    { agent_id: "a1", kind: "step", text: "old-earlier", at: "2026-12-14T09:00:00Z" },
+  ]});
+  lines1.scrollTop = 0;
+  fire(lines1, "scroll");
+  check(pageReads().length === 1 && pageReads()[0] === "/w/demo/stories/S-1/lines/page?offset=50&limit=50",
+    "the scroll did not read the earlier page: " + JSON.stringify(pageReads()));
+
+  // The agent takes another story in another workspace: the panel follows
+  // — the new story's first page, oldest first, in a fresh area.
+  pageJson = JSON.stringify({ lines: [
+    { agent_id: "a1", kind: "step", text: "newest", at: "2026-12-16T10:02:00Z" },
+    { agent_id: "a1", kind: "step", text: "oldest", at: "2026-12-16T10:00:00Z" },
+  ]});
+  emit("agent", a1({ story: "S-2", story_title: "Chased", workspace: "other",
+    workspace_name: "Other", stage: "plan", try: 1 }));
+  await sleep(20);
+  check(sec.getAttribute("data-story") === "S-2" && sec.getAttribute("data-ws") === "other",
+    "the panel still stands on the old story: " + sec.getAttribute("data-ws") + "/" + sec.getAttribute("data-story"));
+  check(pageReads().length === 2 && pageReads()[1] === "/w/other/stories/S-2/lines/page?offset=0&limit=50",
+    "the move did not read the new story's first page: " + JSON.stringify(pageReads()));
+  const lines2 = sec.querySelector(".shoulder-lines");
+  check(lines2 !== null && lines2 !== lines1, "the move left the old story's line area on the panel");
+  check(lines2 !== null && lines2.children.length === 2,
+    "the new story's first page did not land: " + (lines2 && lines2.children.length) + " lines");
+  check(lines2 !== null && lines2.children.length === 2 && lines2.children[0].children[1].textContent === "oldest",
+    "the first page is not oldest first: " + (lines2 && lines2.children[0].children[1].textContent));
+  check(lines2 !== null && lines2.children.length === 2 && lines2.children[1].children[1].textContent === "newest",
+    "the first page's newest line is " + (lines2 && lines2.children[1].children[1].textContent));
+  const wsLink = sec.querySelector(".ws");
+  check(wsLink !== null && wsLink.getAttribute("href") === "/w/other" && wsLink.textContent === "Other",
+    "the panel's workspace link did not follow the agent");
+  const storyLink = sec.querySelector(".story");
+  check(storyLink !== null && storyLink.getAttribute("href") === "/w/other/stories/S-2" && storyLink.textContent === "S-2 Chased",
+    "the panel's story link did not follow the agent");
+  const stext = sec.querySelector(".stage-text");
+  check(stext !== null && stext.textContent === "Plan · try 1",
+    "the panel's stage did not follow the agent: " + JSON.stringify(stext && stext.textContent));
+  const controls = sec.querySelector(".shoulder-controls");
+  const actions = controls ? controls.children
+    .filter((c) => c.getAttribute && c.getAttribute("action"))
+    .map((f) => f.getAttribute("action")) : [];
+  check(actions.length > 0 && actions.every((a) => a.indexOf("/w/other/stories/S-2/") === 0),
+    "the panel's control forms still point at the old story: " + JSON.stringify(actions));
+  check(lineSource() !== null && lineSource().url === "/w/other/stories/S-2/lines",
+    "the panel did not follow to the new story's lines");
+
+  // A line posted to the new story arrives live.
+  fireLine("line", { agent_id: "a1", kind: "step", text: "live", at: "2026-12-16T10:03:00Z" });
+  check(lines2 !== null && lines2.children.length === 3 && lines2.children[2].children[1].textContent === "live",
+    "the new story's live line did not land");
+
+  // The in-flight read for the old story lands after the move: it answers
+  // for the area the panel dropped, and reaches nothing the panel shows.
+  releasePages();
+  await sleep(20);
+  check(sec.children.indexOf(lines1) === -1, "the old story's line area is still on the panel");
+  check(sec.querySelector(".shoulder-lines") === lines2 && lines2.children.length === 3,
+    "the old story's read landed on the panel after the move");
+
+  // The agent moves to a workspace the page cannot read: the update names
+  // no story, and the panel keeps what it has.
+  const src = lineSource();
+  emit("agent", a1({ story: "", story_title: "", workspace: "hidden",
+    workspace_name: "Hidden", stage: "", try: 0 }));
+  check(sec.getAttribute("data-story") === "S-2" && sec.getAttribute("data-ws") === "other",
+    "an update naming no story moved the panel");
+  check(lineSource() === src && src.closed === false,
+    "an update naming no story disturbed the panel's lines");
+  check(pageReads().length === 2,
+    "an update naming no story read a page: " + JSON.stringify(pageReads()));
+
+  // The story merges while the panel is open: it says it is done, as the
+  // page renders it, and nothing is read or subscribed.
+  emit("agent", a1({ story: "S-2", story_title: "Chased", workspace: "other",
+    workspace_name: "Other", stage: "merged", try: 1, merged: true }));
+  const done = sec.querySelector(".shoulder-done");
+  check(done !== null && done.textContent === "This story is done.",
+    "the merged story does not say it is done: " + JSON.stringify(done && done.textContent));
+  check(sec.querySelector(".shoulder-lines") === null, "the merged story still shows lines");
+  check(lineSource() === null, "the merge left a lines feed open");
+  check(pageReads().length === 2, "the merge read a page: " + JSON.stringify(pageReads()));
+  const segs = (sec.querySelector(".segs") || { children: [] }).children;
+  check(segs.length === 7 && segs[6].className === "st merged",
+    "the panel's stage does not show the merge: " + JSON.stringify(segs.map((s) => s.className)));
+
+  // The panel is closed when the move lands: there is nothing to follow.
+  const dNow = deskOf("a1");
+  fire(dNow, "click", { target: dNow.querySelector(".heard") });
+  check(sec.hidden === true, "clicking the open desk did not close its panel");
+  emit("agent", a1({ story: "S-3", story_title: "Later", stage: "build", try: 2 }));
+  check(sec.hidden === true, "a move while the panel is closed opened it");
+  check(sec.getAttribute("data-story") === "S-2", "a move while the panel is closed re-pointed it");
+  check(pageReads().length === 2, "a move while the panel is closed read a page: " + JSON.stringify(pageReads()));
+  check(lineSource() === null, "a move while the panel is closed opened a lines feed");
+}
+
 const finish = () => console.log(fails.join("\n"));
 if (scenario === "header") {
   headerScenario().then(finish);
@@ -703,6 +890,8 @@ if (scenario === "header") {
   alarmScenario();
 } else if (scenario === "notables") {
   notablesScenario();
+} else if (scenario === "follow") {
+  followScenario().then(finish);
 } else if (scenario === "apply") {
   check(source.url === "/events", "the script reads the company feed, got " + source.url);
   check(typeof tickFn === "function", "the script re-reads the desks on a timer");
@@ -819,7 +1008,7 @@ if (scenario === "header") {
   check(false, "unknown scenario " + scenario);
 }
 
-if (scenario !== "header" && scenario !== "panel" && scenario !== "live") finish();
+if (scenario !== "header" && scenario !== "panel" && scenario !== "live" && scenario !== "follow") finish();
 `
 
 func runFloorHarness(t *testing.T, scenario string) {
@@ -881,6 +1070,17 @@ func TestTheFloorScriptOpensThePanelAndLoadsEarlierLines(t *testing.T) {
 // duplicates.
 func TestTheFloorScriptUpdatesThePanelLive(t *testing.T) {
 	runFloorHarness(t, "live")
+}
+
+// An open panel follows its agent to the story it takes next: an update
+// naming a different story rebuilds the panel from the new story's first
+// page — oldest first, the lines feed re-subscribed, the story link, the
+// stage and the control forms re-pointed — a read in flight for the old
+// story lands nowhere the panel shows, an update naming no story keeps the
+// panel as it has, a story that merges while open says it is done, and a
+// closed panel has nothing to follow.
+func TestTheFloorScriptFollowsTheAgentToTheNextStory(t *testing.T) {
+	runFloorHarness(t, "follow")
 }
 
 // The floor's script shows the alarm on its desk and in the header's count

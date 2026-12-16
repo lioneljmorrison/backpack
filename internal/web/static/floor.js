@@ -244,8 +244,8 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // apply puts one agent's state on the floor: its desk is rebuilt, or
-  // added when it has none. The lines it carries feed the pulse, and the
-  // header's at-work count follows the dot.
+  // added when it has none, and an open panel follows it. The lines it
+  // carries feed the pulse, and the header's at-work count follows the dot.
   function apply(st) {
     if (!st || typeof st.agent_id !== "string" || !st.agent_id) return;
     states.set(st.agent_id, st);
@@ -253,6 +253,7 @@ document.addEventListener("DOMContentLoaded", () => {
     drawPulse(Date.now());
     refreshAtWork();
     redesk(st);
+    followPanel(st);
   }
 
   // applyAll takes the opening message — every agent's state — as the whole
@@ -607,6 +608,118 @@ document.addEventListener("DOMContentLoaded", () => {
       if (t.indexOf("wl-") === 0 && t !== "wl-line") kind = t.slice(3);
     }
     return lineKey(at.textContent, kind, text.textContent);
+  }
+
+  // followPanel keeps the open panel on its agent: when the agent takes
+  // another story the panel rebuilds from the new story's first page, and a
+  // story that merges while open says it is done, as the page renders it. A
+  // closed panel has nothing to follow, and an update naming no story — the
+  // page cannot read that workspace — keeps the panel as it has.
+  function followPanel(st) {
+    if (!chosen || chosen !== st.agent_id) return;
+    const sec = shoulderFor(chosen);
+    if (!sec) return;
+    if (!st.story) return;
+    if (st.merged) {
+      followMerge(sec, st);
+      return;
+    }
+    if (sec.getAttribute("data-story") === st.story && sec.getAttribute("data-ws") === st.workspace) return;
+    followMove(sec, st);
+  }
+
+  // insertShoulderNode puts a node where the page keeps it: before the
+  // panel's controls, where the lines and the done note sit.
+  function insertShoulderNode(sec, node) {
+    const controls = sec.querySelector(".shoulder-controls");
+    if (controls && controls.parentNode) controls.parentNode.insertBefore(node, controls);
+    else sec.appendChild(node);
+  }
+
+  // clearShoulderBody takes away what stands for the story's lines and
+  // instructions: whichever of the three the page rendered, and the
+  // instructions when one are open.
+  function clearShoulderBody(sec) {
+    for (const cls of [".shoulder-lines", ".wl-empty", ".shoulder-done", ".shoulder-instructions"]) {
+      const area = sec.querySelector(cls);
+      if (area) area.remove();
+    }
+  }
+
+  // retargetShoulder points the panel at the story the agent holds now: its
+  // data attributes, its story link and its stage, and — the forms act on
+  // the story — its control forms, re-pointed from the story it stood on.
+  function retargetShoulder(sec, st, fromWs, fromStory) {
+    sec.setAttribute("data-ws", st.workspace);
+    sec.setAttribute("data-story", st.story);
+    const sp = sec.querySelector(".shoulder-story");
+    if (sp) {
+      for (const c of sp.children) {
+        if (String(c.tagName || "").toUpperCase() !== "A") continue;
+        const cls = String(c.className || "").split(/\s+/);
+        if (cls.includes("ws")) {
+          c.setAttribute("href", "/w/" + st.workspace);
+          c.textContent = st.workspace_name || st.workspace;
+        } else if (cls.includes("story")) {
+          c.setAttribute("href", "/w/" + st.workspace + "/stories/" + st.story);
+          c.textContent = st.story_title ? st.story + " " + st.story_title : st.story;
+        }
+      }
+    }
+    const oldStage = sec.querySelector(".stage");
+    if (oldStage && oldStage.parentNode) oldStage.parentNode.replaceChild(stageOf(st), oldStage);
+    const controls = sec.querySelector(".shoulder-controls");
+    if (!controls) return;
+    const from = "/w/" + fromWs + "/stories/" + fromStory + "/";
+    const to = "/w/" + st.workspace + "/stories/" + st.story + "/";
+    for (const c of controls.children) {
+      const action = c.getAttribute && c.getAttribute("action");
+      if (typeof action === "string" && action.indexOf(from) === 0) {
+        c.setAttribute("action", to + action.slice(from.length));
+      }
+    }
+  }
+
+  // followMove rebuilds the open panel for the story the agent takes next:
+  // the first page is read and lands oldest first in a fresh area, the
+  // lines feed follows to the new story, and a read that answers for the
+  // old story lands in the area the panel dropped, on nothing it shows.
+  function followMove(sec, st) {
+    retargetShoulder(sec, st, sec.getAttribute("data-ws"), sec.getAttribute("data-story"));
+    clearShoulderBody(sec);
+    closeLines();
+    openLines(sec);
+    fetch(linesUrl(sec) + "/lines/page?offset=0&limit=" + SHOULDER_PAGE)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        // The panel has moved on since: this read answers for a story it no
+        // longer shows, and lands nowhere.
+        if (sec.getAttribute("data-ws") !== st.workspace || sec.getAttribute("data-story") !== st.story) return;
+        const rows = data && Array.isArray(data.lines) ? data.lines.slice().reverse() : [];
+        let area;
+        if (rows.length === 0) area = el("p", "wl-empty muted", "No lines yet.");
+        else {
+          area = document.createElement("div");
+          area.className = "shoulder-lines";
+          for (const l of rows) area.appendChild(lineOf(l));
+        }
+        insertShoulderNode(sec, area);
+        const lines = sec.querySelector(".shoulder-lines");
+        if (lines) {
+          lines.scrollTop = lines.scrollHeight;
+          wireEarlier(lines, sec);
+        }
+      })
+      .catch(() => {}); // the story stands; its lines arrive live from the feed
+  }
+
+  // followMerge shows a story that merges while its panel is open as the
+  // page renders it: it is done, and nothing is read or subscribed.
+  function followMerge(sec, st) {
+    retargetShoulder(sec, st, sec.getAttribute("data-ws"), sec.getAttribute("data-story"));
+    clearShoulderBody(sec);
+    closeLines();
+    insertShoulderNode(sec, el("p", "shoulder-done", "This story is done."));
   }
 
   // deskClicked opens the desk's panel, unless the click was on one of the
