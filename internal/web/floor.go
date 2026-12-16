@@ -163,10 +163,17 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 		}
 		feed = append(feed, feedRow{Notable: nt, WorkspaceName: name})
 	}
+	// The company-wide conversation, as the panel shows it. A read that
+	// refuses leaves the panel empty: the page never fails because of the
+	// chat.
+	chat, chatErr := s.board.Chat()
+	if chatErr != nil {
+		chat = nil
+	}
 	s.render(w, r, http.StatusOK, "floor", page{
 		Title:    "The floor",
 		NavFloor: true,
-		Data:     floorData{Desks: dsk, Head: counts, Feed: feed},
+		Data:     floorData{Desks: dsk, Head: counts, Feed: feed, Chat: chat, ChatWaiting: s.chatWaiting(chat)},
 	})
 }
 
@@ -177,6 +184,44 @@ type floorData struct {
 	// Feed is the company feed's band: the latest notable events across
 	// the workspaces, newest first, as the tracker words them.
 	Feed []feedRow
+	// Chat is the company-wide conversation, oldest first, as the panel
+	// shows it.
+	Chat []board.ChatEntry
+	// ChatWaiting is the panel's honest waiting note: a message waits and
+	// no program that can answer the chat is connected. Empty otherwise.
+	ChatWaiting string
+}
+
+// chatWaitingNote is what the panel says while a message waits and no
+// chat-capable program is connected.
+const chatWaitingNote = "Nobody who answers the chat is connected — your message waits."
+
+// chatWaiting is the panel's waiting note, computed when the page renders:
+// the conversation holds a message no one has answered, and no program
+// whose staff includes a chat-answering agent has a jobs connection open.
+// A roster read that refuses leaves no program connected, so the note
+// shows — the honest answer when the board cannot say otherwise.
+func (s *site) chatWaiting(chat []board.ChatEntry) string {
+	waiting := false
+	for _, e := range chat {
+		if !e.Answered {
+			waiting = true
+			break
+		}
+	}
+	if !waiting {
+		return ""
+	}
+	if staff, err := s.board.ProgramStaff(); err == nil {
+		for _, p := range staff {
+			for _, a := range p.Staff {
+				if a.AnswersChat && s.programs != nil && s.programs.Connected(p.Actor) {
+					return ""
+				}
+			}
+		}
+	}
+	return chatWaitingNote
 }
 
 // feedRow is one notable event on the home page's band, with the workspace

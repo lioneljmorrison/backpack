@@ -69,7 +69,7 @@ func alarmSite(t *testing.T, after time.Duration) (http.Handler, *board.Board) {
 		t.Fatal(err)
 	}
 	idle.Start()
-	return New(known, b, nil, hub, alarms, idle, nil), b
+	return New(known, b, nil, hub, alarms, idle, nil, nil), b
 }
 
 // workWaits answers whether some workspace has a story waiting to be built,

@@ -48,7 +48,7 @@ func floorSiteWithDB(t *testing.T) (http.Handler, *board.Board, *falkordb.Falkor
 	}); err != nil {
 		t.Fatal(err)
 	}
-	return New(known, b, nil, hub, nil, nil, nil), b, db, prefix
+	return New(known, b, nil, hub, nil, nil, nil, nil), b, db, prefix
 }
 
 // getAt fetches path as if the clock read then.
