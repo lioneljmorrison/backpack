@@ -188,8 +188,9 @@ type feedRow struct {
 
 // headerCounts are the numbers the floor's header shows: the agents at
 // work, the stories in flight — in progress and in review — across the
-// workspaces the page can read, what waits for the owner: open questions
-// and phases holding proposed stories, and the alarms raised now.
+// workspaces the page can read, what waits for the owner: open questions,
+// phases holding proposed stories and proposed stories in no phase, and
+// the alarms raised now.
 type headerCounts struct {
 	AtWork   int
 	InFlight int
@@ -223,6 +224,9 @@ func (s *site) floorCounts(desks []desk, all []board.Workspace) (headerCounts, e
 		for _, st := range w.Proposed {
 			if st.Phase > 0 {
 				inPhase[st.Phase] = true
+			} else {
+				// A proposed story in no phase waits on its own.
+				c.Waiting++
 			}
 		}
 	}

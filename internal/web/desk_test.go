@@ -227,3 +227,88 @@ func TestTheFloorWaitingCountLeadsToTheDesk(t *testing.T) {
 		t.Error("a workspace page no longer watches its own stream")
 	}
 }
+
+// A proposed story in no phase waits on a person like any other: the desk
+// lists one entry per such story, oldest first by its creation time, each
+// linking to its board's approval section where it can be approved.
+func TestTheDeskListsAProposalInNoPhase(t *testing.T) {
+	h, b, db, prefix := deskSite(t)
+	one := must[board.Story](t)(b.AddStory("demo", "tester", board.NewStory{Title: "Phaseless one", Reasoning: "Invented for the test", Proposed: true}))
+	waitAt(t, db, prefix, "demo", one.ID, "created_at", "2026-12-15T08:00:00Z")
+	two := must[board.Story](t)(b.AddStory("other", "tester", board.NewStory{Title: "Phaseless two", Reasoning: "Invented for the test", Proposed: true}))
+	waitAt(t, db, prefix, "other", two.ID, "created_at", "2026-12-15T09:00:00Z")
+
+	page := get(h, "/desk", "bp_good").Body.String()
+	wantPage(t, get(h, "/desk", "bp_good"),
+		"Phaseless one", "Phaseless two",
+		`href="/w/demo#approve"`, `href="/w/other#approve"`,
+		"waiting for approval since",
+	)
+	if !before(page, "Phaseless one", "Phaseless two") {
+		t.Error("the phase-less proposals are not oldest first")
+	}
+}
+
+// The approval link must reach a phase-less proposal: the board page carries
+// the approval section's id, so the desk's link lands there.
+func TestTheApprovalLinkReachesTheApprovalSection(t *testing.T) {
+	h, b := withDemo(t)
+	st := must[board.Story](t)(b.AddStory("demo", "tester", board.NewStory{Title: "Phaseless", Reasoning: "Invented for the test", Proposed: true}))
+	page := get(h, "/w/demo", "bp_good").Body.String()
+	if !strings.Contains(page, `id="approve"`) {
+		t.Fatalf("the board's approval section carries no id to link to; body %s", page)
+	}
+	if !before(page, `id="approve"`, st.ID) {
+		t.Error("the approval section does not precede the proposal on the board")
+	}
+	desk := get(h, "/desk", "bp_good").Body.String()
+	if !strings.Contains(desk, `href="/w/demo#approve"`) {
+		t.Errorf("the desk's entry does not link to the approval section; body %s", desk)
+	}
+}
+
+// A proposal that joins a phase is counted by the phase entry and must leave
+// the story entry: no double count.
+func TestAProposalJoiningAPhaseLeavesTheStoryEntry(t *testing.T) {
+	h, b, _, _ := deskSite(t)
+	st := must[board.Story](t)(b.AddStory("demo", "tester", board.NewStory{Title: "Joins later", Reasoning: "Invented for the test", Proposed: true}))
+	page := get(h, "/desk", "bp_good").Body.String()
+	if !strings.Contains(page, "Joins later") {
+		t.Fatalf("the phase-less proposal is not on the desk; body %s", page)
+	}
+	phase := must[board.Phase](t)(b.AddPhase("demo", "tester", "First phase", "Invented for the test"))
+	must[board.Story](t)(b.UpdateStory("demo", "tester", st.ID, board.StoryPatch{Phase: &phase.Number}))
+	page = get(h, "/desk", "bp_good").Body.String()
+	if !strings.Contains(page, "First phase") || !strings.Contains(page, "1 story waiting for approval") {
+		t.Errorf("joining the phase did not bring the phase entry; body %s", page)
+	}
+	if strings.Contains(page, "Joins later") {
+		t.Error("the story entry stayed after the proposal joined a phase: double count")
+	}
+}
+
+// The floor's waiting count counts the phase-less proposals too, and the
+// desk's entries still equal the floor's count exactly.
+func TestTheFloorCountsAProposalInNoPhase(t *testing.T) {
+	h, b, db, prefix := deskSite(t)
+	one := must[board.Story](t)(b.AddStory("demo", "tester", board.NewStory{Title: "Phaseless one", Reasoning: "Invented for the test", Proposed: true}))
+	waitAt(t, db, prefix, "demo", one.ID, "created_at", "2026-12-15T08:00:00Z")
+	two := must[board.Story](t)(b.AddStory("other", "tester", board.NewStory{Title: "Phaseless two", Reasoning: "Invented for the test", Proposed: true}))
+	waitAt(t, db, prefix, "other", two.ID, "created_at", "2026-12-15T09:00:00Z")
+	asked := must[board.Story](t)(b.AddStory("demo", "tester", board.NewStory{Title: "Asked"}))
+	if _, err := b.AskQuestion("demo", "tester", asked.ID, board.NewQuestion{Text: "Which way?", Options: []string{"One", "Two"}}); err != nil {
+		t.Fatal(err)
+	}
+	phase := must[board.Phase](t)(b.AddPhase("demo", "tester", "First phase", "Invented for the test"))
+	must[board.Story](t)(b.AddStory("demo", "tester", board.NewStory{Title: "In the phase", Reasoning: "Invented for the test", Proposed: true, Phase: phase.Number}))
+
+	// Two phase-less proposals, one question, one phase holding a proposal.
+	page := get(h, "/", "bp_good").Body.String()
+	if !strings.Contains(page, `<strong class="n-wait">4</strong>`) {
+		t.Fatalf("the floor's waiting count does not count the phase-less proposals; body %s", page)
+	}
+	desk := get(h, "/desk", "bp_good").Body.String()
+	if n := strings.Count(desk, `<article class="desk-item`); n != 4 {
+		t.Errorf("the desk holds %d entries, the floor counts 4", n)
+	}
+}

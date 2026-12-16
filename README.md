@@ -232,8 +232,9 @@ shows the company pulse — the lines per minute over the last minute — and th
 counts: agents at work, stories in flight, things waiting for the owner and
 alarms, which update live too. The waiting count links to the desk
 (`/desk`): every open question across the workspaces — answerable there with
-the same buttons and free text as a story's page — and every phase holding
-proposed stories, oldest first, updating live from the company feed.
+the same buttons and free text as a story's page — every phase holding
+proposed stories, and every proposed story in no phase, oldest first,
+updating live from the company feed.
 A payroll link in the header leads to `/payroll`: a card per source a
 program reports, grouped per program with the time its readings were
 read — its state and reason, whether it is free or paid, the agents that

@@ -809,8 +809,9 @@ the company pulse — the lines per minute over the last minute, drawn as a
 line from the line counts the agent updates carry — and the counts: how many
 agents are at work (the same rule as the desks' dots), how many stories are
 in flight (in progress and in review) across the workspaces the page can
-read, and how many things wait for the owner (open questions and phases
-holding proposed stories) — the waiting count is the doorway to the desk
+read, and how many things wait for the owner (open questions, phases
+holding proposed stories, and proposed stories in no phase) — the waiting
+count is the doorway to the desk
 (S-141, below). The counts update live from the company feed: at
 work is worked out from the desks' dots, and the board's two counts are read
 again from the page when the board changes, at most about once a second: a
@@ -958,7 +959,10 @@ repeated answer is refused by the board and shown on the desk, as on the
 story page. Every phase holding proposed stories is listed too, with a link
 to its approve page, waiting by the time its oldest proposal appeared — the
 wait begins when the first proposal appears, not when the phase was created.
-It is one list: questions by the time they were asked, phases by that time,
+A proposed story in no phase is listed too, one entry per story, linking to
+its board's approval section where it can be approved, waiting by the time
+it was created. It is one list: questions by the time they were asked,
+phases by that time, phase-less proposals by theirs,
 with a deterministic tie-break (time, then workspace, then story id or phase
 number) keeping the order stable across reads. The desk holds exactly the
 floor's waiting count's composition, over the same readable workspaces: a
