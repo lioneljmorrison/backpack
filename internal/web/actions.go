@@ -24,6 +24,7 @@ func (s *site) routeActions(mux *http.ServeMux) {
 	mux.HandleFunc("POST /w/{ws}/stories", s.addStory)
 	mux.HandleFunc("POST /w/{ws}/stories/{id}/move", s.moveStory)
 	mux.HandleFunc("POST /w/{ws}/stories/{id}/status", s.setStatus)
+	mux.HandleFunc("POST /w/{ws}/stories/{id}/instruction", s.instruct)
 	mux.HandleFunc("POST /w/{ws}/stories/{id}/answer", s.answerQuestion)
 	mux.HandleFunc("POST /w/{ws}/stories/{id}/activity", s.setActivity)
 	mux.HandleFunc("POST /w/{ws}/stories/{id}/kind", s.setKind)
@@ -263,6 +264,19 @@ func (s *site) setPhase(w http.ResponseWriter, r *http.Request) {
 	}
 	_, err := s.board.UpdateStory(r.PathValue("ws"), actor(r), id, board.StoryPatch{Phase: &phase})
 	s.done(w, r, storyURL(r, id), err)
+}
+
+// instruct posts an instruction on the story the floor's desk panel shows:
+// a nudge, a pause or resume, or a reassign, as the signed-in person. The
+// refusal, if any, rides in the flash back to the floor.
+func (s *site) instruct(w http.ResponseWriter, r *http.Request) {
+	n := board.NewInstruction{
+		Kind:  r.PostFormValue("kind"),
+		Text:  strings.TrimSpace(r.PostFormValue("text")),
+		Agent: strings.TrimSpace(r.PostFormValue("agent")),
+	}
+	_, err := s.board.Instruct(r.PathValue("ws"), actor(r), r.PathValue("id"), n)
+	s.done(w, r, "/", err)
 }
 
 func (s *site) addLog(w http.ResponseWriter, r *http.Request) {

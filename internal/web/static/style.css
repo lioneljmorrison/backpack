@@ -635,8 +635,13 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
 .wl-failure { color: var(--red); }
 .wl-still_running { color: var(--faint); }
 .wl-command::before { content: "$ "; color: var(--faint); }
+.shoulder-instructions { margin: 6px 0 0; display: grid; gap: 4px; font-size: 12px; }
+.shoulder-instructions .instr { margin: 0; }
+.shoulder-instructions .instr strong { text-transform: capitalize; }
+.instr-outcome { color: var(--muted); }
 .shoulder-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .shoulder-controls .heard { margin-left: auto; }
+.shoulder-controls input[type="text"] { min-width: 0; width: 120px; }
 
 @media (max-width: 640px) {
   .floor { grid-template-columns: 1fr; }

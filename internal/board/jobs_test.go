@@ -3,6 +3,7 @@ package board_test
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/lioneljmorrison/backpack/internal/board"
@@ -39,7 +40,9 @@ func TestExistingReviewUsesTheActorOfTheLatestMoveIntoReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(data) != `{"build":[],"taken":[],"review":[{"story":"S-1"}]}` {
+	// The feed gained its instructions list with S-114: it is always there,
+	// empty when the program holds no story with instructions.
+	if string(data) != `{"build":[],"taken":[],"review":[{"story":"S-1"}],"instructions":[]}` {
 		t.Fatalf("jobs after upgrade: %s", data)
 	}
 }
@@ -204,6 +207,76 @@ func TestATakenStoryIsListedOnlyForItsHolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantJobs(t, b, "prog", []string{two.ID}, nil)
+}
+
+// The job feed carries the instructions of the stories the program holds,
+// in post order, and only of those: another program's feed does not show
+// them, and a story sent back stops listing them.
+func TestTheFeedCarriesTheInstructionsOfHeldStories(t *testing.T) {
+	b := newWorkspace(t)
+	one, two := marked(t, b, "one"), marked(t, b, "two")
+	if _, err := take(b, "prog", one.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := take(b, "prog", two.ID); err != nil {
+		t.Fatal(err)
+	}
+	instruct(t, b, one.ID, board.NewInstruction{Kind: "nudge", Text: "first"})
+	instruct(t, b, one.ID, board.NewInstruction{Kind: "nudge", Text: "second"})
+	instruct(t, b, two.ID, board.NewInstruction{Kind: "pause"})
+
+	got, err := b.Jobs("demo", "prog")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Instructions) != 3 ||
+		got.Instructions[0].Story != one.ID || got.Instructions[0].Text != "first" ||
+		got.Instructions[1].Story != one.ID || got.Instructions[1].Text != "second" ||
+		got.Instructions[2].Story != two.ID || got.Instructions[2].Kind != "pause" {
+		t.Fatalf("instructions = %+v", got.Instructions)
+	}
+	other, err := b.Jobs("demo", "other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(other.Instructions) != 0 {
+		t.Fatalf("other's instructions = %+v, want none", other.Instructions)
+	}
+	// Sent back to the backlog, the story's instructions leave the feed.
+	if _, err := b.SetStatus("demo", "prog", one.ID, board.StatusChange{To: board.Backlog}); err != nil {
+		t.Fatal(err)
+	}
+	got, err = b.Jobs("demo", "prog")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Instructions) != 1 || got.Instructions[0].Story != two.ID {
+		t.Fatalf("instructions = %+v, want only %s's", got.Instructions, two.ID)
+	}
+}
+
+// The instructions list is always there, empty when the program holds a
+// story with no instructions.
+func TestTheInstructionListIsAlwaysPresent(t *testing.T) {
+	b := newWorkspace(t)
+	s := marked(t, b, "plain")
+	if _, err := take(b, "prog", s.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := b.Jobs("demo", "prog")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Instructions == nil {
+		t.Fatal("instructions is missing from the feed")
+	}
+	data, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"instructions":[]`) {
+		t.Fatalf("jobs = %s", data)
+	}
 }
 
 func TestJobsComeInDeliveryOrderCurrentPhaseFirstAndNameTheirRepo(t *testing.T) {

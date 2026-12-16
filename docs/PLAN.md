@@ -396,10 +396,12 @@ Server-Sent Events stream (a program opens one connection for each workspace it 
 the whole list at once and a fresh whole list whenever it changes. `build`
 lists stories marked and waiting, with blocked stories left out, in delivery
 order. `taken` lists the stories the program already holds. `review` lists
-stories this program sent to review, in rank order. Each review entry carries
+stories this program sent to review, in rank order. `instructions` lists the
+open instructions for the stories this program holds — a nudge, a pause, a
+resume or a reassign — in post order. Each review entry carries
 the story id and, after a failed run, the latest `checks_failed` note. The same
 text is readable on the story and clears on leaving review. A story gone from
-`review` has merged or been moved: read it to see which. All three lists are
+`review` has merged or been moved: read it to see which. All four lists are
 present even when empty. Migration 12 recovers the sender of each story
 already in review from its latest logged move into review; a story with no such
 log entry is left as it was. The list is worked out
@@ -413,6 +415,39 @@ server restarts) and treats a long silence, pings included (one every 25
 seconds, whatever else is sent), as a dead connection. `make join` runs in
 another process, so a program connected to a workspace that gets joined is not
 told: it points at the new workspace and restarts.
+
+**Instructions (S-114).** A person sends a story that is In progress and held
+a **nudge** (up to 1,000 characters of text), a **pause**, a **resume** or a
+**reassign** to another agent of the program holding it — from the desk (the
+panel's controls), or over HTTP (`POST .../stories/{id}/instruction`; the MCP
+has no tool). A story with no holder is refused: an instruction for it would
+never reach anyone. Any caller authenticated for the workspace may post one —
+the page and the API are the same board action — and the log always names the
+actor, so accountability comes from the log. Each post is logged as a note
+("Nudged: X", "Paused", "Resumed", "Reassigned to X") and stays open until
+the holding program acknowledges it: done, or refused with a reason
+(`POST .../stories/{id}/instruction/ack`, HTTP only; a refusal must carry a
+reason, and only the program holding the story may acknowledge, by the
+instruction's id — a stale or unknown id is refused by name). A newer pause
+or resume replaces an unacknowledged older one in the same query, so a
+program never sits on a contradictory pair; nudges and reassigns stack in
+post order. A reassign changes nothing in the board — how a program hands
+work between its own agents is the program's business — but the board checks
+the id is one of the holding program's roster agents before the post, so a
+typo dies at post time. There is no expiry: an instruction stays open until
+acknowledged, refused or replaced, and the person's remedy already exists —
+take the story back (the feed lists instructions only for stories the program
+still holds) or post a replacement pause or resume. Instructions are not
+dropped when a story moves out of In progress: delivery and acknowledgement
+are both gated on the current holder, so a stray instruction is invisible
+and unusable, and a re-taken story legitimately still owes an unacknowledged
+nudge. The latest outcome is kept on the story (done or refused, with reason,
+actor and time) and logged as a note by the acknowledging program. The desk
+panel shows what is sent and the last outcome — right on every page load, and
+live while the panel is open: the story's own lines stream also sends an
+`instruction` event carrying the story's current view whenever a change to
+the story leaves that view different from the last sent, so no new push
+machinery exists.
 
 **A program that vanishes.** Backpack counts a program as present while it has
 a jobs connection open on the workspace (one name may have several). When its

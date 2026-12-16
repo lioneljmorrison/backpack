@@ -444,6 +444,16 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!l || typeof l !== "object") return;
       appendLine(sec, l);
     });
+    src.addEventListener("instruction", (e) => {
+      let v;
+      try {
+        v = JSON.parse(e.data);
+      } catch {
+        return; // not an event this page understands
+      }
+      if (!v || typeof v !== "object") return;
+      renderInstructions(sec, v);
+    });
     src.addEventListener("error", () => { lineDropped = true; });
     src.addEventListener("open", () => {
       // The first connect needs no fill: the page's own lines are what the
@@ -468,6 +478,49 @@ document.addEventListener("DOMContentLoaded", () => {
     const wasBottom = atBottom(lines);
     lines.appendChild(lineOf(l));
     if (wasBottom) lines.scrollTop = lines.scrollHeight;
+  }
+
+  // renderInstructions rebuilds the panel's instruction area from a view of
+  // the story's instructions: the open ones, then the latest outcome. An
+  // empty view leaves no area. Every word is set as text only — a nudge's
+  // words and a refusal's reason are the poster's, and markup in them is
+  // shown as text.
+  function renderInstructions(sec, v) {
+    const word = (s) => (s == null ? "" : String(s));
+    const open = Array.isArray(v.open) ? v.open : [];
+    const last = v.last && typeof v.last === "object" ? v.last : null;
+    let area = sec.querySelector(".shoulder-instructions");
+    if (open.length === 0 && !last) {
+      if (area) area.remove();
+      return;
+    }
+    if (!area) {
+      area = document.createElement("div");
+      area.className = "shoulder-instructions";
+      const controls = sec.querySelector(".shoulder-controls");
+      if (controls && controls.parentNode) controls.parentNode.insertBefore(area, controls);
+      else sec.appendChild(area);
+    }
+    area.replaceChildren();
+    for (const i of open) {
+      if (!i || typeof i !== "object") continue;
+      const p = document.createElement("p");
+      p.className = "instr instr-" + word(i.kind);
+      const strong = document.createElement("strong");
+      strong.textContent = word(i.kind);
+      p.appendChild(strong);
+      if (i.text) p.appendChild(document.createTextNode(" — " + word(i.text)));
+      if (i.agent) p.appendChild(document.createTextNode(" → " + word(i.agent)));
+      area.appendChild(p);
+    }
+    if (last) {
+      const p = document.createElement("p");
+      p.className = "instr instr-outcome";
+      p.textContent = word(last.kind) +
+        (last.done ? " done" : " refused" + (last.reason ? ": " + word(last.reason) : "")) +
+        " by " + word(last.by);
+      area.appendChild(p);
+    }
   }
 
   // atBottom says whether the view sits at the end of the lines: within

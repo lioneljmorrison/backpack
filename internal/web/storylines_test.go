@@ -84,6 +84,94 @@ func TestAnotherStorysLinesNeverArrive(t *testing.T) {
 	}
 }
 
+// A story's instructions reach the watchers of its lines stream: a posted
+// instruction arrives as the story's view of its instructions, and the
+// program's answer arrives with it.
+func TestInstructionChangesArriveOnTheLinesStream(t *testing.T) {
+	h, b, _ := feedSite(t)
+	feedStaff(t, b)
+	id := heldStoryIn(t, b, "demo", "Watched")
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close) // after the stream is closed: cleanups run last first
+	lines := watch(t, srv, "/w/demo/stories/"+id+"/lines", "bp_good")
+
+	if _, err := b.Instruct("demo", "tester", id,
+		board.NewInstruction{Kind: board.Nudge, Text: "wrap up"}); err != nil {
+		t.Fatal(err)
+	}
+	ev, data := nextEvent(t, lines)
+	if ev != "instruction" {
+		t.Fatalf("event %q, want instruction", ev)
+	}
+	var v board.InstructionView
+	if err := json.Unmarshal([]byte(data), &v); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Open) != 1 || v.Open[0].Kind != board.Nudge || v.Open[0].Text != "wrap up" || v.Open[0].By != "tester" {
+		t.Fatalf("the view is %+v, want the open nudge", v)
+	}
+	if v.Last != nil {
+		t.Fatalf("the view carries %+v as an outcome; a posted nudge has none", v.Last)
+	}
+
+	// The program's answer takes the nudge off the open list and leaves its
+	// outcome in its place.
+	open := v.Open
+	if err := b.AckInstruction("demo", "prog", id,
+		board.Ack{ID: open[0].ID, Done: true}); err != nil {
+		t.Fatal(err)
+	}
+	ev, data = nextEvent(t, lines)
+	if ev != "instruction" {
+		t.Fatalf("event %q, want instruction", ev)
+	}
+	v = board.InstructionView{}
+	if err := json.Unmarshal([]byte(data), &v); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Open) != 0 || v.Last == nil || v.Last.Kind != board.Nudge || !v.Last.Done {
+		t.Fatalf("the view is %+v, want the outcome of the answered nudge", v)
+	}
+}
+
+// A change that leaves a story's instructions as they are sends nothing on
+// its lines stream: a log entry on the story, a change to another story.
+func TestUnchangedInstructionsSendNothing(t *testing.T) {
+	h, b, _ := feedSite(t)
+	feedStaff(t, b)
+	id := heldStoryIn(t, b, "demo", "Watched")
+	other := must[board.Story](t)(b.AddStory("demo", "tester", board.NewStory{Title: "Elsewhere"}))
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close) // after the stream is closed: cleanups run last first
+	lines := watch(t, srv, "/w/demo/stories/"+id+"/lines", "bp_good")
+
+	// A log entry on the story: the view stays empty, so nothing arrives.
+	if _, err := b.AddLogEntry("demo", "tester", id,
+		board.NewLogEntry{Kind: "note", Text: "A note"}); err != nil {
+		t.Fatal(err)
+	}
+	// A change to another story.
+	mark := true
+	if _, err := b.UpdateStory("demo", "tester", other.ID, board.StoryPatch{AutoBuild: &mark}); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.After(300 * time.Millisecond)
+	for {
+		select {
+		case l, ok := <-lines:
+			if !ok {
+				t.Fatal("the stream ended")
+			}
+			if strings.HasPrefix(l, "event: instruction") {
+				t.Fatalf("an unchanged view was sent: %q", l)
+			}
+		case <-deadline:
+			return
+		}
+	}
+}
+
 // A flood of lines far past the hub's buffer drops the watcher, whatever the
 // handler is doing, so the stream ends and the page reconnects to catch up
 // from the read route, as a workspace's feed drops it.

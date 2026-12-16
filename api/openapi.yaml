@@ -250,7 +250,10 @@ paths:
         `review` lists the stories this program sent to review, in rank order,
         with `checks_failed` when a failed run has been recorded during that
         review. A story gone from `review` has merged or been moved: read it to
-        see which.
+        see which. `instructions` lists the instructions (a nudge, a pause or
+        resume, a reassign) posted on the stories this program holds, in post
+        order; a program acts on them and answers each with
+        `POST .../stories/{id}/instruction/ack` (see post_instruction).
 
         **The list is the state, not an event.** Never act on "a job arrived":
         read the list, and take a story with
@@ -310,7 +313,7 @@ paths:
             text/event-stream:
               schema:
                 $ref: "#/components/schemas/JobList"
-              example: { build: [{ story: S-12, repo: backpack }], taken: [S-9], review: [{ story: S-4 }] }
+              example: { build: [{ story: S-12, repo: backpack }], taken: [S-9], review: [{ story: S-4 }], instructions: [{ story: S-9, id: 9f2a1c, kind: nudge, text: wrap up, by: Jev, at: '2026-12-16T10:00:00Z' }] }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -1384,6 +1387,81 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+  /v1/workspaces/{ws}/stories/{id}/instruction:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/StoryID"
+    post:
+      operationId: post_instruction
+      summary: Post an instruction on a story a program holds
+      description: >-
+        A word to the program holding the story: a nudge (a note in its own
+        words), a pause or resume (a newer one replaces the open one), or a
+        reassign to another agent of the holding program's roster (kept in the
+        system graph, so an agent the program does not hold is refused with
+        400). The instruction reaches the program within a second, on its jobs
+        stream (`instructions` of its JobList); the note also rides in the
+        story's log under the poster's name. Only a story in progress that a
+        program holds may be instructed: anything else is refused with 409.
+        The holding program answers each instruction it acts on with
+        `POST .../instruction/ack`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind]
+              additionalProperties: false
+              properties:
+                kind: { type: string, enum: [nudge, pause, resume, reassign] }
+                text: { type: string, maxLength: 1000, description: "The nudge's text; required on a nudge, plain text" }
+                agent: { type: string, description: "The agent the reassign names; an agent of the holding program's roster" }
+      responses:
+        "200":
+          description: The instruction as posted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Instruction" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /v1/workspaces/{ws}/stories/{id}/instruction/ack:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/StoryID"
+    post:
+      operationId: acknowledge_instruction
+      summary: Answer one of a held story's open instructions
+      description: >-
+        The holding program's answer: done, or refused with a reason. Only the
+        program holding the story may answer, and only while it is in
+        progress; the answer is refused with 409 from anyone else, and an id
+        that is not one of the story's open instructions (unknown, or replaced
+        by a newer pause or resume) is refused with 409 by name. A refusal
+        without a reason is a bad request. The instruction is cleared, the
+        answer rides in the story's log under the answering program's name,
+        and the story keeps the latest outcome. One query: a second answer to
+        the same instruction finds no open one.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              additionalProperties: false
+              properties:
+                id: { type: string, description: "The id of the instruction being answered" }
+                done: { type: boolean, description: "True when the instruction is acted on; false (or absent) refuses it" }
+                reason: { type: string, maxLength: 1000, description: "Why the instruction is refused; required when it is not done, plain text" }
+      responses:
+        "204": { description: Answered }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /v1/workspaces/{ws}/stories/{id}/question:
     parameters:
       - $ref: "#/components/parameters/Workspace"
@@ -2294,8 +2372,8 @@ components:
         created_at: { type: string, format: date-time }
     JobList:
       type: object
-      description: A program's build jobs, held stories, and stories in review. Each list is always present, with an empty array when it has no entries.
-      required: [build, taken, review]
+      description: A program's build jobs, held stories, stories in review, and the instructions on its held stories. Each list is always present, with an empty array when it has no entries.
+      required: [build, taken, review, instructions]
       properties:
         build:
           type: array
@@ -2319,6 +2397,21 @@ components:
             properties:
               story: { type: string, example: S-4 }
               checks_failed: { type: string, description: "The latest failed-run note from this review, when present" }
+        instructions:
+          type: array
+          description: Instructions on the stories this program holds, in post order
+          items: { $ref: "#/components/schemas/Instruction" }
+    Instruction:
+      type: object
+      required: [story, id, kind, by, at]
+      properties:
+        story: { type: string, example: S-9 }
+        id: { type: string, description: "The instruction's id; an acknowledgement carries it", example: 9f2a1c6b5d4e3f20 }
+        kind: { type: string, enum: [nudge, pause, resume, reassign] }
+        text: { type: string, description: "The nudge's text; present on a nudge" }
+        agent: { type: string, description: "The agent the reassign names; present on a reassign" }
+        by: { type: string, description: "Who posted it" }
+        at: { type: string, format: date-time }
     Story:
       type: object
       required: [id, title, description, goal, plan, status, blocked, blocked_by, blocks, created_by, created_at]

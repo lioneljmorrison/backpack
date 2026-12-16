@@ -45,6 +45,12 @@ function parent(n, p) { if (n && typeof n === "object") Object.defineProperty(n,
 El.prototype.appendChild = function (n) { this.children.push(n); parent(n, this); return n; };
 El.prototype.replaceChildren = function (...ns) { this.children.length = 0; for (const n of ns) this.appendChild(n); };
 El.prototype.replaceChild = function (n, o) { const i = this.children.indexOf(o); if (i >= 0) this.children[i] = n; return n; };
+El.prototype.remove = function () {
+  const p = this.parentNode;
+  if (!p) return;
+  const i = p.children.indexOf(this);
+  if (i >= 0) p.children.splice(i, 1);
+};
 El.prototype.insertBefore = function (n, o) { const i = this.children.indexOf(o); this.children.splice(i < 0 ? 0 : i, 0, n); parent(n, this); return n; };
 El.prototype.addEventListener = function (t, fn) { (this._ls ||= {})[t] ||= []; this._ls[t].push(fn); };
 Object.defineProperty(El.prototype, "firstChild", { get() { return this.children[0] || null; } });
@@ -412,6 +418,27 @@ async function liveScenario() {
   emit("alarm", { kind: "silent", actor: "prog", agent_id: "a1",
     since: iso(fakeNow - 120000), text: "no line for 2 minutes" });
   check(lines.children.length === 4, "an alarm disturbed the panel's lines: " + lines.children.length);
+
+  // The story's instructions arrive as their view: an open instruction and
+  // an outcome appear on the panel as text only — markup in a nudge's words
+  // is shown as text — an empty view takes the area away, and malformed data
+  // leaves it be.
+  fireLine("instruction", { open: [{ kind: "nudge", text: "<b>wrap up</b>", by: "Jev", at: "2026-12-15T10:04:00Z" }], last: null });
+  let area = sec.querySelector(".shoulder-instructions");
+  check(area !== null && textOf(area).includes("nudge") && textOf(area).includes("<b>wrap up</b>"),
+    "the instruction is not shown as text: " + textOf(area));
+  fireLine("instruction", { open: [], last: { kind: "pause", done: false, reason: "building tests", by: "prog", at: "2026-12-15T10:05:00Z" } });
+  area = sec.querySelector(".shoulder-instructions");
+  check(area !== null && textOf(area).includes("pause refused: building tests by prog"),
+    "the refused pause is not on the panel: " + textOf(area));
+  fireLine("instruction", "{not json");
+  fireLine("instruction", "null");
+  check(textOf(sec.querySelector(".shoulder-instructions") || { textContent: "(gone)" }).includes("building tests"),
+    "malformed data disturbed the panel");
+  fireLine("instruction", { open: [], last: null });
+  check(sec.querySelector(".shoulder-instructions") === null,
+    "an empty view left an area on the panel");
+  check(lines.children.length === 4, "the instruction events disturbed the panel's lines: " + lines.children.length);
 
   // The route drops and reconnects: the gap is filled from the read route,
   // whose page is newest first — the lines newer than the newest the panel

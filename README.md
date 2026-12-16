@@ -215,6 +215,10 @@ completed stories' summaries — and clears when the stage changes or the story 
 A fourth shows when free capacity sits idle: a source that is open and free while none
 of its agents holds a story, with a story waiting to be built somewhere, for 5 minutes;
 it clears when an agent takes a story or the source stops being free.
+A taken story's desk also carries the story's instructions — a nudge, a pause,
+a resume or a reassign — what is sent, and the program's answer, done or
+refused with its reason, updating live; the program holding the story hears
+each one on its jobs stream.
 With Telegram set up, each raised alarm also reaches you in your Telegram chat once —
 the story's title, the agent and what is wrong, the idle alarm naming the program and
 its source in place of a title — and its message is edited to show the

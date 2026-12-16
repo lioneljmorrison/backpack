@@ -72,7 +72,10 @@ func writeLinesJSON(w http.ResponseWriter, status int, v any) {
 // storyLines streams a story's accepted work lines to a page watching it as
 // Server-Sent Events: each line of each accepted batch, in the order the
 // board kept them and with their secrets already cut, never a line of
-// another story. History is not streamed: a page that connects reads it from
+// another story. The stream also carries the story's view of its
+// instructions: a change to the story that leaves that view as it was sends
+// nothing, so the view travels only when an instruction is posted or
+// answered. History is not streamed: a page that connects reads it from
 // the work-lines read route, and a watcher that falls behind is dropped by
 // the hub and reconnects to catch up from there. The stream ends when the
 // page goes away, its token is revoked, or it is dropped; a story that
@@ -91,6 +94,16 @@ func (s *site) storyLines(w http.ResponseWriter, r *http.Request) {
 	tok, _ := r.Cookie(cookieName) // there is one: the page is signed in
 	lines, stop := s.live.SubscribeLines(ws.Slug, id)
 	defer stop()
+	changes, stopChanges := s.live.Subscribe(ws.Slug)
+	defer stopChanges()
+	// The view the stream has last sent: a change to the story re-reads its
+	// instructions and sends the new view only when it differs from this one.
+	lastView := ""
+	if v, err := s.board.InstructionView(ws.Slug, id); err == nil {
+		if data, err := json.Marshal(v); err == nil {
+			lastView = string(data)
+		}
+	}
 
 	rc := http.NewResponseController(w)
 	// The server's write timeout would cut the stream; this response has none.
@@ -114,6 +127,23 @@ func (s *site) storyLines(w http.ResponseWriter, r *http.Request) {
 				data, _ := json.Marshal(l)
 				fmt.Fprintf(w, "event: line\ndata: %s\n\n", data)
 			}
+		case c, ok := <-changes:
+			if !ok {
+				return // dropped or shut down: the page reconnects
+			}
+			if c.Kind != board.KindStory || c.ID != id {
+				continue // not this story's change
+			}
+			v, err := s.board.InstructionView(ws.Slug, id)
+			if err != nil {
+				continue // the read refuses: there is no view to send
+			}
+			data, err := json.Marshal(v)
+			if err != nil || string(data) == lastView {
+				continue // the view is as the stream last sent it
+			}
+			lastView = string(data)
+			fmt.Fprintf(w, "event: instruction\ndata: %s\n\n", data)
 		case <-ping.C:
 			if _, ok, err := s.lookup(tok.Value); err != nil || !ok {
 				return

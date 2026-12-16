@@ -226,7 +226,9 @@ func TestConnectingGivesTheWholeListAtOnceWithEmptyListsNotNull(t *testing.T) {
 	r := newJobsRig(t)
 	s := r.open(t, "bp_a")
 	_, raw, ok, _ := s.nextList(3 * time.Second)
-	if !ok || raw != `{"build":[],"taken":[],"review":[]}` {
+	// The feed gained its instructions list with S-114, always present and
+	// empty when there is nothing to carry.
+	if !ok || raw != `{"build":[],"taken":[],"review":[],"instructions":[]}` {
 		t.Fatalf("empty board: %q", raw)
 	}
 
