@@ -937,6 +937,32 @@ goals edit stays as rendered until the next read. Known limit, the feed's
 own: a workspace created after the page connects is carried after
 reconnecting.
 
+**The company feed: the latest notable events** (2026-12-16, S-142). The home
+page lists the latest notable events across the workspaces in a band between
+the header and the floor. Notable is: a story moved to review ("moved to
+review"), a story merged into a branch ("merged into <branch>"), a question
+asked of the owner ("asked: <question>"), a question answered ("answered:
+<question> → <answer>"), and a decision on a program by an actor on its
+roster ("decision: <text> — <reason>"). A person's decision is not notable,
+and neither is a decision that only places a story — placement is the log's
+own marker, excluded from the read. The list lives in memory, built at
+startup by reading the board's latest log entries and kept current by the
+same change hook that feeds the alarms: a story's status change re-reads
+after the committed write, and a read that fails is logged and skipped. It
+holds at most 50 events, newest first, trimming the oldest; trimmed events
+are never published to connected pages. The order carries a deterministic
+tie-break (time, then workspace, then story id) so the same list comes back
+on every read. The same forbidden rule as everywhere else applies: a
+workspace being joined into another, or already joined, is skipped and never
+fails the page. The feed carries it in two messages: the whole list on
+connecting (`notables`) and each new event as it happens (`notable`); the
+page renders the band, updates it live, and rebuilds it whole on
+reconnecting, so a drop leaves no duplicates. Known limits: the list is
+memory-only until a restart — a restart refills it from the board, and a
+refill publishes nothing to anyone; alarms are not in the list; an event
+from a workspace the connection does not know rides with its slug until the
+connection reconnects.
+
 **Out of scope, each needing its own approval:**
 - Moving any existing project onto Backpack. Each move is its own task in that
   project.

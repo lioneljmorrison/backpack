@@ -221,6 +221,9 @@ alarms, which update live too. The waiting count links to the desk
 (`/desk`): every open question across the workspaces — answerable there with
 the same buttons and free text as a story's page — and every phase holding
 proposed stories, oldest first, updating live from the company feed.
+Below the header a band lists the latest notable events across the
+workspaces — stories moving to review or merged, questions asked and
+answered, program decisions — newest first, updated live.
 Clicking a desk opens its panel — over the shoulder: the agent's work on its
 story line by line, newest at the bottom, earlier lines loading as the panel
 scrolls up, new lines arriving live as the agent works — the view stays at
