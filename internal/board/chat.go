@@ -146,21 +146,26 @@ func (b *Board) CompleteChat(actor string, seq int) error {
 	return nil
 }
 
-// Chat answers the whole conversation in the order the board kept it, each
-// message carrying the answer lines kept for it: an empty conversation reads
-// as no messages, not an error.
-func (b *Board) Chat() ([]ChatEntry, error) {
+// chatClaim is who holds a message and since when.
+type chatClaim struct{ by, at string }
+
+// chatConversation reads the whole conversation in the order the board kept
+// it, each message carrying the answer lines kept for it, and each claimed
+// message's claim.
+func (b *Board) chatConversation() ([]ChatEntry, map[int]chatClaim, error) {
 	res, err := b.system.ROQuery(`
 		MATCH (m:ChatMessage)
 		OPTIONAL MATCH (m)<-[:ANSWERS]-(l:ChatLine)
 		RETURN m.seq AS seq, m.actor AS actor, m.text AS text, m.at AS at,
 			coalesce(m.answered, false) AS answered, coalesce(m.answer, '') AS answer,
+			coalesce(m.claimed_by, '') AS holder, coalesce(m.claimed_at, '') AS held,
 			l.seq AS lseq, l.agent_id AS lag, l.text AS lt, l.at AS lat
 		ORDER BY seq, lseq`, nil, nil)
 	if err != nil {
-		return nil, fmt.Errorf("read chat: %w", err)
+		return nil, nil, fmt.Errorf("read chat: %w", err)
 	}
 	var out []ChatEntry
+	claims := map[int]chatClaim{}
 	var cur *ChatEntry
 	for res.Next() {
 		r := res.Record()
@@ -169,13 +174,24 @@ func (b *Board) Chat() ([]ChatEntry, error) {
 			out = append(out, ChatEntry{Seq: s, Actor: str(r, "actor"), Text: str(r, "text"),
 				At: str(r, "at"), Answered: flag(r, "answered"), Answer: str(r, "answer")})
 			cur = &out[len(out)-1]
+			if h := str(r, "holder"); h != "" {
+				claims[s] = chatClaim{by: h, at: str(r, "held")}
+			}
 		}
 		// Line seqs start at 1, so a null line column reads as no line.
 		if ls := num(r, "lseq"); ls != 0 {
 			cur.Lines = append(cur.Lines, ChatLine{Seq: ls, AgentID: str(r, "lag"), Text: str(r, "lt"), At: str(r, "lat")})
 		}
 	}
-	return out, nil
+	return out, claims, nil
+}
+
+// Chat answers the whole conversation in the order the board kept it, each
+// message carrying the answer lines kept for it: an empty conversation reads
+// as no messages, not an error.
+func (b *Board) Chat() ([]ChatEntry, error) {
+	es, _, err := b.chatConversation()
+	return es, err
 }
 
 // chatLineIn is one answer line as the program sends it.
