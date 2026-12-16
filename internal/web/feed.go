@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/lioneljmorrison/backpack/internal/board"
+	"github.com/lioneljmorrison/backpack/internal/live"
 )
 
 // feedEvent is all the company feed tells a page about a change: which
@@ -27,11 +28,15 @@ type feedEvent struct {
 // nothing, it never being among them. It also watches the agents (S-129):
 // the first message is every agent's state, then one update per agent per
 // accepted batch of work lines and per staff change, carrying only each
-// agent's latest line. And the alarms (S-136): after the agents, the first
+// agent's latest line. The alarms (S-136): after the agents, the first
 // message carries the alarms raised now, and then one event per alarm
 // raised or cleared, carrying the alarm whole — an alarm lives in memory,
-// with no page to fetch, so the event is all there is to tell. A slow
-// watcher is dropped by the hub and reconnects, as a workspace's feed does.
+// with no page to fetch, so the event is all there is to tell. And the
+// notables (S-142): after the alarms, the first message carries the whole
+// list of notable events, and then one event per new one, carrying it
+// whole — the list lives in memory too, but the page reads it as it opens,
+// so a reconnect carries it again. A slow watcher is dropped by the hub
+// and reconnects, as a workspace's feed does.
 func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 	all, err := s.board.Workspaces()
 	if err != nil {
@@ -42,14 +47,17 @@ func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 	for i := range all {
 		slugs[i] = all[i].Slug
 	}
-	// All three subscriptions come before the opening state is read, so no
-	// change, agent update or alarm falls into a gap between them.
+	// All four subscriptions come before the opening state is read, so no
+	// change, agent update, alarm or notable event falls into a gap between
+	// them.
 	changes, stop := s.live.SubscribeAll(slugs)
 	agents, stopAgents := s.live.SubscribeAgents()
 	alarmCh, stopAlarms := s.live.SubscribeAlarms()
+	notableCh, stopNotables := s.live.SubscribeNotables()
 	defer stop()
 	defer stopAgents()
 	defer stopAlarms()
+	defer stopNotables()
 	states, err := s.board.AgentStates()
 	if err != nil {
 		s.fail(w, r, err)
@@ -94,6 +102,19 @@ func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 		data, _ = json.Marshal(al)
 		fmt.Fprintf(w, "event: alarm\ndata: %s\n\n", data)
 	}
+	// With no tracker the pages stay as they are: no opening list.
+	if s.notables != nil {
+		listed := s.notables.List()
+		if listed == nil {
+			listed = []live.Notable{}
+		}
+		rows := make([]feedNotable, len(listed))
+		for i, nt := range listed {
+			rows[i] = feedNotable{Notable: nt, WorkspaceName: names[nt.Workspace]}
+		}
+		data, _ = json.Marshal(rows)
+		fmt.Fprintf(w, "event: notables\ndata: %s\n\n", data)
+	}
 	if err := rc.Flush(); err != nil {
 		return
 	}
@@ -122,6 +143,12 @@ func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 			}
 			data, _ = json.Marshal(al)
 			fmt.Fprintf(w, "event: alarm\ndata: %s\n\n", data)
+		case nt, ok := <-notableCh:
+			if !ok {
+				return // dropped or shut down: the page reconnects
+			}
+			data, _ = json.Marshal(feedNotable{Notable: nt, WorkspaceName: names[nt.Workspace]})
+			fmt.Fprintf(w, "event: notable\ndata: %s\n\n", data)
 		case <-ping.C:
 			if _, ok, err := s.lookup(tok.Value); err != nil || !ok {
 				return
@@ -132,6 +159,15 @@ func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+}
+
+// feedNotable is one notable event with the workspace's name beside it: the
+// floor's band shows the workspace by name. A workspace the connection does
+// not know — one created after the page connected — sends no name, and the
+// page falls back to the slug.
+type feedNotable struct {
+	live.Notable
+	WorkspaceName string `json:"workspace_name,omitempty"`
 }
 
 // feedAgent is an agent's state with the names a floor desk shows beside
