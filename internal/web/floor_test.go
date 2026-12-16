@@ -405,3 +405,198 @@ func TestAnEmptyFloorStillHasItsDeskContainer(t *testing.T) {
 		t.Fatalf("an empty floor says nothing; body %s", body)
 	}
 }
+
+// shoulderOf is the HTML of one agent's shoulder panel on the floor.
+func shoulderOf(t *testing.T, page, agent string) string {
+	t.Helper()
+	marker := `<section class="shoulder" data-agent="` + agent + `"`
+	i := strings.Index(page, marker)
+	if i < 0 {
+		t.Fatalf("the floor has no shoulder panel for %s; body %s", agent, page)
+	}
+	end := strings.Index(page[i:], "</section>")
+	if end < 0 {
+		t.Fatalf("the shoulder panel for %s is not whole; body %s", agent, page)
+	}
+	return page[i : i+end]
+}
+
+// The panel over a desk's shoulder shows the agent's kept lines oldest at
+// the top and newest at the bottom, each kind styled apart, with the time
+// beside the line.
+func TestTheShoulderPanelShowsTheStoredStream(t *testing.T) {
+	h, b := floorSite(t)
+	id := heldStoryIn(t, b, "demo", "Watched")
+	body := strings.Join([]string{
+		`{"agent_id":"a1","kind":"step","text":"Read the plan"}`,
+		`{"agent_id":"a1","kind":"command","text":"make gates"}`,
+		`{"agent_id":"a1","kind":"reasoning","text":"Considering the order"}`,
+		`{"agent_id":"a1","kind":"result","text":"All green"}`,
+		`{"agent_id":"a1","kind":"failure","text":"One test failed"}`,
+	}, "\n") + "\n"
+	if err := b.PostWorkLines("demo", "prog", id, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	sec := shoulderOf(t, get(h, "/", "bp_good").Body.String(), "a1")
+	for _, want := range []string{
+		"Read the plan", "make gates", "Considering the order", "All green", "One test failed",
+		`wl-step`, `wl-command`, `wl-reasoning`, `wl-result`, `wl-failure`,
+	} {
+		if !strings.Contains(sec, want) {
+			t.Fatalf("the panel lacks %q; panel %s", want, sec)
+		}
+	}
+	first := strings.Index(sec, "Read the plan")
+	last := strings.Index(sec, "One test failed")
+	if first < 0 || last <= first {
+		t.Fatalf("the panel does not keep the lines oldest at the top; panel %s", sec)
+	}
+	if !regexp.MustCompile(`wl-at">\d{4}-\d{2}-\d{2} \d{2}:\d{2}<`).MatchString(sec) {
+		t.Fatalf("the lines carry no time; panel %s", sec)
+	}
+}
+
+// The panel names the agent — its name, role, model and state — with the
+// story and workspace it works and its stage steps with the try.
+func TestTheShoulderPanelNamesTheAgentStoryAndStage(t *testing.T) {
+	h, b := floorSite(t)
+	id := heldStoryIn(t, b, "demo", "Watched")
+	body := `{"agent_id":"a1","kind":"stage","stage":"build","try":2,"text":"On the build stage"}` + "\n" +
+		`{"agent_id":"a1","kind":"step","text":"Building it"}` + "\n"
+	if err := b.PostWorkLines("demo", "prog", id, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	sec := shoulderOf(t, get(h, "/", "bp_good").Body.String(), "a1")
+	for _, want := range []string{
+		"Alice", "agent", `<span class="model">m1</span>`, `class="chip `,
+		"Demo", "S-1 Watched", `class="st now"`, ">Build · try 2<",
+	} {
+		if !strings.Contains(sec, want) {
+			t.Fatalf("the panel lacks %q; panel %s", want, sec)
+		}
+	}
+}
+
+// Markup in a line is shown as text in the panel, never served as markup.
+func TestTheShoulderPanelShowsMarkupInALineAsText(t *testing.T) {
+	h, b := floorSite(t)
+	id := heldStoryIn(t, b, "demo", "Watched")
+	body := `{"agent_id":"a1","kind":"output","text":"<script>alert(1)</script>"}` + "\n"
+	if err := b.PostWorkLines("demo", "prog", id, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	sec := shoulderOf(t, get(h, "/", "bp_good").Body.String(), "a1")
+	if strings.Contains(sec, "<script>") {
+		t.Fatalf("the line's markup was served raw; panel %s", sec)
+	}
+	if !strings.Contains(sec, "&lt;script&gt;alert(1)&lt;/script&gt;") {
+		t.Fatalf("the line is not escaped; panel %s", sec)
+	}
+}
+
+// A story with no kept lines says so in its panel. The reachable state is a
+// closed story: the board removes its lines when it closes, while the
+// agent's heartbeat still holds it.
+func TestTheShoulderPanelOfAStoryWithNoLinesSaysSo(t *testing.T) {
+	h, b := floorSite(t)
+	id := heldStoryIn(t, b, "demo", "Watched")
+	if err := b.PostWorkLines("demo", "prog", id, []byte(workLine+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.SetStatus("demo", "prog", id, board.StatusChange{To: board.Closed, Reason: "Invented for the test"}); err != nil {
+		t.Fatal(err)
+	}
+	sec := shoulderOf(t, get(h, "/", "bp_good").Body.String(), "a1")
+	if !strings.Contains(sec, "No lines yet") {
+		t.Fatalf("a story with no lines says nothing; panel %s", sec)
+	}
+}
+
+// A completed story's panel says it is done, and carries no lines: the
+// board answers a completed story's read empty.
+func TestTheShoulderPanelOfAMergedStorySaysDone(t *testing.T) {
+	h, b := floorSite(t)
+	id := heldStoryIn(t, b, "demo", "Watched")
+	if err := b.PostWorkLines("demo", "prog", id, []byte(workLine+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []board.StatusChange{
+		{To: board.InReview, PRURL: "https://example.invalid/pr/1"},
+		{To: board.Merged, Commit: "abc123"},
+	} {
+		if _, err := b.SetStatus("demo", "prog", id, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sec := shoulderOf(t, get(h, "/", "bp_good").Body.String(), "a1")
+	if !strings.Contains(sec, "This story is done") {
+		t.Fatalf("a completed story does not say it is done; panel %s", sec)
+	}
+	if strings.Contains(sec, `<p class="wl"`) {
+		t.Fatalf("a completed story's panel carries lines; panel %s", sec)
+	}
+}
+
+// A story the agent has taken carries Take back in its panel — the story
+// page's own form to the backlog — and a desk holding no story has no
+// panel at all.
+func TestTheShoulderPanelCarriesTakeBackForATakenStory(t *testing.T) {
+	h, b := floorSite(t)
+	id := heldStoryIn(t, b, "demo", "Watched")
+	// A kept line is what puts the story in the agent's heartbeat.
+	if err := b.PostWorkLines("demo", "prog", id, []byte(workLine+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	page := get(h, "/", "bp_good").Body.String()
+	sec := shoulderOf(t, page, "a1")
+	for _, want := range []string{
+		`action="/w/demo/stories/` + id + `/status"`,
+		`name="to" value="backlog"`,
+		">Take back<",
+	} {
+		if !strings.Contains(sec, want) {
+			t.Fatalf("the panel of a taken story lacks %q; panel %s", want, sec)
+		}
+	}
+	if strings.Contains(page, `<section class="shoulder" data-agent="a2"`) {
+		t.Fatalf("a desk holding no story has a panel; body %s", page)
+	}
+}
+
+// The panel's earlier-lines read answers one page of the story's kept lines,
+// newest first, as JSON — the same read the API's stream route answers from.
+func TestTheShoulderRouteAnswersEarlierLines(t *testing.T) {
+	h, b := floorSite(t)
+	id := heldStoryIn(t, b, "demo", "Watched")
+	body := strings.Join([]string{
+		`{"agent_id":"a1","kind":"step","text":"first"}`,
+		`{"agent_id":"a1","kind":"step","text":"second"}`,
+		`{"agent_id":"a1","kind":"step","text":"third"}`,
+	}, "\n") + "\n"
+	if err := b.PostWorkLines("demo", "prog", id, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	// offset 2 from the newest is the oldest line.
+	w := get(h, "/w/demo/stories/"+id+"/lines/page?offset=2&limit=1", "bp_good")
+	if w.Code != http.StatusOK {
+		t.Fatalf("the read answered %d: %s", w.Code, w.Body)
+	}
+	if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		t.Fatalf("the read is not JSON: %q", ct)
+	}
+	if !strings.Contains(w.Body.String(), `"text":"first"`) {
+		t.Fatalf("offset 2 answered the wrong line: %s", w.Body)
+	}
+	// Bad paging is refused before the board is read.
+	if got := get(h, "/w/demo/stories/"+id+"/lines/page?offset=nope", "bp_good"); got.Code != http.StatusBadRequest {
+		t.Fatalf("bad paging answered %d, want 400", got.Code)
+	}
+	// An unknown story is a 404.
+	if got := get(h, "/w/demo/stories/S-9/lines/page", "bp_good"); got.Code != http.StatusNotFound {
+		t.Fatalf("an unknown story answered %d, want 404", got.Code)
+	}
+	// A signed-out browser is sent to the sign-in page, not answered.
+	if got := get(h, "/w/demo/stories/"+id+"/lines/page", ""); got.Code != http.StatusSeeOther {
+		t.Fatalf("a signed-out read answered %d, want a redirect to sign-in", got.Code)
+	}
+}

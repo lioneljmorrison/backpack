@@ -203,8 +203,11 @@ reaches the internet. The desks update live from the company feed: a line
 lands on its desk without a reload, and the dot turns amber two minutes after
 an agent's last line. Above the desks, the header shows the company pulse —
 the lines per minute over the last minute — and the counts: agents at work,
-stories in flight and things waiting for the owner, which update live too. The
-workspace list is a link away ("Workspaces" in the header). Each workspace has
+stories in flight and things waiting for the owner, which update live too.
+Clicking a desk opens its panel — over the shoulder: the agent's work on its
+story line by line, newest at the bottom, earlier lines loading as the panel
+scrolls up, with Take back for a story the agent has taken. The workspace
+list is a link away ("Workspaces" in the header). Each workspace has
 its board, with where it stands above, and pages for each story, its phases (an
 index and a page for each phase), its releases, its ideas and search.
 From the pages you can approve or decline proposed stories, re-rank the

@@ -44,6 +44,52 @@
   <p class="muted empty-floor">No agents yet.</p>
   {{end}}
 </div>
+<div class="shoulders">
+{{range $d := .Desks}}
+{{if $d.Story}}
+<section class="shoulder" data-agent="{{$d.AgentID}}" data-ws="{{$d.Workspace}}" data-story="{{$d.Story}}" hidden>
+  <header class="shoulder-head">
+    <span class="avatar">
+      {{with agentColour $d.Colour}}<span class="initials" style="--agent: {{.}}">{{initials $d.Name}}</span>
+      {{else}}<span class="initials">{{initials $d.Name}}</span>{{end}}
+      <span class="dot {{$d.Dot}}" title="{{$d.LastHeard}}"></span>
+    </span>
+    <span class="who">
+      <span class="who-line"><strong>{{$d.Name}}</strong> <span class="muted">· {{$d.Role}}</span></span>
+      {{with $d.Model}}<span class="model">{{.}}</span>{{end}}
+    </span>
+    <span class="chip {{$d.Dot}}">{{chipLabel $d.Dot}}</span>
+  </header>
+  <p class="shoulder-story">
+    {{with $d.Workspace}}<a class="ws" href="/w/{{.}}">{{$d.WorkspaceName}}</a> · {{end}}<a class="story" href="/w/{{$d.Workspace}}/stories/{{$d.Story}}">{{$d.Story}} {{$d.StoryTitle}}</a>
+  </p>
+  <div class="stage">
+    <span class="segs">{{range stageSteps $d.AgentState $d.Merged}}<span class="st{{with .State}} {{.}}{{end}}"></span>{{end}}</span>
+    {{with stageText $d.AgentState $d.Try}}<span class="stage-text">{{.}}</span>{{end}}
+  </div>
+  {{if $d.Merged}}
+  <p class="shoulder-done">This story is done.</p>
+  {{else if $d.Lines}}
+  <div class="shoulder-lines">
+    {{range $l := $d.Lines}}<p class="wl"><span class="wl-at">{{when $l.At}}</span><span class="wl-line wl-{{$l.Kind}}">{{$l.Text}}</span></p>
+    {{end}}
+  </div>
+  {{else}}
+  <p class="wl-empty muted">No lines yet.</p>
+  {{end}}
+  <div class="shoulder-controls">
+    {{if $d.Taken}}
+    <form method="post" action="/w/{{$d.Workspace}}/stories/{{$d.Story}}/status">
+      <input type="hidden" name="to" value="backlog">
+      <button type="submit">Take back</button>
+    </form>
+    {{end}}
+    <span class="heard">{{$d.LastHeard}}</span>
+  </div>
+</section>
+{{end}}
+{{end}}
+</div>
 <p class="legend">Heartbeat: a steady teal pulse is working, amber means silent, grey is resting or not heard from yet.</p>
 {{end}}
 {{end}}

@@ -9,8 +9,8 @@ import (
 
 // floorHarness runs floor.js against a stand-in page (an empty floor, a
 // header and a stubbed feed, no browser) and prints one line per check that
-// failed. It takes the script's path and the scenario: "apply", "reconnect"
-// or "header".
+// failed. It takes the script's path and the scenario: "apply", "reconnect",
+// "header" or "panel".
 //
 // The states are invented; the times are worked out from a clock the
 // harness moves itself, so the two-minute dot rule is tested without
@@ -38,10 +38,21 @@ function El(tag) {
   this.attrs = {};
 }
 El.prototype.setAttribute = function (k, v) { this.attrs[k] = String(v); };
-El.prototype.appendChild = function (n) { this.children.push(n); return n; };
+El.prototype.getAttribute = function (k) { return k in this.attrs ? this.attrs[k] : null; };
+// parent links the child to its parent, non-enumerably, so the stand-in
+// elements still stringify cleanly in a failed check's words.
+function parent(n, p) { if (n && typeof n === "object") Object.defineProperty(n, "parentNode", { value: p, configurable: true, writable: true }); }
+El.prototype.appendChild = function (n) { this.children.push(n); parent(n, this); return n; };
 El.prototype.replaceChildren = function (...ns) { this.children.length = 0; for (const n of ns) this.appendChild(n); };
 El.prototype.replaceChild = function (n, o) { const i = this.children.indexOf(o); if (i >= 0) this.children[i] = n; return n; };
+El.prototype.insertBefore = function (n, o) { const i = this.children.indexOf(o); this.children.splice(i < 0 ? 0 : i, 0, n); parent(n, this); return n; };
+El.prototype.addEventListener = function (t, fn) { (this._ls ||= {})[t] ||= []; this._ls[t].push(fn); };
+Object.defineProperty(El.prototype, "firstChild", { get() { return this.children[0] || null; } });
 El.prototype.querySelector = function (sel) { return find(this, sel.replace(/^\./, "")); };
+// fire calls the listeners of one stand-in element, as a browser event would.
+function fire(el, type, ev) {
+  for (const fn of (el._ls && el._ls[type]) || []) fn(Object.assign({ target: el, currentTarget: el }, ev));
+}
 function find(el, cls) {
   for (const c of el.children) {
     if ((c.className || "").split(/\s+/).includes(cls)) return c;
@@ -77,11 +88,15 @@ const nFlight = statOf("n-flight");
 const nWait = statOf("n-wait");
 
 const listeners = {};
+// The panels the scenario sets up, as the floor page renders them.
+const sections = [];
 const document = {
   addEventListener(name, fn) { (listeners[name] ||= []).push(fn); },
   querySelector(sel) {
     if (sel === ".floor") return floor;
     if (sel === ".floor-head") return head;
+    const m = /^section\.shoulder\[data-agent="([^"]+)"\]$/.exec(sel);
+    if (m) return sections.find((s) => s.attrs["data-agent"] === m[1]) || null;
     return null;
   },
   createElement(tag) { return new El(tag); },
@@ -98,6 +113,9 @@ let tickFn = null;
 // the markup the scenario sets in fetchHtml. With holdFetch set, a fetch
 // waits until the scenario calls releaseFetch, so one can be in flight.
 let fetchHtml = "";
+// The answer to a read of the panel's earlier lines, as the page route
+// answers it: JSON, newest first.
+let pageJson = '{"lines":[]}';
 let holdFetch = false;
 let releaseFetch = null;
 const fetches = [];
@@ -111,6 +129,9 @@ const ctx = {
   Date: FakeDate,
   fetch: (url) => {
     fetches.push(url);
+    if (url.indexOf("/lines/page") >= 0) {
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(JSON.parse(pageJson)) });
+    }
     const answer = { ok: true, text: () => Promise.resolve(fetchHtml) };
     if (holdFetch) return new Promise((resolve) => { releaseFetch = () => resolve(answer); });
     return Promise.resolve(answer);
@@ -133,6 +154,38 @@ const state = (o) => Object.assign({ name: "Alice", role: "agent" }, o);
 const a1 = (o) => state(Object.assign({ agent_id: "a1", colour: "#123456", model: "m1",
   workspace: "demo", workspace_name: "Demo", story: "S-1", story_title: "Watched",
   stage: "build", try: 2, text: "Read the plan", at: iso(fakeNow) }, o));
+
+// shoulder builds one panel as the floor page renders it: a section per
+// desk, holding its lines oldest at the top in the scrolling area. An
+// empty texts array is a story with no lines, which has no line area.
+function shoulder(agent, ws, story, texts) {
+  const sec = new El("section");
+  sec.className = "shoulder";
+  sec.setAttribute("data-agent", agent);
+  sec.setAttribute("data-ws", ws);
+  sec.setAttribute("data-story", story);
+  sec.hidden = true;
+  if (texts.length > 0) {
+    const lines = new El("div");
+    lines.className = "shoulder-lines";
+    for (const t of texts) {
+      const p = new El("p");
+      p.className = "wl";
+      const at = new El("span");
+      at.className = "wl-at";
+      at.textContent = "2026-12-15 00:00";
+      const ln = new El("span");
+      ln.className = "wl-line wl-step";
+      ln.textContent = t;
+      p.appendChild(at);
+      p.appendChild(ln);
+      lines.appendChild(p);
+    }
+    sec.appendChild(lines);
+  }
+  sections.push(sec);
+  return sec;
+}
 
 // headerScenario checks the header: at work from the desks' dots, the pulse
 // from the lines agent updates carry, and the board's counts read again
@@ -200,9 +253,95 @@ async function headerScenario() {
   check(fetches.length === 4, "the trailing read did not follow the landed one: " + fetches.length + " reads");
 }
 
+// panelScenario checks the over-the-shoulder panel: a click on the desk
+// opens it and lifts the desk, a click on the desk's links still navigates,
+// a rebuild keeps the choice, and scrolling the panel's lines up to the top
+// loads the earlier page — one read at a time, ending when a page answers
+// fewer lines than the page size, with markup in a line shown as text.
+async function panelScenario() {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const pageReads = () => fetches.filter((u) => u.indexOf("/lines/page") >= 0);
+
+  const sec = shoulder("a1", "demo", "S-1", ["first", "second"]);
+  emit("agents", [a1({})]);
+  const d1 = deskOf("a1");
+  if (!d1) { check(false, "the snapshot built no desk for a1"); return; }
+  check(sec.hidden === true, "the panel starts open");
+  fire(d1, "click", { target: d1.querySelector(".heard") });
+  check(sec.hidden === false, "clicking the desk did not open its panel");
+  check(d1.className === "desk selected", "the chosen desk is not lifted: " + d1.className);
+
+  // A click on the desk's story link still navigates: the panel is left be.
+  fire(d1, "click", { target: d1.querySelector(".story") });
+  check(sec.hidden === false, "clicking the desk's story link closed the panel");
+  check(d1.className === "desk selected", "clicking the desk's story link dropped the lift");
+
+  // Clicking the open desk again closes it.
+  fire(d1, "click", { target: d1.querySelector(".heard") });
+  check(sec.hidden === true, "clicking the open desk again did not close its panel");
+  check(d1.className === "desk", "the closed desk stays lifted: " + d1.className);
+
+  // Opening again, then an agent update rebuilds the desk: the choice and
+  // the panel survive the rebuild.
+  fire(d1, "click", { target: d1.querySelector(".heard") });
+  emit("agent", a1({ text: "Wrote the tests" }));
+  const u = deskOf("a1");
+  check(u && u !== d1 && u.className === "desk selected", "the rebuilt desk lost its lift: " + (u && u.className));
+  check(sec.hidden === false, "the rebuild closed the panel");
+
+  // A story with fewer lines than a page reads nothing on a scroll.
+  const lines1 = sec.querySelector(".shoulder-lines");
+  check(lines1 !== null, "the panel has no line area");
+  lines1.scrollTop = 0;
+  fire(lines1, "scroll");
+  await sleep(20);
+  check(pageReads().length === 0, "a story with fewer lines than a page read an earlier one: " + JSON.stringify(pageReads()));
+
+  // A full page of lines may have earlier ones: scrolling up to the top
+  // reads one page, prepended oldest-first, with its markup as text.
+  const texts = [];
+  for (let i = 0; i < 50; i++) texts.push("line " + i);
+  const big = shoulder("a2", "demo", "S-2", texts);
+  emit("agent", state({ agent_id: "a2", name: "Cara", role: "agent", workspace: "demo", workspace_name: "Demo", story: "S-2", story_title: "Second", stage: "plan", try: 1, at: iso(fakeNow) }));
+  const d2 = deskOf("a2");
+  if (!d2) { check(false, "the update built no desk for a2"); return; }
+  fire(d2, "click", { target: d2.querySelector(".heard") });
+  check(big.hidden === false, "clicking a2's desk did not open its panel");
+  check(sec.hidden === true, "opening a2's panel left a1's open");
+  const lines2 = big.querySelector(".shoulder-lines");
+  lines2.scrollTop = 200;
+  fire(lines2, "scroll");
+  check(pageReads().length === 0, "scrolling away from the top read: " + JSON.stringify(pageReads()));
+  pageJson = JSON.stringify({ lines: [
+    { agent_id: "a2", kind: "step", text: "<b>third</b>", at: "2026-12-14T10:00:00Z" },
+    { agent_id: "a2", kind: "step", text: "second-older", at: "2026-12-14T09:00:00Z" },
+  ]});
+  lines2.scrollTop = 0;
+  fire(lines2, "scroll");
+  await sleep(20);
+  check(pageReads().length === 1 && pageReads()[0] === "/w/demo/stories/S-2/lines/page?offset=50&limit=50",
+    "the scroll did not read the earlier page: " + JSON.stringify(pageReads()));
+  check(lines2.children.length === 52, "the earlier lines did not prepend: " + lines2.children.length + " lines");
+  check(lines2.children[0].children[1].textContent === "second-older",
+    "the earlier page is not oldest at the top: " + lines2.children[0].children[1].textContent);
+  check(lines2.children[1].children[1].textContent === "<b>third</b>",
+    "a fetched line's markup is not shown as text: " + lines2.children[1].children[1].textContent);
+  check(lines2.children[0].children[1].className === "wl-line wl-step",
+    "the fetched line's kind class is wrong: " + lines2.children[0].children[1].className);
+  check(lines2.children[0].children[0].textContent === "2026-12-14 09:00",
+    "the fetched line's time is " + lines2.children[0].children[0].textContent);
+
+  // A page that answers fewer lines than the page size ends the loading.
+  fire(lines2, "scroll");
+  await sleep(20);
+  check(pageReads().length === 1, "the end of the lines was read again: " + JSON.stringify(pageReads()));
+}
+
 const finish = () => console.log(fails.join("\n"));
 if (scenario === "header") {
   headerScenario().then(finish);
+} else if (scenario === "panel") {
+  panelScenario().then(finish);
 } else if (scenario === "apply") {
   check(source.url === "/events", "the script reads the company feed, got " + source.url);
   check(typeof tickFn === "function", "the script re-reads the desks on a timer");
@@ -319,7 +458,7 @@ if (scenario === "header") {
   check(false, "unknown scenario " + scenario);
 }
 
-if (scenario !== "header") finish();
+if (scenario !== "header" && scenario !== "panel") finish();
 `
 
 func runFloorHarness(t *testing.T, scenario string) {
@@ -361,4 +500,13 @@ func TestTheFloorScriptTakesTheFreshFirstMessageOnReconnect(t *testing.T) {
 // changes makes one read and at most one read is in flight.
 func TestTheFloorScriptKeepsTheHeaderCurrent(t *testing.T) {
 	runFloorHarness(t, "header")
+}
+
+// Clicking a desk opens its over-the-shoulder panel and lifts the desk, a
+// click on the desk's links still navigates, and a rebuild keeps the choice.
+// Scrolling the panel's lines up to the top loads the earlier page — one
+// read at a time, prepended oldest-first with its markup as text, and ending
+// when a page answers fewer lines than the page size.
+func TestTheFloorScriptOpensThePanelAndLoadsEarlierLines(t *testing.T) {
+	runFloorHarness(t, "panel")
 }

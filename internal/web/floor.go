@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -31,15 +32,26 @@ type desk struct {
 	board.AgentState
 	// WorkspaceName and StoryTitle are the desk's workspace and story by
 	// name; empty when the agent holds no story. Merged is true when the
-	// story it holds has merged.
+	// story it holds has merged. Taken is true when the story it holds has
+	// been taken by its program, so the panel offers to take it back.
 	WorkspaceName string
 	StoryTitle    string
 	Merged        bool
+	Taken         bool
+	// Lines is the first page of the story's kept work lines, oldest first:
+	// the panel shows the newest at the bottom, and earlier lines load when
+	// the panel scrolls up. Nil when the read refuses or there are none.
+	Lines []board.WorkLine
 	// Dot is "live", "silent", "resting" or "never".
 	Dot string
 	// LastHeard is "last heard …", or "not heard from yet".
 	LastHeard string
 }
+
+// shoulderLinesPage is the panel's page of lines: the first page the floor
+// page embeds, and the page the panel fetches when it scrolls up. The script
+// and the page keep the same number.
+const shoulderLinesPage = 50
 
 // silentAfter is how long an agent may be without a line before its dot
 // goes amber: the line is green while lines arrive, and amber when the agent
@@ -87,8 +99,21 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 			if held.ID != "" {
 				d.StoryTitle = held.Title
 				d.Merged = held.Status == board.Merged || held.Status == board.Released
+				d.Taken = held.TakenBy != ""
 			} else {
 				d.StoryTitle = st.Story
+			}
+		}
+		// The panel's first page of lines, read as the API's stream route
+		// reads it: newest first, then turned oldest first, newest at the
+		// bottom. A read that refuses — a story gone, the board unavailable —
+		// leaves the panel saying there are no lines: the page never fails
+		// because of a desk's lines. A merged story's panel says it is done
+		// and reads nothing.
+		if st.Story != "" && !d.Merged {
+			if ls, err := s.board.ReadWorkLinesPage(st.Workspace, st.Story, 0, shoulderLinesPage); err == nil {
+				slices.Reverse(ls)
+				d.Lines = ls
 			}
 		}
 		d.Dot, d.LastHeard = dotState(st, d.Merged, now)

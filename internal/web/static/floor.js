@@ -182,6 +182,8 @@ document.addEventListener("DOMContentLoaded", () => {
   function buildDesk(st) {
     const art = el("article", "desk");
     art.setAttribute("data-agent", st.agent_id);
+    if (st.agent_id === chosen) art.className += " selected";
+    art.addEventListener("click", (e) => deskClicked(e, art));
     const head = el("header", "desk-head");
     const avatar = el("span", "avatar");
     const ini = el("span", "initials", initials(st.name));
@@ -260,6 +262,124 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
   setInterval(tick, 1000);
+
+  // Over the shoulder: clicking a desk opens its panel — the agent's work
+  // on its story, line by line, oldest at the top and newest at the bottom —
+  // and scrolling the panel's lines up to the top loads the earlier page.
+  // The panel is the floor page's own, rendered per desk; the script opens
+  // it, keeps the chosen desk lifted, and reads the earlier lines. It does
+  // not update live: that comes with its own story.
+  // The panel's page of lines, as the floor page embeds its first one.
+  const SHOULDER_PAGE = 50;
+  // How close to the top a scroll must come to load the earlier page.
+  const SCROLL_AT = 24;
+  let chosen = null; // the agent whose panel is open
+
+  // shoulderFor is the panel the floor page rendered for one agent.
+  function shoulderFor(id) {
+    return document.querySelector('section.shoulder[data-agent="' + id + '"]');
+  }
+
+  function closeShoulder() {
+    if (!chosen) return;
+    const sec = shoulderFor(chosen);
+    if (sec) sec.hidden = true;
+    const art = desks.get(chosen);
+    if (art) art.className = art.className.replace(/ selected$/, "");
+    chosen = null;
+  }
+
+  // openShoulder opens the desk's panel and lifts the desk, or closes the
+  // panel again when the desk is the one already open. A desk with no
+  // panel — one that holds no story — does nothing.
+  function openShoulder(art) {
+    const id = art.getAttribute("data-agent");
+    const sec = shoulderFor(id);
+    if (!sec) return;
+    if (chosen === id) {
+      closeShoulder();
+      return;
+    }
+    closeShoulder();
+    chosen = id;
+    sec.hidden = false;
+    art.className += " selected";
+    const lines = sec.querySelector(".shoulder-lines");
+    if (lines) {
+      lines.scrollTop = lines.scrollHeight; // open at the newest line
+      wireEarlier(lines, sec);
+    }
+  }
+
+  // wireEarlier loads the earlier page when the panel's lines are scrolled
+  // up to the top. One read is in flight at a time, and a page that answers
+  // fewer lines than the page size ends the loading: there are none earlier.
+  function wireEarlier(lines, sec) {
+    if (lines.getAttribute("data-wired")) return;
+    lines.setAttribute("data-wired", "1");
+    let loading = false;
+    let done = countLines(lines) < SHOULDER_PAGE;
+    lines.addEventListener("scroll", () => {
+      if (loading || done || lines.scrollTop > SCROLL_AT) return;
+      loading = true;
+      const url = "/w/" + sec.getAttribute("data-ws") + "/stories/" + sec.getAttribute("data-story") +
+        "/lines/page?offset=" + countLines(lines) + "&limit=" + SHOULDER_PAGE;
+      fetch(url)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          const older = data && Array.isArray(data.lines) ? data.lines.slice().reverse() : null;
+          if (!older || older.length === 0) {
+            done = true;
+            return;
+          }
+          const before = lines.scrollHeight;
+          // The batch is prepended as a whole, oldest first: each line goes
+          // in before the line the batch has not reached yet.
+          let i = 0;
+          for (const l of older) lines.insertBefore(lineOf(l), lines.children[i++] || null);
+          lines.scrollTop += (lines.scrollHeight - before) || 0;
+          if (older.length < SHOULDER_PAGE) done = true;
+        })
+        .catch(() => {}) // the panel keeps the lines it has; the next scroll tries again
+        .finally(() => { loading = false; });
+    });
+  }
+
+  function countLines(lines) {
+    let n = 0;
+    for (const c of lines.children) {
+      if ((c.className || "").split(/\s+/).includes("wl")) n++;
+    }
+    return n;
+  }
+
+  // lineOf is one fetched line, built with textContent so its markup is
+  // shown as text, never as markup.
+  function lineOf(l) {
+    const p = el("p", "wl");
+    p.appendChild(el("span", "wl-at", whenAt(l.at)));
+    p.appendChild(el("span", "wl-line wl-" + String(l.kind || ""), String(l.text == null ? "" : l.text)));
+    return p;
+  }
+
+  // whenAt is the line's time as the floor page says it: the UTC date and
+  // the minute, or the value itself when it is not a time.
+  function whenAt(at) {
+    const t = new Date(at);
+    if (isNaN(t.getTime())) return String(at == null ? "" : at);
+    const p2 = (n) => String(n).padStart(2, "0");
+    return t.getUTCFullYear() + "-" + p2(t.getUTCMonth() + 1) + "-" + p2(t.getUTCDate()) +
+      " " + p2(t.getUTCHours()) + ":" + p2(t.getUTCMinutes());
+  }
+
+  // deskClicked opens the desk's panel, unless the click was on one of the
+  // desk's links, which still navigate.
+  function deskClicked(e, art) {
+    for (let n = e.target; n && n !== art; n = n.parentNode) {
+      if (String(n.tagName).toUpperCase() === "A") return;
+    }
+    openShoulder(art);
+  }
 
   const source = new EventSource(FEED);
   source.addEventListener("agents", (e) => {
