@@ -358,11 +358,16 @@ func serve(cfg config) error {
 		hub.PublishAlarm(al)
 		tg.AlarmCleared(al)
 	}, live.SilentAfter, b.CompletedStageTimes)
+	// The company feed's list of notable events: refilled from the board
+	// before the pages are served, kept live from the change hook. In memory
+	// only: after a restart the list is read again from the graph.
+	notables := live.NewNotables(b.Workspaces, b.NotableEntries, b.ProgramStaff, hub.PublishNotable)
 	b.OnChange(func(c board.Change) {
 		hub.Publish(c)
 		x.Report(c)
 		tg.Changed(c)
 		alarms.Changed(c)
+		notables.Changed(c)
 	})
 	// The company feed's pages see every agent's state through the same hub.
 	b.OnAgents(hub.PublishAgent)
@@ -383,6 +388,7 @@ func serve(cfg config) error {
 	}, live.GiveBackAfter)
 	watchHolders(b, programs)
 	tg.Start() // in the background: Backpack serves while Telegram is down
+	notables.Fill()
 	rebuild(x)
 	checks := map[string]health.Check{
 		"falkordb":  func(context.Context) error { return falkor.Ping(db) },
@@ -390,7 +396,7 @@ func serve(cfg config) error {
 	}
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           newAPIHandler(cfg, checks, store.ActorFor, b, x, hub, programs, tg, alarms),
+		Handler:           newAPIHandler(cfg, checks, store.ActorFor, b, x, hub, programs, tg, alarms, notables),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -426,10 +432,13 @@ func serve(cfg config) error {
 // newAPIHandler assembles the server's handler: the API under /v1 and MCP,
 // the pages for people, and the webhook routes GitHub and Telegram open.
 // The alarms tracker rides to the pages with WithAlarms: the floor reads the
-// alarms raised now when it loads, and the company feed opens with them.
-func newAPIHandler(cfg config, checks map[string]health.Check, lookup auth.LookupFunc, b *board.Board, x *search.Index, hub *live.Hub, programs *live.Programs, tg *telegram.Service, alarms *live.Alarms) http.Handler {
+// alarms raised now when it loads, and the company feed opens with them. The
+// notables tracker rides with WithNotables: the floor reads the company
+// feed's list when it loads, and the company feed opens with it.
+func newAPIHandler(cfg config, checks map[string]health.Check, lookup auth.LookupFunc, b *board.Board, x *search.Index, hub *live.Hub, programs *live.Programs, tg *telegram.Service, alarms *live.Alarms, notables *live.Notables) http.Handler {
 	return httpapi.New(checks, lookup, b, x, hub, programs,
-		httpapi.WithGitHubSecret(cfg.GitHubSecret), httpapi.WithTelegram(tg.Handler()), httpapi.WithAlarms(alarms))
+		httpapi.WithGitHubSecret(cfg.GitHubSecret), httpapi.WithTelegram(tg.Handler()), httpapi.WithAlarms(alarms),
+		httpapi.WithNotables(notables))
 }
 
 // rebuild loads the search model, then refills every workspace's search

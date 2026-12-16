@@ -73,7 +73,7 @@ func TestTheServersHandlerGivesThePagesTheAlarms(t *testing.T) {
 	}
 	time.Sleep(3 * 100 * time.Millisecond)
 
-	h := newAPIHandler(config{}, nil, knownActor, b, nil, hub, nil, (*telegram.Service)(nil), alarms)
+	h := newAPIHandler(config{}, nil, knownActor, b, nil, hub, nil, (*telegram.Service)(nil), alarms, nil)
 	r := httptest.NewRequest("GET", "/", nil)
 	// The pages' sign-in cookie, holding the token the lookup accepts.
 	r.AddCookie(&http.Cookie{Name: "backpack_token", Value: "bp_good"})

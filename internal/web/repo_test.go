@@ -24,7 +24,7 @@ func twoRepoSite(t *testing.T) (http.Handler, *board.Board, func()) {
 	}
 	hub := live.New()
 	b.OnChange(hub.Publish)
-	h := New(known, b, nil, hub, nil)
+	h := New(known, b, nil, hub, nil, nil)
 	must[board.Workspace](t)(b.CreateWorkspace("tester", board.Workspace{Slug: "demo", Name: "Demo", RepoName: "api", HasReleaseStage: true}))
 	addWeb := func() {
 		t.Helper()
