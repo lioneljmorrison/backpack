@@ -737,6 +737,20 @@ own, without an event to say so. A story's merge is not announced: the desk
 learns its story has finished from the agent's next update, or when the page
 is loaded.
 
+**The floor's header** (2026-12-15, S-133). Above the desks the floor carries
+the company pulse — the lines per minute over the last minute, drawn as a
+line from the line counts the agent updates carry — and the counts: how many
+agents are at work (the same rule as the desks' dots), how many stories are
+in flight (in progress and in review) across the workspaces the page can
+read, and how many things wait for the owner (open questions and phases
+holding proposed stories). The counts update live from the company feed: at
+work is worked out from the desks' dots, and the board's two counts are read
+again from the page when the board changes. The pulse window starts empty on
+page load — a snapshot carries no lines — and fills as lines arrive. A
+workspace being joined into another is left out of every count, and never
+fails the page. The alarm when an agent goes silent comes with its own
+story, not this one.
+
 **Out of scope, each needing its own approval:**
 - Moving any existing project onto Backpack. Each move is its own task in that
   project.

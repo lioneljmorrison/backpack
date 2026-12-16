@@ -7,9 +7,10 @@ import (
 	"testing"
 )
 
-// floorHarness runs floor.js against a stand-in page (an empty floor and a
-// stubbed feed, no browser) and prints one line per check that failed. It
-// takes the script's path and the scenario: "apply" or "reconnect".
+// floorHarness runs floor.js against a stand-in page (an empty floor, a
+// header and a stubbed feed, no browser) and prints one line per check that
+// failed. It takes the script's path and the scenario: "apply", "reconnect"
+// or "header".
 //
 // The states are invented; the times are worked out from a clock the
 // harness moves itself, so the two-minute dot rule is tested without
@@ -62,10 +63,27 @@ emptyP.className = "muted empty-floor";
 emptyP.textContent = "No agents yet.";
 floor.appendChild(emptyP);
 
+// The header stand-in: the pulse line and the three count numbers, as the
+// page renders them.
+const head = new El("div");
+head.className = "floor-head";
+const pulseLine = new El("polyline");
+pulseLine.className = "pulse-line";
+pulseLine.setAttribute("points", "0,23 120,23");
+head.appendChild(pulseLine);
+const statOf = (cls) => { const e = new El("strong"); e.className = cls; e.textContent = "0"; head.appendChild(e); return e; };
+const nAt = statOf("n-at");
+const nFlight = statOf("n-flight");
+const nWait = statOf("n-wait");
+
 const listeners = {};
 const document = {
   addEventListener(name, fn) { (listeners[name] ||= []).push(fn); },
-  querySelector(sel) { return sel === ".floor" ? floor : null; },
+  querySelector(sel) {
+    if (sel === ".floor") return floor;
+    if (sel === ".floor-head") return head;
+    return null;
+  },
   createElement(tag) { return new El(tag); },
   createTextNode(text) { return { textContent: text }; },
 };
@@ -76,12 +94,17 @@ class FakeEventSource {
   addEventListener(type, fn) { (this.handlers[type] ||= []).push(fn); }
 }
 let tickFn = null;
+// The page re-read stub: fetches are recorded, and every one answers with
+// the markup the scenario sets in fetchHtml.
+let fetchHtml = "";
+const fetches = [];
 const ctx = {
   document,
   window: { EventSource: FakeEventSource },
   EventSource: FakeEventSource,
   setInterval: (fn) => { tickFn = fn; return 1; },
   Date: FakeDate,
+  fetch: (url) => { fetches.push(url); return Promise.resolve({ ok: true, text: () => Promise.resolve(fetchHtml) }); },
   console,
 };
 vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), ctx);
@@ -101,7 +124,47 @@ const a1 = (o) => state(Object.assign({ agent_id: "a1", colour: "#123456", model
   workspace: "demo", workspace_name: "Demo", story: "S-1", story_title: "Watched",
   stage: "build", try: 2, text: "Read the plan", at: iso(fakeNow) }, o));
 
-if (scenario === "apply") {
+// headerScenario checks the header: at work from the desks' dots, the pulse
+// from the lines agent updates carry, and the board's counts read again
+// from the page when the board changes. It is the one scenario that waits:
+// the re-read is a promise.
+async function headerScenario() {
+  // The header starts as the page rendered it: a flat pulse, no counts.
+  check(pulseLine.attrs["points"] === "0,23 120,23", "the header does not start with a flat pulse, got " + pulseLine.attrs["points"]);
+
+  // The opening message sets the count the page works out itself: the agent
+  // with a fresh line is at work.
+  emit("agents", [a1({}), state({ agent_id: "a2", name: "Bob", role: "reviewer" })]);
+  check(nAt.textContent === "1", "the opening message left " + nAt.textContent + " at work, want 1");
+
+  // An agent update carrying lines feeds the pulse: five lines in the last
+  // bin are sixty a minute, the top of the line.
+  emit("agent", a1({ lines: 5 }));
+  const pts = String(pulseLine.attrs["points"]).split(" ");
+  check(pts[pts.length - 1] === "120.0,2.0", "the pulse does not peak on the lines, got " + pulseLine.attrs["points"]);
+  check(pts[0] === "0.0,23.0", "the pulse does not start flat, got " + pulseLine.attrs["points"]);
+
+  // A minute later the window is empty again, and the heartbeat two minutes
+  // old has the dot amber: nobody is at work.
+  fakeNow += 61000;
+  emit("agent", a1({ at: iso(fakeNow - 121000) }));
+  check(String(pulseLine.attrs["points"]).endsWith("120.0,23.0"), "the pulse does not fall flat after the minute, got " + pulseLine.attrs["points"]);
+  check(nAt.textContent === "0", "a heartbeat two minutes old still counts as at work: " + nAt.textContent);
+
+  // A change event reads the board's counts again from the page itself.
+  fetchHtml = '<span class="stat" data-stat="in-flight"><strong class="n-flight">7</strong> stories in flight</span>' +
+    '<span class="stat" data-stat="waiting"><strong class="n-wait">3</strong> waiting for you</span>';
+  emit("change", { workspace: "demo", kind: "story", id: "S-1" });
+  await new Promise((r) => setTimeout(r, 0));
+  check(fetches.length === 1 && fetches[0] === "/", "the change event did not read the page again: " + JSON.stringify(fetches));
+  check(nFlight.textContent === "7", "the change event left " + nFlight.textContent + " in flight, want 7");
+  check(nWait.textContent === "3", "the change event left " + nWait.textContent + " waiting, want 3");
+}
+
+const finish = () => console.log(fails.join("\n"));
+if (scenario === "header") {
+  headerScenario().then(finish);
+} else if (scenario === "apply") {
   check(source.url === "/events", "the script reads the company feed, got " + source.url);
   check(typeof tickFn === "function", "the script re-reads the desks on a timer");
 
@@ -217,7 +280,7 @@ if (scenario === "apply") {
   check(false, "unknown scenario " + scenario);
 }
 
-console.log(fails.join("\n"));
+if (scenario !== "header") finish();
 `
 
 func runFloorHarness(t *testing.T, scenario string) {
@@ -251,4 +314,11 @@ func TestTheFloorScriptAppliesUpdatesAndAddsDesks(t *testing.T) {
 // message, every agent's state, and the desks stand on it whole.
 func TestTheFloorScriptTakesTheFreshFirstMessageOnReconnect(t *testing.T) {
 	runFloorHarness(t, "reconnect")
+}
+
+// The floor's script keeps the header current: at work from the desks' dots,
+// the pulse from the lines the agent updates carry, and the board's counts
+// read again from the page when the board changes.
+func TestTheFloorScriptKeepsTheHeaderCurrent(t *testing.T) {
+	runFloorHarness(t, "header")
 }

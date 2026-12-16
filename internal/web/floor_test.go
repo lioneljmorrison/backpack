@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/FalkorDB/falkordb-go/v2"
 	"github.com/lioneljmorrison/backpack/internal/board"
 	"github.com/lioneljmorrison/backpack/internal/falkor/falkortest"
 	filestore "github.com/lioneljmorrison/backpack/internal/files"
@@ -18,6 +19,14 @@ import (
 // floorSite serves the pages over a board with workspace "demo", a files
 // directory and "prog" a roster of two agents, like the feed's.
 func floorSite(t *testing.T) (http.Handler, *board.Board) {
+	t.Helper()
+	h, b, _, _ := floorSiteWithDB(t)
+	return h, b
+}
+
+// floorSiteWithDB is floorSite with the store behind it, so a test can mark
+// a registry entry the way a join would.
+func floorSiteWithDB(t *testing.T) (http.Handler, *board.Board, *falkordb.FalkorDB, string) {
 	t.Helper()
 	db, prefix := falkortest.Prefix(t)
 	b, err := board.New(db, prefix+"system", prefix+"ws:")
@@ -39,7 +48,7 @@ func floorSite(t *testing.T) (http.Handler, *board.Board) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	return New(known, b, nil, hub), b
+	return New(known, b, nil, hub), b, db, prefix
 }
 
 // getAt fetches path as if the clock read then.
@@ -309,6 +318,77 @@ func TestTheFloorPageLoadsItsScript(t *testing.T) {
 	body := get(h, "/", "bp_good").Body.String()
 	if !regexp.MustCompile(`/static/floor\.js\?v=[0-9a-f]{12}`).MatchString(body) {
 		t.Fatalf("the floor page does not load a versioned floor.js; body %s", body)
+	}
+}
+
+// The floor's header counts the company: the agents at work, the stories in
+// flight across the workspaces the page can read, and what waits for the
+// owner — open questions and phases with proposed stories — beside the pulse
+// the agent updates feed.
+func TestTheFloorHeaderCountsTheCompany(t *testing.T) {
+	h, b := floorSite(t)
+	watched := heldStoryIn(t, b, "demo", "Watched")
+	inReview := heldStoryIn(t, b, "demo", "Second")
+	if _, err := b.SetStatus("demo", "prog", inReview, board.StatusChange{To: board.InReview, PRURL: "https://example.invalid/pr/2"}); err != nil {
+		t.Fatal(err)
+	}
+	phase := must[board.Phase](t)(b.AddPhase("demo", "tester", "First phase", "A phase invented for the test"))
+	must[board.Story](t)(b.AddStory("demo", "tester", board.NewStory{
+		Title: "Proposed", Reasoning: "Invented for the test", Proposed: true, Phase: phase.Number,
+	}))
+	asked := must[board.Story](t)(b.AddStory("demo", "tester", board.NewStory{Title: "Asked"}))
+	if _, err := b.AskQuestion("demo", "tester", asked.ID, board.NewQuestion{Text: "Which way?", Options: []string{"One", "Two"}}); err != nil {
+		t.Fatal(err)
+	}
+	// An agent at work: a fresh line on a story it holds.
+	if err := b.PostWorkLines("demo", "prog", watched, []byte(workLine+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	page := get(h, "/", "bp_good").Body.String()
+	for _, want := range []string{
+		`class="pulse"`,
+		"at work", "stories in flight", "waiting for you",
+		`<strong class="n-at">1</strong>`,
+		`<strong class="n-flight">2</strong>`,
+		`<strong class="n-wait">2</strong>`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("the floor header lacks %q; body %s", want, page)
+		}
+	}
+}
+
+// A workspace being joined into another stays listed but refuses reads: its
+// stories are left out of every count, and the page never fails because of it.
+func TestTheFloorHeaderLeavesOutAWorkspaceBeingJoined(t *testing.T) {
+	h, b, db, prefix := floorSiteWithDB(t)
+	if _, err := b.CreateWorkspace("tester", board.Workspace{Slug: "demo-api", Name: "Demo API"}); err != nil {
+		t.Fatal(err)
+	}
+	heldStoryIn(t, b, "demo-api", "Over there")
+	theirPhase := must[board.Phase](t)(b.AddPhase("demo-api", "tester", "Their phase", "Invented for the test"))
+	must[board.Story](t)(b.AddStory("demo-api", "tester", board.NewStory{
+		Title: "Their proposal", Reasoning: "Invented for the test", Proposed: true, Phase: theirPhase.Number,
+	}))
+	// demo keeps one story in flight and one agent at work.
+	here := heldStoryIn(t, b, "demo", "Watched")
+	if err := b.PostWorkLines("demo", "prog", here, []byte(workLine+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	falkortest.MarkEntry(t, db, prefix+"system", "demo-api", map[string]any{"joining": "demo-web"})
+	w := get(h, "/", "bp_good")
+	if w.Code != http.StatusOK {
+		t.Fatalf("the page failed because of the joining workspace: %d %s", w.Code, w.Body)
+	}
+	page := w.Body.String()
+	for _, want := range []string{
+		`<strong class="n-at">1</strong>`,
+		`<strong class="n-flight">1</strong>`,
+		`<strong class="n-wait">0</strong>`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("the floor header counts the joining workspace; lacks %q; body %s", want, page)
+		}
 	}
 }
 
