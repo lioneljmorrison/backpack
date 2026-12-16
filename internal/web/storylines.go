@@ -2,10 +2,72 @@ package web
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
+	"math"
 	"net/http"
+	"strconv"
 	"time"
+
+	"github.com/lioneljmorrison/backpack/internal/board"
 )
+
+// maxShoulderLimit is the most lines one page read may ask for, as the API's
+// stream read allows.
+const maxShoulderLimit = 1000
+
+// workLinePage answers one page of a story's kept work lines as JSON, newest
+// first, for the floor's panel: the board's paged read — the same one the
+// API's stream route answers from — reached with the browser's cookie, which
+// the API's bearer token cannot be. The paging is checked first, as the API's
+// is: offset a whole number from 0 and limit a whole number from 1 to
+// maxShoulderLimit, each given at most once.
+func (s *site) workLinePage(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	whole := func(name string, def, lo, hi int) (int, bool) {
+		vs, given := q[name]
+		if !given {
+			return def, true
+		}
+		if len(vs) != 1 {
+			return 0, false
+		}
+		n, err := strconv.Atoi(vs[0])
+		if err != nil || n < lo || n > hi {
+			return 0, false
+		}
+		return n, true
+	}
+	offset, ok := whole("offset", 0, 0, math.MaxInt)
+	limit, ok2 := whole("limit", shoulderLinesPage, 1, maxShoulderLimit)
+	if !ok || !ok2 {
+		writeLinesJSON(w, http.StatusBadRequest, map[string]string{"error": "offset is a whole number from 0 and limit a whole number from 1 to " + strconv.Itoa(maxShoulderLimit) + ", each given at most once"})
+		return
+	}
+	ls, err := s.board.ReadWorkLinesPage(r.PathValue("ws"), r.PathValue("id"), offset, limit)
+	if err != nil {
+		var e *board.Error
+		switch {
+		case errors.As(err, &e) && e.Kind == board.NotFound:
+			writeLinesJSON(w, http.StatusNotFound, map[string]string{"error": e.Msg})
+		case errors.As(err, &e) && e.Kind == board.Conflict:
+			writeLinesJSON(w, http.StatusConflict, map[string]string{"error": e.Msg})
+		default:
+			log.Printf("web: %s %s: %v", r.Method, r.URL.Path, err)
+			writeLinesJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "the board is unavailable"})
+		}
+		return
+	}
+	writeLinesJSON(w, http.StatusOK, map[string]any{"lines": ls})
+}
+
+// writeLinesJSON answers a fetch from the floor's panel with JSON.
+func writeLinesJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v) // the response is already under way
+}
 
 // storyLines streams a story's accepted work lines to a page watching it as
 // Server-Sent Events: each line of each accepted batch, in the order the

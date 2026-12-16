@@ -8,7 +8,8 @@ Run against a stack that is up (make up) with a token from
         python3 deploy/playwright_floor.py
 
 It signs in, then checks the home page is the floor: a desk per agent, the
-dark look, and no page wider than the viewport at phone width.
+dark look, a desk's panel opening on a click, and no page wider than the
+viewport at phone width.
 """
 import os
 import sys
@@ -54,7 +55,18 @@ def main():
         # The workspace list stays a link away.
         if page.locator("a[href='/workspaces']").count() == 0:
             fail("the header lacks the link to the workspace list")
-        # Phone width: the page must not be wider than the viewport.
+        # Over the shoulder: a desk that holds a story opens its panel on a
+        # click and is lifted while it is open. An empty board has no panels.
+        if page.locator("section.shoulder").count() > 0:
+            agent = page.get_attribute("section.shoulder", "data-agent")
+            desk = ".desk[data-agent='%s']" % agent
+            page.click(desk + " .heard")
+            if page.get_attribute("section.shoulder", "hidden") is not None:
+                fail("clicking the desk did not open its panel")
+            if "selected" not in (page.get_attribute(desk, "class") or ""):
+                fail("the chosen desk is not lifted")
+        # Phone width, panel open: the page must not be wider than the
+        # viewport — the panel's lines scroll inside it.
         page.set_viewport_size({"width": 390, "height": 844})
         page.wait_for_timeout(300)
         overflow = page.evaluate(

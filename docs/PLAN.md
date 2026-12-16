@@ -753,6 +753,22 @@ workspace being joined into another is left out of every count, and never
 fails the page. The alarm when an agent goes silent comes with its own
 story, not this one.
 
+**Over the shoulder** (2026-12-15, S-134). Clicking a desk opens its
+panel: the agent — its initials, name and role, its model and its state —
+with the story and workspace it works, its stage steps and the try it is
+on, and its work lines read from the board's paged read, oldest at the top
+and newest at the bottom, each kind styled apart — reasoning in italic
+muted, commands prefixed with $, results in teal, failures in red. The
+lines are the first page the floor page embeds; scrolling the line area up
+to its top reads the earlier page from the story's line read under the
+browser's cookie (`GET /w/{ws}/stories/{id}/lines/page`), one read at a
+time, ending when a page answers fewer lines than the page size. A story
+with no lines says so, a completed story says it is done, and a story the
+agent has taken carries Take back — the story page's own form to the
+backlog. The click opens the panel from the desk's body; the desk's story
+and workspace links still navigate. Markup in a line is shown as text. The
+panel does not update live — the desks do — that comes with its own story.
+
 **Out of scope, each needing its own approval:**
 - Moving any existing project onto Backpack. Each move is its own task in that
   project.

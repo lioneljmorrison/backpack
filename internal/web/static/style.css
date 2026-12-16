@@ -332,6 +332,7 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
   --teal: #2dd4bf;
   --amber: #f5b342;
   --grey: #566070;
+  --red: #ff7a6b;
   --track: #232b3a;
   --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --display: "Space Grotesk", "Inter", system-ui, sans-serif;
@@ -485,6 +486,58 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
 @keyframes blink { 50% { opacity: 0; } }
 .heard { margin: 0; font-size: 11px; color: var(--faint); }
 .legend { margin: 12px 0 0; font-size: 12px; color: var(--faint); }
+
+/* Over the shoulder: the panel a desk opens — the agent, its story and
+   stages, and its work lines oldest at the top and newest at the bottom.
+   The selected desk is lifted: the accent border and a lighter card. */
+.desk.selected { border-color: var(--accent); background: #121b2a; }
+.shoulders { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.shoulder {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  min-width: 0;
+}
+.shoulder-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.shoulder-head .who { display: grid; min-width: 0; }
+.shoulder-head .who-line { font-size: 14px; min-width: 0; overflow-wrap: anywhere; }
+.shoulder-head .chip { margin-left: auto; }
+.shoulder-story { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.shoulder-story .ws { font-size: 11px; color: var(--accent); }
+.shoulder-story .story { color: var(--story); }
+.shoulder-done, .wl-empty { margin: 0; font-size: 12px; }
+/* The lines: a sunken area that scrolls inside itself, in mono; each
+   line's time muted beside it, and the kinds styled apart — reasoning
+   italic and muted, commands prefixed with $, results teal, failures
+   red. The panel is fluid: the area scrolls, the lines never widen it. */
+.shoulder-lines {
+  background: var(--sunken);
+  border-radius: 10px;
+  padding: 12px;
+  height: 320px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.wl { margin: 0; display: flex; gap: 10px; }
+.wl-at { flex: none; color: var(--faint); font-size: 11px; }
+.wl-line { min-width: 0; white-space: pre-wrap; word-break: break-word; color: var(--text); }
+.wl-reasoning { color: var(--muted); font-style: italic; }
+.wl-output { color: var(--faint); }
+.wl-result { color: var(--teal); }
+.wl-failure { color: var(--red); }
+.wl-still_running { color: var(--faint); }
+.wl-command::before { content: "$ "; color: var(--faint); }
+.shoulder-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.shoulder-controls .heard { margin-left: auto; }
 
 @media (max-width: 640px) {
   .floor { grid-template-columns: 1fr; }
