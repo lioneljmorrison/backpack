@@ -1,6 +1,7 @@
 package board_test
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -177,7 +178,7 @@ func TestBoardChatHookFires(t *testing.T) {
 	}
 	select {
 	case g := <-got:
-		if g != *e {
+		if !reflect.DeepEqual(g, *e) {
 			t.Fatalf("the hook saw %+v, the post kept %+v", g, *e)
 		}
 	default:
