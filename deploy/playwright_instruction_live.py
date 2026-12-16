@@ -16,8 +16,9 @@ ack of a stale instruction id is refused without disturbing the panel.
 
 The script sets its own fixture so it does not touch real work: it replaces
 the calling program's roster with one test agent, creates (or reuses) the
-workspace `pw-instr-live`, adds a story there and takes it. Give it a dedicated
-token (`make token ACTOR=playwright-instr-live`): replacing the roster only
+workspace `pw-instr-live`, adds a story there, takes it and posts one work
+line so the story lands on the desk. Give it a dedicated token
+(`make token ACTOR=playwright-instr-live`): replacing the roster only
 affects the token's own program. When the run finishes the story is closed; a
 run cut short can leave it in progress.
 """
@@ -42,12 +43,15 @@ def fail(msg):
     sys.exit(1)
 
 
-def api(method, path, body=None):
+def api(method, path, body=None, ndjson=None):
     """One /v1 call with the token; answers the status and the parsed body."""
     req = urllib.request.Request(URL + path, method=method)
     req.add_header("Authorization", "Bearer " + TOKEN)
     data = None
-    if body is not None:
+    if ndjson is not None:
+        data = ndjson.encode()
+        req.add_header("Content-Type", "application/x-ndjson")
+    elif body is not None:
         data = json.dumps(body).encode()
         req.add_header("Content-Type", "application/json")
     try:
@@ -101,6 +105,14 @@ def main():
                     {"to": "in_progress", "take": True})
     if status != 200:
         fail("taking the story answered %d, want 200" % status)
+
+    # One work line: it gives the agent a heartbeat, and the heartbeat is what
+    # puts the story on its desk. Without it the desk rests and the panel
+    # never renders.
+    status, _ = api("POST", "/v1/workspaces/%s/stories/%s/stream" % (WS, sid),
+                    ndjson='{"agent_id": "%s", "kind": "step", "text": "Read the plan"}\n' % AGENT)
+    if status != 204:
+        fail("posting the first line answered %d, want 204" % status)
 
     try:
         with sync_playwright() as p:
