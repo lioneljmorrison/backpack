@@ -10,9 +10,9 @@
 </head>
 <body class="hq">
 <header class="top">
-  <a class="brand" href="/">Backpack</a>
+  <a class="brand" href="/"{{if $.NavFloor}} aria-current="page"{{end}}>Backpack</a>
   <nav aria-label="Home">
-    <a href="/workspaces"{{if $.NavFloor}} aria-current="page"{{end}}>Projects</a>
+    <a href="/workspaces">Projects</a>
   </nav>
   {{with .WS}}
   <nav aria-label="{{.Name}}">
