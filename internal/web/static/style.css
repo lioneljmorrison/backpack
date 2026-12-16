@@ -334,6 +334,39 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
 .desk-where { margin: 0.25rem 0 0.5rem; font-size: 0.9rem; color: var(--muted); }
 .desk-item p { margin: 0.25rem 0; }
 
+/* Payroll: a card per source a program reports, grouped per program. Each
+   window is a bar: the share used filled, the stop and the pace as marks.
+   A window already reset shows the reading's age instead of the bar. */
+.pay-group { margin: 0 0 1rem; }
+.pay-group h2 { font-size: 1rem; margin: 0 0 0.5rem; }
+.pay-group h2 .muted { font-weight: normal; font-size: 0.85rem; }
+.pay-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.5rem 1rem 0.75rem;
+  margin-bottom: 0.75rem;
+  max-width: 48rem;
+}
+.pay-card p { margin: 0.25rem 0; }
+.pay-head { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.pay-windows { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
+.pay-window { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.pay-window-name { flex: none; min-width: 8rem; font-size: 0.9rem; }
+.pay-bar {
+  position: relative;
+  flex: 1;
+  min-width: 8rem;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--sunken);
+  border: 1px solid var(--line);
+}
+.pay-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--accent); opacity: 0.4; }
+.pay-stop, .pay-pace { position: absolute; top: -3px; bottom: -3px; width: 2px; border-radius: 1px; }
+.pay-stop { background: var(--bad); }
+.pay-pace { background: var(--text); }
+
 /* The floor: the home page, in the HQ look — a near-black page, desk cards
    and one blue accent. The fonts are the mock-up's — Inter, Space Grotesk
    and JetBrains Mono — where installed, with a system stack behind them:
