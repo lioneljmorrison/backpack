@@ -290,8 +290,8 @@ document.addEventListener("DOMContentLoaded", () => {
   // on its story, line by line, oldest at the top and newest at the bottom —
   // and scrolling the panel's lines up to the top loads the earlier page.
   // The panel is the floor page's own, rendered per desk; the script opens
-  // it, keeps the chosen desk lifted, and reads the earlier lines. It does
-  // not update live: that comes with its own story.
+  // it, keeps the chosen desk lifted, reads the earlier lines, and keeps its
+  // lines live from the story's lines route (below).
   // The panel's page of lines, as the floor page embeds its first one.
   const SHOULDER_PAGE = 50;
   // How close to the top a scroll must come to load the earlier page.
@@ -305,6 +305,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function closeShoulder() {
     if (!chosen) return;
+    closeLines();
     const sec = shoulderFor(chosen);
     if (sec) sec.hidden = true;
     const art = desks.get(chosen);
@@ -332,6 +333,7 @@ document.addEventListener("DOMContentLoaded", () => {
       lines.scrollTop = lines.scrollHeight; // open at the newest line
       wireEarlier(lines, sec);
     }
+    openLines(sec);
   }
 
   // wireEarlier loads the earlier page when the panel's lines are scrolled
@@ -393,6 +395,134 @@ document.addEventListener("DOMContentLoaded", () => {
     const p2 = (n) => String(n).padStart(2, "0");
     return t.getUTCFullYear() + "-" + p2(t.getUTCMonth() + 1) + "-" + p2(t.getUTCDate()) +
       " " + p2(t.getUTCHours()) + ":" + p2(t.getUTCMinutes());
+  }
+
+  // The live panel: the open desk's panel reads its story's lines route —
+  // the Server-Sent Events stream of accepted work lines — and adds each new
+  // line at the bottom. The view stays at the bottom as lines arrive, unless
+  // the person has scrolled up: the new lines then wait below where they are.
+  // The route carries no history and no event ids, and the hub drops a
+  // watcher that falls behind; the browser's EventSource reconnects on its
+  // own. The reconnect is when the panel fills the gap, from the read route:
+  // the newest page, turned oldest first to match the panel, and every line
+  // newer than the newest line the panel has is appended. A line's identity
+  // is the time to the minute, the kind and the text — a work line has no id
+  // of its own, and this is the whole of what the panel shows of it — so a
+  // gap of a whole page or more is filled from the newest page only.
+  let lineSource = null; // the open panel's subscription to its story's lines
+  let lineDropped = false; // the route has dropped since the panel opened
+
+  // closeLines ends the open panel's subscription.
+  function closeLines() {
+    if (lineSource) lineSource.close();
+    lineSource = null;
+    lineDropped = false;
+  }
+
+  // openLines subscribes the open panel to its story's lines: each new line
+  // is added at the bottom, and a reconnect after a drop fills the gap.
+  function openLines(sec) {
+    closeLines();
+    const src = new EventSource(linesUrl(sec) + "/lines");
+    lineSource = src;
+    src.addEventListener("line", (e) => {
+      let l;
+      try {
+        l = JSON.parse(e.data);
+      } catch {
+        return; // not an event this page understands
+      }
+      if (!l || typeof l !== "object") return;
+      appendLine(sec, l);
+    });
+    src.addEventListener("error", () => { lineDropped = true; });
+    src.addEventListener("open", () => {
+      // The first connect needs no fill: the page's own lines are what the
+      // board kept when it rendered. A reconnect may have missed lines.
+      if (!lineDropped) return;
+      lineDropped = false;
+      fillGap(sec);
+    });
+  }
+
+  // linesUrl is the story's address under /w, the prefix of both its lines
+  // routes: the live stream and the paged read.
+  function linesUrl(sec) {
+    return "/w/" + sec.getAttribute("data-ws") + "/stories/" + sec.getAttribute("data-story");
+  }
+
+  // appendLine adds one line at the bottom of the panel's lines, and keeps
+  // the view at the bottom unless the person has scrolled up.
+  function appendLine(sec, l) {
+    const lines = sec.querySelector(".shoulder-lines");
+    if (!lines) return; // a story the page rendered with no lines has no area
+    const wasBottom = atBottom(lines);
+    lines.appendChild(lineOf(l));
+    if (wasBottom) lines.scrollTop = lines.scrollHeight;
+  }
+
+  // atBottom says whether the view sits at the end of the lines: within
+  // SCROLL_AT of the bottom, the same tolerance the earlier-lines pager
+  // works with at the top.
+  function atBottom(lines) {
+    return (lines.scrollHeight || 0) - (lines.scrollTop || 0) - (lines.clientHeight || 0) <= SCROLL_AT;
+  }
+
+  // fillGap reads the newest page from the read route and appends the lines
+  // newer than the newest line the panel has: the page answers newest first,
+  // the panel is oldest first, so it is turned. The panel's newest line is
+  // found by its identity; a page that holds no such line holds nothing the
+  // panel has, and every line on it is appended.
+  function fillGap(sec) {
+    const lines = sec.querySelector(".shoulder-lines");
+    if (!lines) return;
+    fetch(linesUrl(sec) + "/lines/page?offset=0&limit=" + SHOULDER_PAGE)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data || !Array.isArray(data.lines) || data.lines.length === 0) return;
+        const fresh = data.lines.slice().reverse();
+        const anchor = newestKeyOf(lines);
+        let start = 0;
+        if (anchor !== null) {
+          // The last line of the page that is the panel's newest: everything
+          // after it is newer.
+          for (let i = fresh.length - 1; i >= 0; i--) {
+            if (lineKey(whenAt(fresh[i].at), fresh[i].kind, fresh[i].text) === anchor) {
+              start = i + 1;
+              break;
+            }
+          }
+        }
+        const wasBottom = atBottom(lines);
+        for (let i = start; i < fresh.length; i++) lines.appendChild(lineOf(fresh[i]));
+        if (wasBottom) lines.scrollTop = lines.scrollHeight;
+      })
+      .catch(() => {}) // the panel keeps the lines it has; the next drop fills again
+  }
+
+  // lineKey is one line's identity: its time as the panel shows it, its kind
+  // and its text, joined with a character no kept line can hold.
+  function lineKey(at, kind, text) {
+    return at + "\u0000" + String(kind == null ? "" : kind) + "\u0000" + String(text == null ? "" : text);
+  }
+
+  // newestKeyOf is the identity of the panel's newest line, read from what
+  // it shows: the time, the kind and the text of its last line. Null when
+  // the panel shows no lines.
+  function newestKeyOf(lines) {
+    let last = null;
+    for (const c of lines.children) {
+      if ((c.className || "").split(/\s+/).includes("wl")) last = c;
+    }
+    if (!last) return null;
+    const at = last.querySelector(".wl-at");
+    const text = last.querySelector(".wl-line");
+    if (!at || !text) return null;
+    let kind = "";
+    for (const t of String(text.className || "").split(/\s+/)) {
+      if (t.indexOf("wl-") === 0 && t !== "wl-line") kind = t.slice(3);
+    }
+    return lineKey(at.textContent, kind, text.textContent);
   }
 
   // deskClicked opens the desk's panel, unless the click was on one of the

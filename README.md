@@ -209,7 +209,10 @@ counts: agents at work, stories in flight, things waiting for the owner and
 alarms, which update live too.
 Clicking a desk opens its panel — over the shoulder: the agent's work on its
 story line by line, newest at the bottom, earlier lines loading as the panel
-scrolls up, with Take back for a story the agent has taken. The workspace
+scrolls up, new lines arriving live as the agent works — the view stays at
+the bottom unless you have scrolled up — and a dropped connection reconnects
+and fills the gap from the board. Take back is offered for a story the agent
+has taken. The workspace
 list is a link away ("Workspaces" in the header). Each workspace has
 its board, with where it stands above, and pages for each story, its phases (an
 index and a page for each phase), its releases, its ideas and search.
