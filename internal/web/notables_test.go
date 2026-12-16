@@ -63,7 +63,7 @@ func notablesSite(t *testing.T) (http.Handler, *board.Board, *live.Hub, *falkord
 	}); err != nil {
 		t.Fatal(err)
 	}
-	return New(known, b, nil, hub, alarms, notables), b, hub, db, prefix
+	return New(known, b, nil, hub, alarms, nil, notables), b, hub, db, prefix
 }
 
 // toReview moves a story to review, as a program with a pull request does.
@@ -157,7 +157,7 @@ func TestTheFloorPageLeavesOutAWorkspaceBeingJoined(t *testing.T) {
 	hub := live.New()
 	n := live.NewNotables(b.Workspaces, b.NotableEntries, b.ProgramStaff, hub.PublishNotable)
 	n.Fill()
-	h := New(known, b, nil, hub, nil, n)
+	h := New(known, b, nil, hub, nil, nil, n)
 	w := get(h, "/", "bp_good")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d; body %s", w.Code, w.Body)
@@ -196,7 +196,7 @@ func TestTheFloorPageRendersAtMostFiftyRows(t *testing.T) {
 		func() ([]board.ProgramStaff, error) { return nil, nil },
 		hub.PublishNotable)
 	n.Fill()
-	h := New(known, b, nil, hub, nil, n)
+	h := New(known, b, nil, hub, nil, nil, n)
 	w := get(h, "/", "bp_good")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d", w.Code)

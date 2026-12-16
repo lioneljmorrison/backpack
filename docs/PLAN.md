@@ -663,8 +663,8 @@ or `actor` is refused. Each program's readings are one node in the system
 graph, under its actor, so they survive a restart and span workspaces. It is
 HTTP only: no MCP tool, and no read-back route yet — the readings are read
 board-side. These sources are the program's own, not the sources a workspace
-join merges. Pace and the per-source card page are built (S-144, below); the
-idle-capacity alarm (S-145) remains.
+join merges. Pace, the per-source card page (S-144, below) and the
+idle-capacity alarm (S-145, below) are built.
 
 ## How it will be built
 
@@ -978,8 +978,24 @@ readings only — no new board read, no live updates: the readings change
 only when a program sends them, and a reload shows the latest. A program
 that reported nothing is not shown, and when nothing has been reported the
 page says so. It is linked from the floor's header and carries a way back to
-the floor; one navigation on every page is S-146's. The idle-capacity alarm
-(S-145) remains.
+the floor; one navigation on every page is S-146's.
+
+**The idle-capacity alarm** (2026-12-16, S-145). Free capacity that sits idle
+raises an alarm: a source that is open and free while none of its agents holds
+a story, and some workspace has a story waiting to be built — in the backlog,
+not blocked — for 5 minutes; the alarm names the program and its source. One
+timer per idle source, started and stopped by events only — a story change, an
+agent's line, a new source list, the timer's own firing — and re-read from the
+board when it fires: no polling. A workspace being joined or already joined is
+never read, the same rule as the pages. It raises and clears like the other
+alarms: the floor counts it in the header (it attaches to no desk), the
+company feed carries it, and with Telegram set up it reaches the owner once,
+its message edited to show the alarm cleared. In memory only: a restart
+evaluates the condition once at startup, and a source still idle runs its
+timer again. Known limits: an agent's hold on a source is judged by its
+latest heartbeat, so after a restart an agent counts as not holding until its
+heartbeat arrives; a source removed from its program while idle clears the
+alarm.
 
 **Out of scope, each needing its own approval:**
 - Moving any existing project onto Backpack. Each move is its own task in that

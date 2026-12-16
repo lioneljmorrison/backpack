@@ -20,7 +20,7 @@ func TestReleasePagesShowTheRepositoryOnlyWhenThereAreSeveral(t *testing.T) {
 	}
 	hub := live.New()
 	b.OnChange(hub.Publish)
-	h := New(known, b, nil, hub, nil, nil)
+	h := New(known, b, nil, hub, nil, nil, nil)
 	must[board.Workspace](t)(b.CreateWorkspace("tester", board.Workspace{Slug: "demo", Name: "Demo", RepoName: "apirepo"}))
 	shipped(t, b, "Shipped")
 	must[board.Release](t)(b.CutRelease("demo", "tester", board.NewRelease{Version: "v1.0.0", Tag: "v1.0.0"}))

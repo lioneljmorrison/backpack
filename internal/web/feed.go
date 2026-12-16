@@ -98,7 +98,7 @@ func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 	}
 	data, _ := json.Marshal(opening)
 	fmt.Fprintf(w, "event: agents\ndata: %s\n\n", data)
-	for _, al := range s.alarms.List() {
+	for _, al := range append(s.alarms.List(), s.idle.List()...) {
 		data, _ = json.Marshal(al)
 		fmt.Fprintf(w, "event: alarm\ndata: %s\n\n", data)
 	}

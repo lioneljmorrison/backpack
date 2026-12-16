@@ -164,7 +164,7 @@ func TestSearchLinksEachMatchToItsPage(t *testing.T) {
 	url, key, cprefix := typesensetest.Prefix(t)
 	x := search.New(url, key, cprefix, b)
 	b.OnChange(x.Report)
-	h := New(known, b, x, nil, nil, nil)
+	h := New(known, b, x, nil, nil, nil, nil)
 	must[board.Workspace](t)(b.CreateWorkspace("tester", board.Workspace{Slug: "demo", Name: "Demo"}))
 	story(t, b, board.NewStory{Title: "Export invoices as PDF"})
 
@@ -546,7 +546,7 @@ func TestTheReleasePageForR0ListsItsStoriesAndShowsNoTag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(known, b, nil, live.New(), nil, nil)
+	h := New(known, b, nil, live.New(), nil, nil, nil)
 	page := get(h, "/w/demo/releases/R-0", "bp_good").Body.String()
 	for _, want := range []string{"R-0", "Before releases", "Shipped long ago", `href="/w/demo/stories/S-1"`} {
 		if !strings.Contains(page, want) {

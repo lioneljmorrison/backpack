@@ -110,6 +110,12 @@ func (b *Board) ValidateSources(actor string, sources []Source) error {
 	return nil
 }
 
+// OnSources sets the function told about an actor's new list of source
+// readings, once per accepted write, carrying the actor and the list as
+// supplied. Set it before the board is shared; it is not safe to change
+// while writes run. It must never call back into the board.
+func (b *Board) OnSources(f func(actor string, sources []Source)) { b.onSources = f }
+
 // SetSources replaces an actor's whole list of readings in one query. An
 // empty list gets its own node too, so the program is still listed after the
 // write. The time read is the board's clock at receipt, never what the
@@ -125,7 +131,18 @@ func (b *Board) SetSources(actor string, sources []Source) error {
 		map[string]any{"actor": actor, "sources": text, "read_at": now()}, nil); err != nil {
 		return fmt.Errorf("set sources for %s: %w", actor, err)
 	}
+	// The live trackers start and stop their timers from events only, so a
+	// change to a source list announces the new one.
+	b.announceSources(actor, sources)
 	return nil
+}
+
+// announceSources tells the watcher of a program's new source readings.
+func (b *Board) announceSources(actor string, sources []Source) {
+	if b.onSources == nil {
+		return
+	}
+	b.onSources(actor, sources)
 }
 
 // ProgramSources lists every actor that submitted readings, including those

@@ -34,22 +34,28 @@ func alarmSite(t *testing.T, after time.Duration) (http.Handler, *board.Board) {
 		t.Fatal(err)
 	}
 	hub := live.New()
+	raise := func(al live.Alarm) { hub.PublishAlarm(al) }
+	clear := func(al live.Alarm) { hub.PublishAlarm(al) }
 	alarms := live.NewAlarms(func(ws, id string) bool {
 		s, err := b.Story(ws, id)
 		return err == nil && s.ID != "" && s.Status == board.InProgress
 	}, func(ws, id string) bool {
 		s, err := b.Story(ws, id)
 		return err == nil && s.ID != "" && (s.Status == board.InProgress || s.Status == board.InReview)
-	}, hub.PublishAlarm, hub.PublishAlarm, after, b.CompletedStageTimes)
+	}, raise, clear, after, b.CompletedStageTimes)
+	idle := live.NewIdle(b.ProgramSources, b.Heartbeats, func() bool { return workWaits(b) }, raise, clear, after)
 	b.OnChange(func(c board.Change) {
 		hub.Publish(c)
 		alarms.Changed(c)
+		idle.Changed(c)
 	})
 	b.OnAgents(hub.PublishAgent)
 	b.OnWorkLines(func(ws, id string, lines []board.WorkLine) {
 		hub.PublishLines(ws, id, lines)
 		alarms.Lines(ws, id, lines)
+		idle.Lines()
 	})
+	b.OnSources(func(string, []board.Source) { idle.Sources() })
 	must[board.Workspace](t)(b.CreateWorkspace("tester", board.Workspace{Slug: "demo", Name: "Demo"}))
 	s, err := filestore.New(t.TempDir())
 	if err != nil {
@@ -62,7 +68,29 @@ func alarmSite(t *testing.T, after time.Duration) (http.Handler, *board.Board) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	return New(known, b, nil, hub, alarms, nil), b
+	idle.Start()
+	return New(known, b, nil, hub, alarms, idle, nil), b
+}
+
+// workWaits answers whether some workspace has a story waiting to be built,
+// the way the server wires it: the top backlog story of every workspace the
+// server can read, a workspace being joined or gone skipped, as Holders
+// skips them.
+func workWaits(b *board.Board) bool {
+	wss, err := b.Workspaces()
+	if err != nil {
+		return false
+	}
+	for _, ws := range wss {
+		st, err := b.Next(ws.Slug, "")
+		if err != nil {
+			continue
+		}
+		if st != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // raiseAlarm gives "prog" a story in demo that a1 works, posts its line and
@@ -235,5 +263,38 @@ func TestTheFeedOpeningCarriesTheRaisedAlarms(t *testing.T) {
 	}
 	if al.Kind != live.AlarmKindSilent || al.AgentID != "a1" || al.Story != id || al.Cleared {
 		t.Fatalf("the opening alarm is %+v", al)
+	}
+}
+
+// A free source left idle while work waits raises the idle alarm: it has no
+// desk to ride on, but the header counts it like the others, and it clears
+// when the work stops waiting.
+func TestTheFloorCountsAnIdleAlarm(t *testing.T) {
+	h, b := alarmSite(t, alarmSilence)
+	if err := b.SetSources("prog", []board.Source{
+		{Name: "claude", State: "open", Free: true, Agents: []string{"a1", "a2"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := b.AddStory("demo", "tester", board.NewStory{Title: "Waiting"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(3 * alarmSilence)
+	page := get(h, "/", "bp_good").Body.String()
+	if !strings.Contains(page, `<strong class="n-alarm">1</strong>`) {
+		t.Fatalf("the header does not count the idle alarm; body %s", page)
+	}
+	// The story is taken: no work waits any more, and the alarm clears.
+	mark := true
+	if _, err := b.UpdateStory("demo", "tester", st.ID, board.StoryPatch{AutoBuild: &mark}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.SetStatus("demo", "prog", st.ID, board.StatusChange{To: board.InProgress, Take: true}); err != nil {
+		t.Fatal(err)
+	}
+	page = get(h, "/", "bp_good").Body.String()
+	if !strings.Contains(page, `<strong class="n-alarm">0</strong>`) {
+		t.Fatalf("the idle alarm did not clear; body %s", page)
 	}
 }

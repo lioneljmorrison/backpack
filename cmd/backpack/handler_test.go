@@ -75,7 +75,7 @@ func TestTheServersHandlerGivesThePagesTheAlarms(t *testing.T) {
 	}
 	time.Sleep(3 * 100 * time.Millisecond)
 
-	h := newAPIHandler(config{}, nil, knownActor, b, nil, hub, nil, (*telegram.Service)(nil), alarms, nil)
+	h := newAPIHandler(config{}, nil, knownActor, b, nil, hub, nil, (*telegram.Service)(nil), alarms, nil, nil)
 	r := httptest.NewRequest("GET", "/", nil)
 	// The pages' sign-in cookie, holding the token the lookup accepts.
 	r.AddCookie(&http.Cookie{Name: "backpack_token", Value: "bp_good"})
@@ -135,7 +135,7 @@ func TestTheServersHandlerGivesThePagesTheNotables(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h := newAPIHandler(config{}, nil, knownActor, b, nil, hub, nil, (*telegram.Service)(nil), nil, notables)
+	h := newAPIHandler(config{}, nil, knownActor, b, nil, hub, nil, (*telegram.Service)(nil), nil, nil, notables)
 	r := httptest.NewRequest("GET", "/", nil)
 	// The pages' sign-in cookie, holding the token the lookup accepts.
 	r.AddCookie(&http.Cookie{Name: "backpack_token", Value: "bp_good"})

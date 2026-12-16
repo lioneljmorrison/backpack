@@ -86,3 +86,56 @@ func TestWithTelegramOffAlarmsRaiseAndClearWithoutAWord(t *testing.T) {
 	s.AlarmRaised(live.Alarm{Kind: live.AlarmKindLoop, Actor: "prog-a", AgentID: "agent-1"})
 	s.AlarmCleared(live.Alarm{Kind: live.AlarmKindLoop, Actor: "prog-a", AgentID: "agent-1"})
 }
+
+// idleOn answers the alarm a free source left idle raises: no story and no
+// agent — the program and its source are all it has.
+func idleOn(source string) live.Alarm {
+	return live.Alarm{Kind: live.AlarmKindIdle, Actor: "prog-a", Source: source,
+		Since: "2026-12-16T10:00:00Z", Text: "free for 5 minutes while work waits"}
+}
+
+// An idle alarm has no story, so its message is the program, its source and
+// what is wrong — no title, and no story is read for one.
+func TestAnIdleAlarmIsSentWithItsSourceAndNoTitle(t *testing.T) {
+	r := newRig(t)
+	r.s.AlarmRaised(idleOn("claude"))
+	eventually(t, "the alarm to be sent", func() bool { return len(r.f.of("sendMessage")) == 1 })
+	b := r.f.of("sendMessage")[0].Body
+	if b["text"] != "prog-a/claude: free for 5 minutes while work waits" {
+		t.Fatalf("message %v", b)
+	}
+	never(t, "sent twice", func() bool { return len(r.f.of("sendMessage")) > 1 })
+}
+
+// Two idle sources of one program are two alarms: both messages are sent,
+// and clearing one edits its own message alone. The two sends race — each
+// alarm's send runs in its own goroutine — and the fake stamps message ids
+// by arrival order, so which alarm carries which id is not decided here:
+// the test reads claude's alarm's own id from the service and asserts its
+// message is the one edited.
+func TestTwoIdleSourcesOfOneProgramAreTwoAlarms(t *testing.T) {
+	r := newRig(t)
+	r.s.AlarmRaised(idleOn("claude"))
+	r.s.AlarmRaised(idleOn("codex"))
+	eventually(t, "both alarms to be sent", func() bool { return len(r.f.of("sendMessage")) == 2 })
+	// Claude's message number, as the service recorded it once the send
+	// landed — whichever number the fake gave it.
+	claudeID := int64(0)
+	eventually(t, "claude's alarm to carry its message number", func() bool {
+		r.s.mu.Lock()
+		defer r.s.mu.Unlock()
+		st, ok := r.s.alarms[alarmKey{live.AlarmKindIdle, "prog-a", "", "claude"}]
+		if !ok || st.msgID == 0 {
+			return false
+		}
+		claudeID = st.msgID
+		return true
+	})
+	r.s.AlarmCleared(idleOn("claude"))
+	eventually(t, "claude's message to be edited", func() bool { return len(r.f.of("editMessageText")) == 1 })
+	e := r.f.of("editMessageText")[0].Body
+	if e["message_id"] != float64(claudeID) {
+		t.Fatalf("edited message_id %v, want claude's own message %d", e["message_id"], claudeID)
+	}
+	never(t, "codex's message edited", func() bool { return len(r.f.of("editMessageText")) > 1 })
+}

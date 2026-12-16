@@ -358,6 +358,34 @@ func serve(cfg config) error {
 		hub.PublishAlarm(al)
 		tg.AlarmCleared(al)
 	}, live.SilentAfter, b.CompletedStageTimes)
+	// An alarm when free capacity sits idle: a source that is open and free
+	// while no agent holds a story, with work waiting to be built somewhere,
+	// for 5 minutes raises an alarm per source. It rides the same callbacks
+	// as the other alarms to the company feed through the hub and to the
+	// owner in Telegram. In memory only: a restart evaluates once at
+	// startup, and a source still idle then runs its timer again.
+	idle := live.NewIdle(b.ProgramSources, b.Heartbeats, func() bool {
+		all, err := b.Workspaces()
+		if err != nil {
+			return false
+		}
+		for _, ws := range all {
+			st, err := b.Next(ws.Slug, "")
+			if err != nil {
+				continue // A joined or joining workspace has nothing to read.
+			}
+			if st != nil {
+				return true
+			}
+		}
+		return false
+	}, func(al live.Alarm) {
+		hub.PublishAlarm(al)
+		tg.AlarmRaised(al)
+	}, func(al live.Alarm) {
+		hub.PublishAlarm(al)
+		tg.AlarmCleared(al)
+	}, live.IdleAfter)
 	// The company feed's list of notable events: refilled from the board
 	// before the pages are served, kept live from the change hook. In memory
 	// only: after a restart the list is read again from the graph.
@@ -367,16 +395,22 @@ func serve(cfg config) error {
 		x.Report(c)
 		tg.Changed(c)
 		alarms.Changed(c)
+		idle.Changed(c)
 		notables.Changed(c)
 	})
 	// The company feed's pages see every agent's state through the same hub.
 	b.OnAgents(hub.PublishAgent)
 	// A page watching one story hears its accepted work lines through it
-	// too, and each kept line resets its agent's silence.
+	// too, and each kept line resets its agent's silence and its program's
+	// hold on idle capacity.
 	b.OnWorkLines(func(ws, id string, lines []board.WorkLine) {
 		hub.PublishLines(ws, id, lines)
 		alarms.Lines(ws, id, lines)
+		idle.Lines()
 	})
+	// A new source list re-judges every idle timer: the trackers run from
+	// events only, so a change to a source list announces the new one.
+	b.OnSources(func(string, []board.Source) { idle.Sources() })
 	// A program that has been gone for 15 minutes has its stories returned
 	// to the backlog. Stopping the server ends every stream, which is not a
 	// program going away. Shutdown hooks run in no set order, but a timer set
@@ -388,6 +422,7 @@ func serve(cfg config) error {
 	}, live.GiveBackAfter)
 	watchHolders(b, programs)
 	tg.Start() // in the background: Backpack serves while Telegram is down
+	idle.Start()
 	notables.Fill()
 	rebuild(x)
 	checks := map[string]health.Check{
@@ -396,7 +431,7 @@ func serve(cfg config) error {
 	}
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           newAPIHandler(cfg, checks, store.ActorFor, b, x, hub, programs, tg, alarms, notables),
+		Handler:           newAPIHandler(cfg, checks, store.ActorFor, b, x, hub, programs, tg, alarms, idle, notables),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -404,6 +439,7 @@ func serve(cfg config) error {
 	}
 	// Shutdown waits for open requests; live pages' streams never finish.
 	srv.RegisterOnShutdown(alarms.Close)
+	srv.RegisterOnShutdown(idle.Close)
 	srv.RegisterOnShutdown(programs.Close)
 	srv.RegisterOnShutdown(hub.Close)
 
@@ -433,12 +469,13 @@ func serve(cfg config) error {
 // the pages for people, and the webhook routes GitHub and Telegram open.
 // The alarms tracker rides to the pages with WithAlarms: the floor reads the
 // alarms raised now when it loads, and the company feed opens with them. The
+// idle tracker rides with WithIdle: the floor counts its alarms too. The
 // notables tracker rides with WithNotables: the floor reads the company
 // feed's list when it loads, and the company feed opens with it.
-func newAPIHandler(cfg config, checks map[string]health.Check, lookup auth.LookupFunc, b *board.Board, x *search.Index, hub *live.Hub, programs *live.Programs, tg *telegram.Service, alarms *live.Alarms, notables *live.Notables) http.Handler {
+func newAPIHandler(cfg config, checks map[string]health.Check, lookup auth.LookupFunc, b *board.Board, x *search.Index, hub *live.Hub, programs *live.Programs, tg *telegram.Service, alarms *live.Alarms, idle *live.Idle, notables *live.Notables) http.Handler {
 	return httpapi.New(checks, lookup, b, x, hub, programs,
 		httpapi.WithGitHubSecret(cfg.GitHubSecret), httpapi.WithTelegram(tg.Handler()), httpapi.WithAlarms(alarms),
-		httpapi.WithNotables(notables))
+		httpapi.WithIdle(idle), httpapi.WithNotables(notables))
 }
 
 // rebuild loads the search model, then refills every workspace's search

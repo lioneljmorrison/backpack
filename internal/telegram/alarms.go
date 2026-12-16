@@ -10,8 +10,9 @@ import (
 
 // alarmKey is one agent's alarm of one kind — the same pair the tracker keys
 // its alarms under: an agent looping and silent at once holds two, one per
-// kind.
-type alarmKey struct{ kind, actor, agent string }
+// kind. The idle alarm has no agent and keys on its source instead, so two
+// idle sources of one program are two alarms here too.
+type alarmKey struct{ kind, actor, agent, source string }
 
 // alarmState is one alarm on its way to Telegram: the alarm itself, the
 // message's number and text once sent, and whether it cleared meanwhile.
@@ -34,7 +35,7 @@ func (s *Service) AlarmRaised(al live.Alarm) {
 	if s == nil {
 		return
 	}
-	k := alarmKey{al.Kind, al.Actor, al.AgentID}
+	k := alarmKey{al.Kind, al.Actor, al.AgentID, al.Source}
 	s.mu.Lock()
 	st := &alarmState{al: al}
 	s.alarms[k] = st
@@ -49,7 +50,7 @@ func (s *Service) AlarmCleared(al live.Alarm) {
 	if s == nil {
 		return
 	}
-	k := alarmKey{al.Kind, al.Actor, al.AgentID}
+	k := alarmKey{al.Kind, al.Actor, al.AgentID, al.Source}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st, ok := s.alarms[k]
@@ -92,17 +93,20 @@ func (s *Service) alarmSend(k alarmKey, st *alarmState) {
 // alarmStep makes one attempt at the alarm's message, and answers how long
 // to wait before trying again (0 for never). The story's title is read from
 // the board here, off the raise's callback: a story that is gone leaves the
-// alarm saying what is wrong without a title.
+// alarm saying what is wrong without a title. An alarm with no story — the
+// idle alarm — reads nothing and says what is wrong without one.
 func (s *Service) alarmStep(k alarmKey, st *alarmState, attempt int) time.Duration {
 	title := ""
-	st0, err := s.board.Story(st.al.Workspace, st.al.Story)
-	switch {
-	case err == nil:
-		title = st0.Title
-	default:
-		var be *board.Error
-		if !(errors.As(err, &be) && be.Kind == board.NotFound) {
-			return s.alarmFailed(k, st, "reading the alarm's story", err, attempt)
+	if st.al.Story != "" {
+		st0, err := s.board.Story(st.al.Workspace, st.al.Story)
+		switch {
+		case err == nil:
+			title = st0.Title
+		default:
+			var be *board.Error
+			if !(errors.As(err, &be) && be.Kind == board.NotFound) {
+				return s.alarmFailed(k, st, "reading the alarm's story", err, attempt)
+			}
 		}
 	}
 	text := alarmRender(title, st.al)
@@ -177,12 +181,19 @@ func (s *Service) dropAlarm(k alarmKey, st *alarmState) {
 }
 
 // alarmRender is the alarm as the person sees it: the story's title, the
-// agent and what is wrong. Nothing else of the board goes out; the edit that
-// shows it cleared appends its own line to what was sent.
+// agent — or, for the idle alarm that has none, the program and its source —
+// and what is wrong. Nothing else of the board goes out; the edit that shows
+// it cleared appends its own line to what was sent.
 func alarmRender(title string, al live.Alarm) string {
 	agent := al.Actor
 	if al.AgentID != "" {
 		agent += "/" + al.AgentID
+	}
+	if al.Source != "" {
+		if agent != "" {
+			agent += "/"
+		}
+		agent += al.Source
 	}
 	line := agent + ": " + al.Text
 	if title == "" {

@@ -26,6 +26,7 @@ type options struct {
 	githubSecret string
 	telegram     http.Handler
 	alarms       *live.Alarms
+	idle         *live.Idle
 	notables     *live.Notables
 }
 
@@ -42,6 +43,12 @@ func WithTelegram(h http.Handler) Option { return func(o *options) { o.telegram 
 // which the floor reads at load and the company feed opens with. Without it
 // the floor shows and counts no alarms.
 func WithAlarms(al *live.Alarms) Option { return func(o *options) { o.alarms = al } }
+
+// WithIdle gives the pages the idle-capacity tracker — the alarms raised
+// now for free sources left idle while work waits, which the floor counts
+// with the other alarms and the company feed opens with. Without it the
+// floor counts none of them.
+func WithIdle(i *live.Idle) Option { return func(o *options) { o.idle = i } }
 
 // WithNotables gives the pages the notables tracker — the company feed's
 // list of notable events, which the floor reads at load and the company
@@ -79,7 +86,7 @@ func New(checks map[string]health.Check, lookup auth.LookupFunc, b *board.Board,
 	mux.Handle("POST /v1/telegram", telegramRoute(o.telegram))
 	mux.Handle("/v1/", auth.Require(lookup)(v1))
 	mux.Handle("/mcp", auth.Require(lookup)(mcpserver.New(b, x)))
-	mux.Handle("/", web.New(lookup, b, x, hub, o.alarms, o.notables))
+	mux.Handle("/", web.New(lookup, b, x, hub, o.alarms, o.idle, o.notables))
 	return mux
 }
 

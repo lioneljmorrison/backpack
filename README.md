@@ -211,8 +211,12 @@ agent loops — a third try at one stage, or the same failure three times in
 a row — and clears when the stage changes or the story moves on. A third shows when a stage
 overruns — running past three times its usual length, the median over the last twenty
 completed stories' summaries — and clears when the stage changes or the story moves on.
+A fourth shows when free capacity sits idle: a source that is open and free while none
+of its agents holds a story, with a story waiting to be built somewhere, for 5 minutes;
+it clears when an agent takes a story or the source stops being free.
 With Telegram set up, each raised alarm also reaches you in your Telegram chat once —
-the story's title, the agent and what is wrong — and its message is edited to show the
+the story's title, the agent and what is wrong, the idle alarm naming the program and
+its source in place of a title — and its message is edited to show the
 alarm cleared.
 Above the desks, the header
 shows the company pulse — the lines per minute over the last minute — and the
