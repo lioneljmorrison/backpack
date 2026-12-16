@@ -187,7 +187,8 @@ const a1 = (o) => state(Object.assign({ agent_id: "a1", colour: "#123456", model
 
 // shoulder builds one panel as the floor page renders it: a section per
 // desk, holding its lines oldest at the top in the scrolling area. An
-// empty texts array is a story with no lines, which has no line area.
+// empty texts array is a story with no lines, which the page renders as
+// the "No lines yet." note in place of the area.
 function shoulder(agent, ws, story, texts) {
   const sec = new El("section");
   sec.className = "shoulder";
@@ -212,6 +213,11 @@ function shoulder(agent, ws, story, texts) {
       lines.appendChild(p);
     }
     sec.appendChild(lines);
+  } else {
+    const empty = new El("p");
+    empty.className = "wl-empty muted";
+    empty.textContent = "No lines yet.";
+    sec.appendChild(empty);
   }
   sections.push(sec);
   return sec;
@@ -371,7 +377,9 @@ async function panelScenario() {
 // the story's lines route, a new line appears at the bottom, the view stays
 // at the bottom unless the reader has scrolled up, an alarm on the desk leaves
 // the panel's lines be, and a dropped route reconnects and fills the gap from
-// the read route. It is the one scenario that waits: the gap fill is a fetch.
+// the read route. A story the page rendered with no lines builds the area as
+// the first line arrives — live, from a reconnect's fill, or both together.
+// It is the one scenario that waits: the gap fill is a fetch.
 async function liveScenario() {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -459,6 +467,82 @@ async function liveScenario() {
   check(wlText(5) === "sixth", "the gap's newest line is " + wlText(5));
   check(lines.scrollTop === lines.scrollHeight,
     "the panel did not stay at the bottom after the gap fill: " + lines.scrollTop + " of " + lines.scrollHeight);
+
+  // The first lines. A story the page rendered with no lines has the
+  // "No lines yet." note; the panel builds the line area in the note's
+  // place as lines arrive — live, from a reconnect's fill, or both
+  // together. emptyPanel opens one such story's panel.
+  const emptyPanel = (id, story) => {
+    const s = shoulder(id, "demo", story, []);
+    emit("agent", state({ agent_id: id, name: id, role: "agent", workspace: "demo",
+      workspace_name: "Demo", story: story, story_title: story, stage: "plan", try: 1, at: iso(fakeNow) }));
+    const d = deskOf(id);
+    if (!d) { check(false, "the update built no desk for " + id); return null; }
+    check(s.querySelector(".wl-empty") !== null, "the empty story's panel holds no note");
+    fire(d, "click", { target: d.querySelector(".heard") });
+    check(s.hidden === false, "clicking " + id + "'s desk did not open its panel");
+    return s;
+  };
+  // lineText is one line's text in an area, or a marker when it is not
+  // there, so a missing line fails the check cleanly rather than crashing.
+  const lineText = (s, i) => {
+    const l = s.querySelector(".shoulder-lines");
+    const c = l && l.children[i];
+    return c && c.children && c.children[1] ? c.children[1].textContent : "(no line " + i + ")";
+  };
+
+  // The first live line builds the area in the note's place: the line
+  // appears, newest at the bottom, and the note is gone.
+  const sA = emptyPanel("a2", "S-2");
+  if (sA) {
+    fireLine("line", { agent_id: "a2", kind: "step", text: "first work line", at: "2026-12-15T11:00:00Z" });
+    const areas = sA.children.filter((c) => c.className === "shoulder-lines").length;
+    check(areas === 1, "the first line left " + areas + " line areas, want 1");
+    check(sA.querySelector(".wl-empty") === null, "the first line left the note behind");
+    check(lineText(sA, 0) === "first work line", "the first line is not on the panel: " + lineText(sA, 0));
+    check(lineText(sA, 1) === "(no line 1)", "the first line's panel holds more than the line: " + lineText(sA, 1));
+    check(sA.hidden === false && sec.hidden === true, "opening the empty panel closed a1's");
+  }
+
+  // A reconnect's gap fill builds the area too when the story had no
+  // lines at render: the fill's lines are the area's, oldest first.
+  const sB = emptyPanel("a3", "S-3");
+  if (sB) {
+    fireLine("error");
+    pageJson = JSON.stringify({ lines: [
+      { agent_id: "a3", kind: "step", text: "second", at: "2026-12-15T12:01:00Z" },
+      { agent_id: "a3", kind: "step", text: "first", at: "2026-12-15T12:00:00Z" },
+    ]});
+    fireLine("open");
+    await sleep(20);
+    check(sB.querySelector(".shoulder-lines") !== null, "the gap fill did not build a line area");
+    check(sB.querySelector(".wl-empty") === null, "the gap fill left the note behind");
+    check(lineText(sB, 0) === "first", "the filled area is not oldest first: " + lineText(sB, 0));
+    check(lineText(sB, 1) === "second", "the filled area's newest line is " + lineText(sB, 1));
+  }
+
+  // The first line and a gap fill answering together: one area, no
+  // duplicates. The line builds the area while the fill is in flight; the
+  // fill anchors on the line it has and adds only what is newer. The page
+  // fetch answers in microtasks, so the line fired after "open" lands
+  // before the fill's answer does.
+  const sC = emptyPanel("a4", "S-4");
+  if (sC) {
+    fireLine("error");
+    pageJson = JSON.stringify({ lines: [
+      { agent_id: "a4", kind: "step", text: "newer", at: "2026-12-15T13:01:00Z" },
+      { agent_id: "a4", kind: "step", text: "live", at: "2026-12-15T13:00:00Z" },
+    ]});
+    fireLine("open");
+    fireLine("line", { agent_id: "a4", kind: "step", text: "live", at: "2026-12-15T13:00:00Z" });
+    await sleep(20);
+    const areas = sC.children.filter((c) => c.className === "shoulder-lines").length;
+    check(areas === 1, "the race left " + areas + " line areas, want 1");
+    check(sC.querySelector(".wl-empty") === null, "the race left the note behind");
+    check(lineText(sC, 0) === "live", "the race is not oldest first: " + lineText(sC, 0));
+    check(lineText(sC, 1) === "newer", "the race did not add the newer line: " + lineText(sC, 1));
+    check(lineText(sC, 2) === "(no line 2)", "the race duplicated a line: " + lineText(sC, 2));
+  }
 }
 
 // alarmScenario checks the alarm: an alarm event raises the alarm on its
@@ -791,7 +875,10 @@ func TestTheFloorScriptOpensThePanelAndLoadsEarlierLines(t *testing.T) {
 // Opening a desk's panel subscribes to the story's lines route: a new line
 // appears at the bottom and the view stays at the bottom unless the reader
 // has scrolled up, an alarm on the desk leaves the panel's lines be, and a
-// dropped route reconnects and fills the gap from the read route.
+// dropped route reconnects and fills the gap from the read route. A story
+// the page rendered with no lines builds the line area as the first line
+// arrives — live, from a reconnect's fill, or both together without
+// duplicates.
 func TestTheFloorScriptUpdatesThePanelLive(t *testing.T) {
 	runFloorHarness(t, "live")
 }
