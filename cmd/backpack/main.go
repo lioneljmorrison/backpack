@@ -335,16 +335,19 @@ func serve(cfg config) error {
 	// second alarm when an agent loops — three tries at one stage, or the
 	// same failure three times in a row — which stands while the story is
 	// in progress or in review, so it is told both rules: in progress for
-	// the silence, in flight (in progress or in review) for the loop. In
-	// memory only: after a restart the alarms are worked out again as lines
-	// arrive, and the loop count starts afresh.
+	// the silence, in flight (in progress or in review) for the loop. A
+	// third alarm raises when a stage overruns — three times its median
+	// length over the recent completed stories' summaries, read from the
+	// board when the stage starts. In memory only: after a restart the
+	// alarms are worked out again as lines arrive, the loop count starts
+	// afresh, and the summaries are read again from the graph.
 	alarms := live.NewAlarms(func(ws, id string) bool {
 		st, err := b.Story(ws, id)
 		return err == nil && st.ID != "" && st.Status == board.InProgress
 	}, func(ws, id string) bool {
 		st, err := b.Story(ws, id)
 		return err == nil && st.ID != "" && (st.Status == board.InProgress || st.Status == board.InReview)
-	}, hub.PublishAlarm, hub.PublishAlarm, live.SilentAfter)
+	}, hub.PublishAlarm, hub.PublishAlarm, live.SilentAfter, b.CompletedStageTimes)
 	b.OnChange(func(c board.Change) {
 		hub.Publish(c)
 		x.Report(c)

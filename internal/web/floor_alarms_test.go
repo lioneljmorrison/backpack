@@ -40,7 +40,7 @@ func alarmSite(t *testing.T, after time.Duration) (http.Handler, *board.Board) {
 	}, func(ws, id string) bool {
 		s, err := b.Story(ws, id)
 		return err == nil && s.ID != "" && (s.Status == board.InProgress || s.Status == board.InReview)
-	}, hub.PublishAlarm, hub.PublishAlarm, after)
+	}, hub.PublishAlarm, hub.PublishAlarm, after, b.CompletedStageTimes)
 	b.OnChange(func(c board.Change) {
 		hub.Publish(c)
 		alarms.Changed(c)

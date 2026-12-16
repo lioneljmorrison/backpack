@@ -26,6 +26,11 @@ const AlarmKindSilent = "silent"
 // row.
 const AlarmKindLoop = "loop"
 
+// AlarmKindOverrun is the kind of the alarm a stage running past three
+// times its usual length raises: the stage is trouble even while lines
+// flow.
+const AlarmKindOverrun = "overrun"
+
 // silentText is what the alarm says on the desk.
 const silentText = "no line for 2 minutes"
 
@@ -35,6 +40,14 @@ const loopThreshold = 3
 
 // loopFailText is what the failure alarm says on the desk.
 const loopFailText = "same failure 3 times in a row"
+
+// overrunFactor is how many times a stage's median length over the recent
+// summaries its overrun alarm reads as trouble. It is not configurable.
+const overrunFactor = 3
+
+// overrunMinSummaries is how many summaries carrying stage times must exist
+// before a stage can overrun: no history yet means no alarm.
+const overrunMinSummaries = 5
 
 // Alarm is one agent's alarm, as the floor's desk shows it, the header counts
 // it and the company feed carries it: the kind, the agent (a program's
@@ -88,6 +101,19 @@ type alarmEntry struct {
 	since     string
 }
 
+// overrunEntry is one running stage: the workspace, story and stage it runs
+// on, the time the stage's first line was kept (the alarm's since), and the
+// timer itself — nil until the stage's history read arms it, nil again once
+// it has fired, and nil for good when the history is not enough: a stage
+// with no history enough runs unarmed, and the entry stays on record so a
+// line within the stage is told from a fresh stage.
+type overrunEntry struct {
+	t         *time.Timer
+	ws, story string
+	stage     string
+	since     string
+}
+
 // Alarms raises an alarm when an agent goes silent on a story in progress:
 // one timer per agent, armed by each accepted batch of work lines and reset
 // by each line, like the give-back timer. There is no polling: the timer is
@@ -99,39 +125,64 @@ type alarmEntry struct {
 // It raises a second alarm when an agent loops: three or more tries at one
 // stage, or the same failure text three times in a row, counted per agent
 // from the lines themselves — no clock. The loop alarm clears when the stage
-// changes or the story leaves in progress and in review. One agent can hold
-// one alarm of each kind at once. Everything is in memory: after a restart
-// the alarms are worked out again as lines arrive, and the loop count starts
-// afresh.
+// changes or the story leaves in progress and in review.
+//
+// It raises a third alarm when a stage overruns: one timer per running
+// stage, armed at three times the stage's median length over the recent
+// completed stories' summaries, read from the board in the stage's own
+// goroutine — the line's callback must never call back into the board. The
+// stage's clock starts at its first line on the story: a retry of the stage
+// does not restart it, and a line within it does not reset it. With no
+// history enough — fewer than five summaries carrying stage times, or none
+// for the stage — the stage runs unarmed and the alarm never raises. The
+// overrun alarm clears when the stage changes, when the story leaves in
+// progress (a story that has moved on is no longer running a stage), and
+// when the agent's lines move to another story. One agent can hold one alarm
+// of each kind at once. Everything is in memory: after a restart the alarms
+// are worked out again as lines arrive, the loop count starts afresh, and
+// the summaries are read again from the graph, so the history needs no
+// remembering.
 type Alarms struct {
 	inProgress func(ws, id string) bool
 	inFlight   func(ws, id string) bool
 	raise      func(Alarm)
 	clear      func(Alarm)
 	after      time.Duration
+	// stageTimes answers the stage times of the workspace's recent completed
+	// stories' summaries, newest first; a read that fails is no history.
+	stageTimes func(ws string) ([]map[string]time.Duration, error)
 
-	mu     sync.Mutex
-	timers map[alarmKey]*alarmEntry
-	alarms map[raisedKey]Alarm
-	loops  map[alarmKey]*loopState
-	closed bool
+	mu          sync.Mutex
+	timers      map[alarmKey]*alarmEntry
+	stageTimers map[alarmKey]*overrunEntry
+	alarms      map[raisedKey]Alarm
+	loops       map[alarmKey]*loopState
+	closed      bool
 }
 
 // NewAlarms returns a tracker that raises its alarm after, reports whether
 // a story is in progress through inProgress and whether it is in flight —
-// in progress or in review — through inFlight, and tells raise and clear
-// about each alarm as it is raised and cleared. The callbacks publish; they
-// are never called while the tracker's lock is held.
-func NewAlarms(inProgress, inFlight func(ws, id string) bool, raise, clear func(Alarm), after time.Duration) *Alarms {
+// in progress or in review — through inFlight, tells raise and clear about
+// each alarm as it is raised and cleared, and reads the recent completed
+// stories' stage times through stageTimes when a stage starts, to arm its
+// overrun clock. The callbacks publish; they are never called while the
+// tracker's lock is held.
+func NewAlarms(inProgress, inFlight func(ws, id string) bool, raise, clear func(Alarm), after time.Duration,
+	stageTimes func(ws string) ([]map[string]time.Duration, error)) *Alarms {
 	return &Alarms{inProgress: inProgress, inFlight: inFlight, raise: raise, clear: clear, after: after,
-		timers: map[alarmKey]*alarmEntry{}, alarms: map[raisedKey]Alarm{}, loops: map[alarmKey]*loopState{}}
+		stageTimes: stageTimes,
+		timers:     map[alarmKey]*alarmEntry{}, stageTimers: map[alarmKey]*overrunEntry{},
+		alarms: map[raisedKey]Alarm{}, loops: map[alarmKey]*loopState{}}
 }
 
 // Lines tells the tracker about one accepted batch of work lines: every
 // agent the batch touched has its raised alarm cleared and its silence timer
 // reset — the silence begins at the agent's last line of the batch — and
-// each line is then run through the agent's loop count. A line always names
-// the story it is kept for, so an agent with no story never alarms.
+// each line is then run through the agent's loop count and its running
+// stage's overrun clock. A line always names the story it is kept for, so an
+// agent with no story never alarms. The board is not read here: the line's
+// callback must never call back into the board, so a stage that starts has
+// its history read in the goroutine armOverrun starts.
 func (a *Alarms) Lines(ws, id string, lines []board.WorkLine) {
 	if a == nil || len(lines) == 0 {
 		return
@@ -151,14 +202,18 @@ func (a *Alarms) Lines(ws, id string, lines []board.WorkLine) {
 	for _, l := range lines {
 		a.loopLine(ws, id, l)
 	}
+	for _, l := range lines {
+		a.overrunLine(ws, id, l)
+	}
 }
 
 // Changed clears the alarms of a story that has left them: a move out of
 // progress — to review, to the backlog by a take back or a give-back, or by
-// completing — ends the silence that matters, and the loop alarm stands
-// through review, clearing when the story leaves in progress and in review.
-// A story the alarm still stands for keeps its alarm. The board is read
-// without the lock.
+// completing — ends the silence that matters and the overrun that runs on
+// it (a story that has moved on is no longer running a stage), while the
+// loop alarm stands through review, clearing when the story leaves in
+// progress and in review. A story the alarm still stands for keeps its
+// alarm. The board is read without the lock.
 func (a *Alarms) Changed(c board.Change) {
 	if a == nil || c.Kind != board.KindStory {
 		return
@@ -238,6 +293,12 @@ func (a *Alarms) Close() {
 	for k := range a.timers {
 		a.timers[k].t.Stop()
 		delete(a.timers, k)
+	}
+	for k, e := range a.stageTimers {
+		if e.t != nil {
+			e.t.Stop()
+		}
+		delete(a.stageTimers, k)
 	}
 }
 
@@ -382,4 +443,140 @@ func (a *Alarms) loopLine(ws, id string, l board.WorkLine) {
 	if hasRaised {
 		a.raise(raised)
 	}
+}
+
+// overrunLine runs one stage line past the agent's running stage. A stage
+// line at a different stage — or at the same stage on another story — ends
+// the running stage: a raised overrun alarm clears, the stage's timer stops
+// and the fresh stage starts its own clock from its first line. A line at
+// the stage already running leaves the clock alone: the stage keeps running,
+// however many lines it posts, and a retry of it does not restart it. The
+// board is not read here — the line's callback must never call back into
+// the board — the fresh stage's history is read in the goroutine armOverrun
+// starts.
+func (a *Alarms) overrunLine(ws, id string, l board.WorkLine) {
+	if l.Kind != "stage" {
+		return
+	}
+	k := alarmKey{l.Actor, l.AgentID}
+	a.mu.Lock()
+	if a.closed {
+		a.mu.Unlock()
+		return
+	}
+	if e, ok := a.stageTimers[k]; ok && e.story == id && e.stage == l.Stage {
+		a.mu.Unlock()
+		return // the running stage posts on: its clock and alarm are its own
+	}
+	rk := raisedKey{AlarmKindOverrun, k.actor, k.agent}
+	var cleared []Alarm
+	if al, ok := a.alarms[rk]; ok {
+		delete(a.alarms, rk)
+		al.Cleared = true
+		cleared = append(cleared, al)
+	}
+	if e, ok := a.stageTimers[k]; ok && e.t != nil {
+		e.t.Stop()
+	}
+	e := &overrunEntry{ws: ws, story: id, stage: l.Stage, since: l.At}
+	a.stageTimers[k] = e
+	a.mu.Unlock()
+	for _, al := range cleared {
+		a.clear(al)
+	}
+	go a.armOverrun(k, e)
+}
+
+// armOverrun reads the recent completed stories' summaries and arms e's
+// timer at three times the stage's median length: when it fires, the stage
+// has run that long. The read happens in this goroutine, off the line's
+// callback, which must never call back into the board. With no history
+// enough, or a read that fails, no timer is armed: the stage runs unarmed
+// and the alarm never raises. A stage that has changed, or a server that has
+// stopped, meanwhile leaves the entry stale and arms nothing.
+func (a *Alarms) armOverrun(k alarmKey, e *overrunEntry) {
+	summaries, err := a.stageTimes(e.ws)
+	if err != nil {
+		summaries = nil // a read that fails is no history
+	}
+	limit, ok := overrunLimit(summaries, e.stage)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.closed || a.stageTimers[k] != e {
+		return // the stage changed, or the server stopped, meanwhile
+	}
+	if !ok {
+		return // no history enough: the stage runs unarmed until it changes
+	}
+	e.t = time.AfterFunc(limit, func() { a.overrunFire(k, e) })
+}
+
+// overrunFire raises the stage's overrun alarm, if e is still the running
+// stage's entry: one stopped as it fired, or replaced by a fresh stage, is
+// stale and does nothing. The alarm has had its one raising whether or not
+// it raises — the stage runs on, and a fresh alarm comes with a fresh stage.
+// The board is read without the lock: the alarm raises only while the story
+// is in progress, for a story that has moved on is no longer running a
+// stage. The stage has run three times its median by construction — the
+// timer was armed at that length — so the fire only checks the alarm still
+// stands.
+func (a *Alarms) overrunFire(k alarmKey, e *overrunEntry) {
+	a.mu.Lock()
+	if a.closed || a.stageTimers[k] != e {
+		a.mu.Unlock()
+		return
+	}
+	e.t = nil
+	a.mu.Unlock()
+
+	if !a.inProgress(e.ws, e.story) {
+		return // the story moved on: the stage is no longer running
+	}
+	a.mu.Lock()
+	if a.closed || a.stageTimers[k] != e {
+		a.mu.Unlock()
+		return // a fresh stage arrived meanwhile: its own clock speaks
+	}
+	al := Alarm{Kind: AlarmKindOverrun, Actor: k.actor, AgentID: k.agent,
+		Workspace: e.ws, Story: e.story, Since: e.since,
+		Text: fmt.Sprintf("%s running more than %d times its usual length", e.stage, overrunFactor)}
+	a.alarms[raisedKey{AlarmKindOverrun, k.actor, k.agent}] = al
+	a.mu.Unlock()
+	a.raise(al)
+}
+
+// overrunLimit answers how long a stage may run before its overrun alarm:
+// three times the median of the stage's lengths over the summaries that
+// carry stage times. ok is false with fewer than overrunMinSummaries such
+// summaries, or none for the stage: no history enough, no alarm.
+func overrunLimit(summaries []map[string]time.Duration, stage string) (time.Duration, bool) {
+	counted := 0
+	var ds []time.Duration
+	for _, m := range summaries {
+		if len(m) == 0 {
+			continue // a summary without stage times is skipped
+		}
+		counted++
+		if d, ok := m[stage]; ok {
+			ds = append(ds, d)
+		}
+	}
+	if counted < overrunMinSummaries || len(ds) == 0 {
+		return 0, false
+	}
+	return overrunFactor * median(ds), true
+}
+
+// median answers the middle of ds, or the mean of the two middles when the
+// count is even. ds need not be sorted; an empty ds answers 0.
+func median(ds []time.Duration) time.Duration {
+	s := slices.Clone(ds)
+	slices.Sort(s)
+	if len(s) == 0 {
+		return 0
+	}
+	if len(s)%2 == 1 {
+		return s[len(s)/2]
+	}
+	return (s[len(s)/2-1] + s[len(s)/2]) / 2
 }
