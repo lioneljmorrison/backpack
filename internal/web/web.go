@@ -38,6 +38,9 @@ type site struct {
 	// alarms holds the alarms raised now, in memory; nil when alarms are
 	// off, and every read of it is then empty.
 	alarms *live.Alarms
+	// idle holds the idle-capacity alarms raised now, in memory; nil keeps
+	// the pages as they are, as alarms does.
+	idle *live.Idle
 	// notables holds the company feed's list of notable events, in memory;
 	// nil keeps the pages' feed band as it is, empty.
 	notables *live.Notables
@@ -63,13 +66,13 @@ type page struct {
 
 // New returns the pages. Only /sign-in and /static/ are open without a
 // token. Pages that watch the board hear of its changes from hub; the floor
-// reads the alarms raised now from alarms, and the company feed's list of
-// notable events from notables; either may be nil, and the pages stay as
-// they are.
-func New(lookup auth.LookupFunc, b *board.Board, x *search.Index, hub *live.Hub, alarms *live.Alarms, notables *live.Notables) http.Handler {
+// reads the alarms raised now from alarms and the idle-capacity alarms from
+// idle, and the company feed's list of notable events from notables; any may
+// be nil, and the pages stay as they are.
+func New(lookup auth.LookupFunc, b *board.Board, x *search.Index, hub *live.Hub, alarms *live.Alarms, idle *live.Idle, notables *live.Notables) http.Handler {
 	static, _ := fs.Sub(files, "static")
 	assets := newAssets(static)
-	s := &site{lookup: lookup, board: b, search: x, live: hub, alarms: alarms, notables: notables, pages: parse(assets)}
+	s := &site{lookup: lookup, board: b, search: x, live: hub, alarms: alarms, idle: idle, notables: notables, pages: parse(assets)}
 
 	signedIn := http.NewServeMux()
 	signedIn.HandleFunc("GET /{$}", s.floor)

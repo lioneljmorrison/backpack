@@ -26,7 +26,7 @@ func payrollSite(t *testing.T) (http.Handler, *board.Board, *falkordb.FalkorDB, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(known, b, nil, nil, nil, nil), b, db, prefix
+	return New(known, b, nil, nil, nil, nil, nil), b, db, prefix
 }
 
 // setSources fails the test on a board refusal.

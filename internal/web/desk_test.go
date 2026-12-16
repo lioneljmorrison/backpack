@@ -29,7 +29,7 @@ func deskSite(t *testing.T) (http.Handler, *board.Board, *falkordb.FalkorDB, str
 	for _, ws := range []board.Workspace{{Slug: "demo", Name: "Demo"}, {Slug: "other", Name: "Other project"}} {
 		must[board.Workspace](t)(b.CreateWorkspace("tester", ws))
 	}
-	return New(known, b, nil, nil, nil, nil), b, db, prefix
+	return New(known, b, nil, nil, nil, nil, nil), b, db, prefix
 }
 
 // waitAt sets a story's time directly, as a fixture: "q_at" is when its
@@ -197,7 +197,7 @@ func TestTheDeskLeavesOutAWorkspaceBeingJoined(t *testing.T) {
 		t.Fatal(err)
 	}
 	falkortest.MarkEntry(t, db, prefix+"system", "demo-api", map[string]any{"joining": "demo"})
-	h := New(known, b, nil, nil, nil, nil)
+	h := New(known, b, nil, nil, nil, nil, nil)
 	page := get(h, "/desk", "bp_good")
 	if page.Code != 200 {
 		t.Fatalf("the page failed because of a forbidden workspace: %d %s", page.Code, page.Body)

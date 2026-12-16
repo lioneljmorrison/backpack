@@ -137,7 +137,9 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	counts.Alarms = len(raised)
+	// The idle alarms count too: they are alarms the floor shows, even
+	// though they attach to no desk.
+	counts.Alarms = len(raised) + len(s.idle.List())
 	// The company feed's band: the notable events as the tracker words
 	// them, with the workspace by name for the link — the slug when the
 	// name is not known.
