@@ -99,6 +99,37 @@ paths:
                     items: { $ref: "#/components/schemas/ProgramStaff" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/programs/sources:
+    put:
+      operationId: put_program_sources
+      summary: Replace the calling program's source readings
+      description: >-
+        The token's actor names the program whose whole list of source
+        readings is replaced in one write. Sources left out of the new list
+        are removed; an empty array clears the list while the program stays
+        listed. The board sets the time read from its own clock; a
+        client-sent read_at or actor member is an unknown-field refusal.
+        Every agent named in a source must be on the program's current staff
+        roster; an absent or empty roster refuses any named agent. Membership
+        is checked at receipt only, so stored readings are never revalidated
+        when the roster changes later. A refused request leaves the previous
+        list intact. An empty body and content after the sources object are
+        refused with 400. Object members are read in order: a repeated member
+        name, at any level, is a 400 naming that field rather than the later
+        value silently winning; a value that fails to parse after its name is
+        also blamed on that field. There is no read-back route: the readings
+        are read board-side.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SourceRequest" }
+      responses:
+        "204":
+          description: The readings were replaced; no body is returned
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /mcp:
     post:
       operationId: call_mcp
@@ -2702,6 +2733,107 @@ components:
         staff:
           type: array
           items: { $ref: "#/components/schemas/Agent" }
+    SourceRequest:
+      type: object
+      required: [sources]
+      additionalProperties: false
+      description: >-
+        A program's whole list of source readings; unknown fields, nulls and
+        repeated member names are refused, each naming the offending field.
+      properties:
+        sources:
+          type: array
+          description: >-
+            The program's sources, each with a unique name; an empty array
+            clears the list while the program stays listed.
+          items: { $ref: "#/components/schemas/Source" }
+    Source:
+      type: object
+      required: [name, state, reason, free, agents, windows]
+      additionalProperties: false
+      description: >-
+        One of a program's sources; all six members are required. Text
+        follows the board's plain-text rule: printable Unicode characters and
+        horizontal tabs are allowed, while controls such as NUL and
+        non-printable Unicode characters such as U+2028 are rejected. Text is
+        kept exactly as supplied and pages escape it before display. Members
+        are read in order and a repeated name is refused (400) naming the
+        field, never overwritten by the later value.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 40
+          pattern: '^[^\r\n]+$'
+          description: >-
+            Unique across the list, nonempty and one line, of at most 40
+            Unicode code points.
+          example: boiler-one
+        state:
+          type: string
+          enum: [open, closed, standby]
+          description: How the source stands.
+          example: open
+        reason:
+          type: string
+          description: >-
+            Present but may be empty; one line of plain text, with no cap
+            beyond the request body's.
+          example: between shifts
+        free:
+          type: boolean
+          description: Whether the source is free; always returned, including when false.
+        agents:
+          type: array
+          description: >-
+            Ids of the program's staff agents watching the source; may be
+            empty, unique within the source, and each must be on the
+            program's current roster.
+          items: { type: string }
+        windows:
+          type: array
+          description: >-
+            The source's reading windows; may be empty, names unique within
+            the source.
+          items: { $ref: "#/components/schemas/SourceWindow" }
+    SourceWindow:
+      type: object
+      required: [name, share, reset_at, length, stop]
+      additionalProperties: false
+      description: >-
+        One reading window of a source; all five members are required. The
+        text rules are the source name's.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 40
+          pattern: '^[^\r\n]+$'
+          description: Unique within the source, nonempty and one line, of at most 40 Unicode code points.
+          example: morning
+        share:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: The share of the source this window covers, 0 to 100 inclusive.
+          example: 40
+        reset_at:
+          type: string
+          format: date-time
+          description: When the window resets, in RFC 3339.
+          example: "2026-12-16T08:00:00Z"
+        length:
+          type: string
+          description: >-
+            How long the window runs: a positive Go duration such as "5h",
+            "90m" or "18000s".
+          example: 5h
+        stop:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: The stop the window is read against, 0 to 100 inclusive.
+          example: 80
     Error:
       type: object
       required: [error]

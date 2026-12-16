@@ -641,6 +641,31 @@ through a hold and a return to the backlog, and a later merge into main
 or a release brings no second summary. Work lines are for watching; the
 board and the log are the record.
 
+**Programs report what each source has left** (2026-12-16, S-143). A program
+now sends its whole current list of sources with `PUT /v1/programs/sources
+{sources: [...]}` and its own token; each source has a `name`, a `state`
+(`open`, `closed` or `standby`), a one-line `reason`, whether it is `free`,
+the `agents` watching it and its `windows` — each window a `name`, a `share`,
+a `reset_at`, a `length` and a `stop`. Sending again replaces the whole list,
+and a source left out is gone; an empty list is kept, and the program is
+still listed. Validation: names nonempty, one line, at most 40 characters and
+unique; agents must be ids on the program's current staff roster — an absent
+or empty roster refuses any named agent, the same rule the work lines use —
+and membership is checked at receipt only, so stored readings are never
+revalidated when the roster changes later; share and stop run 0 to 100;
+`reset_at` is RFC 3339; `length` is a positive duration. A missing, null or
+unknown member, a repeated member name, text that is not valid UTF-8 (or an
+unpaired `\u` surrogate escape) and anything after the object are refused
+with a 400
+naming the field where there is one, and the saved list is left as it was.
+The board sets the time read from its own clock, and a client-sent `read_at`
+or `actor` is refused. Each program's readings are one node in the system
+graph, under its actor, so they survive a restart and span workspaces. It is
+HTTP only: no MCP tool, and no read-back route yet — the readings are read
+board-side. These sources are the program's own, not the sources a workspace
+join merges. Pace, the per-source card page and the idle-capacity alarm are
+not built yet.
+
 ## How it will be built
 
 - **A Go service with three ways in:** an **MCP server** for AI agents, an
@@ -1703,6 +1728,7 @@ GET  /v1/workspaces/{ws}/attachments/{aid}           the bytes, locked down (see
 GET  /v1/workspaces/{ws}/search?q=[&story=]          stories, ideas and phases by keyword and meaning; story looks near it first
 POST /v1/workspaces/{ws}/batch                       1–100 POST/PATCH/DELETE requests, each sent to its own route
 GET  /v1/programs/staff                              every program's staff roster; PUT replaces the caller's own
+PUT  /v1/programs/sources                            replaces the calling program's source readings; 204
 ```
 
 Auth: `Authorization: Bearer <token>`. Tokens (`bp_` + 32 random bytes) are
