@@ -63,9 +63,13 @@ def main():
         fail("set BACKPACK_TOKEN to a token from `make token ACTOR=<name>`")
 
     # The fixture: the calling program's own roster, and a workspace of its
-    # own with a story it holds.
+    # own with a story it holds. The API's Agent schema requires all six
+    # fields; the colour is a six-digit hex so the floor's own validation
+    # accepts it on the desk.
     status, _ = api("PUT", "/v1/programs/staff",
-                    {"staff": [{"id": AGENT, "name": AGENT_NAME, "role": "agent"}]})
+                    {"staff": [{"id": AGENT, "name": AGENT_NAME, "role": "agent",
+                                "model": "pw-model", "colour": "#6A38E0",
+                                "answers_chat": False}]})
     if status != 204:
         fail("setting the test roster answered %d, want 204" % status)
     status, _ = api("POST", "/v1/workspaces", {"slug": WS, "name": "Playwright floor live"})
