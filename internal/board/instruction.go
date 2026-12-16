@@ -147,7 +147,9 @@ func (b *Board) Instruct(ws, actor, id string, n NewInstruction) (_ *Instruction
 				WHEN s.taken_by IS NULL THEN 'held'
 			END AS violation
 		WITH w, s, from, holder, ln, seq, violation,
-			[(s)-[:INSTRUCTION]->(i:Instruction) WHERE i.kind IN ['pause', 'resume'] | i] AS superseded
+			CASE WHEN $kind IN ['pause', 'resume']
+				THEN [(s)-[:INSTRUCTION]->(i:Instruction) WHERE i.kind IN ['pause', 'resume'] | i]
+				ELSE [] END AS superseded
 		FOREACH (_ IN CASE WHEN violation IS NULL THEN [1] ELSE [] END |
 			FOREACH (old IN superseded | DELETE old)
 			SET w.next_log = ln + 1, w.next_instruction = seq + 1

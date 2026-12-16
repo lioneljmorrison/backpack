@@ -96,6 +96,29 @@ func TestNudgesStackInPostOrder(t *testing.T) {
 	}
 }
 
+// A nudge or a reassign stacks on top of an open pause or resume: only a
+// newer pause or resume replaces the open one, so posting a nudge while a
+// pause stands leaves both open, in post order.
+func TestANudgeAndReassignLeaveAnOpenPauseAlone(t *testing.T) {
+	b := newWorkspace(t)
+	if err := b.SetStaff("prog", []board.Agent{{ID: "a2", Name: "Two", Role: "agent"}}); err != nil {
+		t.Fatal(err)
+	}
+	s := heldStory(t, b, "prog")
+	instruct(t, b, s.ID, board.NewInstruction{Kind: "pause"})
+	instruct(t, b, s.ID, board.NewInstruction{Kind: "nudge", Text: "wrap up"})
+	wantOpen(t, b, s.ID, "pause", "nudge")
+	instruct(t, b, s.ID, board.NewInstruction{Kind: "reassign", Agent: "a2"})
+	wantOpen(t, b, s.ID, "pause", "nudge", "reassign")
+	// The replacement rules still hold alongside: a newer resume replaces the
+	// open pause and leaves the stacked nudge and reassign standing, then a
+	// newer pause replaces the resume in turn.
+	instruct(t, b, s.ID, board.NewInstruction{Kind: "resume"})
+	wantOpen(t, b, s.ID, "nudge", "reassign", "resume")
+	instruct(t, b, s.ID, board.NewInstruction{Kind: "pause"})
+	wantOpen(t, b, s.ID, "nudge", "reassign", "pause")
+}
+
 func TestReassignNamesAnAgentOfTheHolder(t *testing.T) {
 	b := newWorkspace(t)
 	if err := b.SetStaff("prog", []board.Agent{{ID: "a2", Name: "Two", Role: "agent"}}); err != nil {
