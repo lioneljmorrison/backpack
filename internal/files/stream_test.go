@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // shortWriter writes only part of what it is given, and says nothing is wrong.
@@ -322,6 +324,185 @@ func TestABrokenRecordIsAnError(t *testing.T) {
 	}
 	if _, err := s.ReadStreamRecord("demo", "S-1"); err == nil {
 		t.Fatal("a broken record answered a count")
+	}
+}
+
+// --- S-150: a batch posted at the same time as a trim is never lost ---
+
+// trimWait bounds how long a test waits for a second append that must be
+// held: with the lock in place the second poster provably cannot finish
+// until the paused append is released, so the wait is structural.
+const trimWait = 500 * time.Millisecond
+
+// pauseAt answers a hook that blocks its FIRST caller until release is
+// closed: it closes paused when it arrives, then waits. Later callers pass
+// straight through — including ones that arrive while the first is still
+// blocked — so only one append is held at the hook's moment. (sync.Once
+// would not do: its Do blocks concurrent callers until the first returns.)
+func pauseAt(paused, release chan struct{}) func() {
+	var mu sync.Mutex
+	first := true
+	return func() {
+		mu.Lock()
+		if !first {
+			mu.Unlock()
+			return
+		}
+		first = false
+		mu.Unlock()
+		close(paused)
+		<-release
+	}
+}
+
+// doneWithin answers whether done was closed within d.
+func doneWithin(done <-chan struct{}, d time.Duration) bool {
+	select {
+	case <-done:
+		return true
+	case <-time.After(d):
+		return false
+	}
+}
+
+func TestABatchPostedDuringATrimIsNeverLost(t *testing.T) {
+	s, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const size = 1024
+	// 1023 lines sit under the cap; the first append's two lines push the
+	// file past it, so its trim reads the file and decides to trim.
+	if err := s.AppendWorkLines("demo", "S-1", streamBatchOf(size, 0, 1023)); err != nil {
+		t.Fatal(err)
+	}
+	paused := make(chan struct{})
+	release := make(chan struct{})
+	s.trimHook = pauseAt(paused, release)
+
+	errA := make(chan error, 1)
+	go func() { errA <- s.AppendWorkLines("demo", "S-1", streamBatchOf(size, 1023, 2)) }()
+	<-paused // the trim has read the file and pauses before writing anything
+
+	// A second batch is posted while the trim is in flight.
+	done := make(chan struct{})
+	errB := make(chan error, 1)
+	go func() {
+		defer close(done)
+		errB <- s.AppendWorkLines("demo", "S-1", streamBatchOf(size, 1025, 3))
+	}()
+	blocked := doneWithin(done, trimWait)
+	close(release)
+	if blocked {
+		t.Fatal("the second batch finished during the paused trim: appends are not serialised")
+	}
+	if err := <-errA; err != nil {
+		t.Fatalf("the first append failed: %v", err)
+	}
+	<-done
+	if err := <-errB; err != nil {
+		t.Fatalf("the second append failed: %v", err)
+	}
+	data, err := s.ReadWorkLines("demo", "S-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasSuffix(data, streamBatchOf(size, 1025, 3)) {
+		t.Fatal("the batch posted during the trim was lost")
+	}
+	if len(data) > MaxStreamFile {
+		t.Fatalf("the file holds %d bytes, over the cap of %d", len(data), MaxStreamFile)
+	}
+	if n, err := s.ReadStreamRecord("demo", "S-1"); err != nil || n != 1028 {
+		t.Fatalf("record = %d, %v; want 1028: every line ever posted", n, err)
+	}
+}
+
+func TestTwoBatchesAtOnceBothCountInTheRecord(t *testing.T) {
+	s, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Small lines: no trim anywhere, so only the record's read-add-write is
+	// under test. The first append's record update pauses after reading the
+	// count, before writing.
+	if err := s.AppendWorkLines("demo", "S-1", []byte("{\"a\":1}\n{\"a\":2}\n")); err != nil {
+		t.Fatal(err)
+	}
+	paused := make(chan struct{})
+	release := make(chan struct{})
+	s.recordHook = pauseAt(paused, release)
+
+	errA := make(chan error, 1)
+	go func() { errA <- s.AppendWorkLines("demo", "S-1", []byte("{\"a\":3}\n")) }()
+	<-paused // the record has been read; the total is computed but not written
+
+	done := make(chan struct{})
+	errB := make(chan error, 1)
+	go func() {
+		defer close(done)
+		errB <- s.AppendWorkLines("demo", "S-1", []byte("{\"a\":4}\n"))
+	}()
+	blocked := doneWithin(done, trimWait)
+	close(release)
+	if blocked {
+		t.Fatal("the second batch finished during the paused record update: appends are not serialised")
+	}
+	if err := <-errA; err != nil {
+		t.Fatalf("the first append failed: %v", err)
+	}
+	<-done
+	if err := <-errB; err != nil {
+		t.Fatalf("the second append failed: %v", err)
+	}
+	if n, err := s.ReadStreamRecord("demo", "S-1"); err != nil || n != 4 {
+		t.Fatalf("record = %d, %v; want 4: one batch's count was lost", n, err)
+	}
+	data, err := s.ReadWorkLines("demo", "S-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(bytes.Split(bytes.TrimSuffix(data, []byte("\n")), []byte("\n"))); got != 4 {
+		t.Fatalf("the file holds %d lines, want 4", got)
+	}
+}
+
+func TestAnAppendAfterAFailedTrimIsKept(t *testing.T) {
+	s, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const size = 1024
+	if err := s.AppendWorkLines("demo", "S-1", streamBatchOf(size, 0, 10)); err != nil {
+		t.Fatal(err)
+	}
+	// The directory can take no new file, so the trim's temporary copy
+	// cannot be made: the append fails and the lock it holds must be given
+	// back, or the next append would wait forever.
+	if err := os.Chmod(s.dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(s.dir, 0o700) }) // let the temp dir be removed
+	if err := s.AppendWorkLines("demo", "S-1", streamBatchOf(size, 10, 2000)); err == nil {
+		t.Fatal("a trim that failed was answered as kept")
+	}
+	if err := os.Chmod(s.dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// The next append works: the failed one did not wedge the store, and its
+	// lines and record grow as ever.
+	if err := s.AppendWorkLines("demo", "S-1", streamBatchOf(size, 2010, 5)); err != nil {
+		t.Fatalf("an append after a failed trim failed, as if the store were wedged: %v", err)
+	}
+	if n, err := s.ReadStreamRecord("demo", "S-1"); err != nil || n != 15 {
+		t.Fatalf("record = %d, %v; want 15: the failed append counts nothing, the last counts its five", n, err)
+	}
+	data, err := s.ReadWorkLines("demo", "S-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasSuffix(data, streamBatchOf(size, 2010, 5)) {
+		t.Fatal("the file does not end at the newest line after the failed trim")
 	}
 }
 
