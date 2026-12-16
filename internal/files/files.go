@@ -14,19 +14,36 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sync"
 )
 
 var keyPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 // Store is a directory of files.
-type Store struct{ dir string }
+type Store struct {
+	dir string
+
+	// streamMu serialises work-line appends: one append — the write, the
+	// trim and the record update together — runs at a time per store, so a
+	// batch posted while another append trims is appended to the trimmed
+	// file and never lost. Reads stay lock-free: a trim's rename is atomic.
+	streamMu sync.Mutex
+
+	// Test-only hooks, nil in production. trimHook is called when a trim has
+	// read its file and decided to trim, before any byte is written;
+	// recordHook is called after the record has been read, before the record
+	// is written. They let a test hold an append at the exact moment where
+	// concurrency could lose data.
+	trimHook   func()
+	recordHook func()
+}
 
 // New uses dir, creating it when it is missing.
 func New(dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("files directory: %w", err)
 	}
-	return &Store{dir}, nil
+	return &Store{dir: dir}, nil
 }
 
 // Save writes data under a new random key and answers the key. The file

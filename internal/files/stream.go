@@ -60,16 +60,24 @@ type streamRecord struct {
 const MaxStreamFile = 1 << 20
 
 // AppendWorkLines appends data to a story's work-lines file in one write, so
-// two batches at once are each kept whole. A file whose last line a failed
-// write left half-written gets a newline before the new data, so the batch is
-// never glued to it. When the file passes MaxStreamFile it is trimmed to the
-// newest whole lines that fit; a trim that fails is the append's error, and
-// the old file is left whole.
+// two batches at once are each kept whole. Appends are serialised per store:
+// the write, the trim and the record update of one append run to completion
+// before the next append starts, so a batch posted while another append
+// trims is appended to the trimmed file and never lost. A file whose last
+// line a failed write left half-written gets a newline before the new data,
+// so the batch is never glued to it. When the file passes MaxStreamFile it
+// is trimmed to the newest whole lines that fit; a trim that fails is the
+// append's error, and the old file is left whole.
 func (s *Store) AppendWorkLines(ws, story string, data []byte) error {
 	path, err := s.streamPath(ws, story)
 	if err != nil {
 		return err
 	}
+	// One append — write, trim, record update — at a time per store, so a
+	// trim in flight can never rename over bytes another append wrote. The
+	// defer gives the lock back on every path, including a failed trim.
+	s.streamMu.Lock()
+	defer s.streamMu.Unlock()
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
 		return fmt.Errorf("append work lines: %w", err)
@@ -115,6 +123,9 @@ func (s *Store) recordStreamLines(ws, story string, n int) error {
 	total := n
 	if cur, err := s.ReadStreamRecord(ws, story); err == nil {
 		total += cur
+	}
+	if s.recordHook != nil {
+		s.recordHook() // test-only: the record is read; nothing written yet
 	}
 	data, err := json.Marshal(streamRecord{Appended: total})
 	if err != nil {
@@ -193,6 +204,9 @@ func (s *Store) trimStream(path string) error {
 	}
 	if len(data) <= MaxStreamFile {
 		return nil
+	}
+	if s.trimHook != nil {
+		s.trimHook() // test-only: the file is read and the decision made; no byte written yet
 	}
 	kept := keepLatestLines(data, MaxStreamFile)
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".stream-trim-*")
