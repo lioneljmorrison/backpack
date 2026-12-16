@@ -15,8 +15,9 @@ import (
 const Buffer = 32
 
 // Hub passes each change to everyone watching its workspace, each agent
-// state to every agent watcher, each alarm to every alarm watcher, and each
-// accepted batch of a story's work lines to everyone watching that story.
+// state to every agent watcher, each alarm to every alarm watcher, each
+// notable event to every notable watcher, and each accepted batch of a
+// story's work lines to everyone watching that story.
 // It lives in the one Backpack process; nothing leaves the host.
 type Hub struct {
 	mu       sync.Mutex
@@ -24,6 +25,7 @@ type Hub struct {
 	watched  map[chan board.Change]map[string]struct{}       // watcher → its workspaces
 	agents   map[chan board.AgentState]struct{}              // agent watchers
 	alarms   map[chan Alarm]struct{}                         // alarm watchers
+	notables map[chan Notable]struct{}                       // notable watchers
 	lines    map[storyKey]map[chan []board.WorkLine]struct{} // story → its line watchers
 	linesOf  map[chan []board.WorkLine]storyKey              // watcher → its story
 }
@@ -39,6 +41,7 @@ func New() *Hub {
 		watched:  map[chan board.Change]map[string]struct{}{},
 		agents:   map[chan board.AgentState]struct{}{},
 		alarms:   map[chan Alarm]struct{}{},
+		notables: map[chan Notable]struct{}{},
 		lines:    map[storyKey]map[chan []board.WorkLine]struct{}{},
 		linesOf:  map[chan []board.WorkLine]storyKey{},
 	}
@@ -157,6 +160,41 @@ func (h *Hub) PublishAlarm(al Alarm) {
 	}
 }
 
+// SubscribeNotables watches every notable event on the company feed,
+// whoever it concerns: the company feed's pages, which are not keyed by a
+// workspace. The channel is closed when stop is called, or when the watcher
+// falls behind and is dropped.
+func (h *Hub) SubscribeNotables() (<-chan Notable, func()) {
+	ch := make(chan Notable, Buffer)
+	h.mu.Lock()
+	h.notables[ch] = struct{}{}
+	h.mu.Unlock()
+	return ch, func() {
+		h.mu.Lock()
+		if _, ok := h.notables[ch]; ok {
+			delete(h.notables, ch)
+			close(ch)
+		}
+		h.mu.Unlock()
+	}
+}
+
+// PublishNotable passes nt to every notable watcher, for the notables
+// tracker. It never waits: a watcher whose buffer is full is dropped, and
+// its page reconnects and reads the feed again.
+func (h *Hub) PublishNotable(nt Notable) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for ch := range h.notables {
+		select {
+		case ch <- nt:
+		default:
+			delete(h.notables, ch)
+			close(ch)
+		}
+	}
+}
+
 // SubscribeLines watches one story's work lines: every accepted batch of
 // them, whole and in the order the board kept them. The channel is closed
 // when stop is called, or when the watcher falls behind and is dropped.
@@ -242,6 +280,10 @@ func (h *Hub) Close() {
 	}
 	for ch := range h.alarms {
 		delete(h.alarms, ch)
+		close(ch)
+	}
+	for ch := range h.notables {
+		delete(h.notables, ch)
 		close(ch)
 	}
 	lineChans := make([]chan []board.WorkLine, 0, len(h.linesOf))

@@ -87,7 +87,7 @@ func TestTheProjectsPageNeverShowsAForbiddenWorkspace(t *testing.T) {
 	// joined into demo.
 	falkortest.MarkEntry(t, db, prefix+"system", "demo-api", map[string]any{"joining": "demo"})
 	falkortest.MarkEntry(t, db, prefix+"system", "gone", map[string]any{"joined_into": "demo", "joined_repos": []string{"api"}})
-	h := New(known, b, nil, nil, nil)
+	h := New(known, b, nil, nil, nil, nil)
 	w := get(h, "/workspaces", "bp_good")
 	if w.Code != http.StatusOK {
 		t.Fatalf("the page failed because of a forbidden workspace: %d %s", w.Code, w.Body)

@@ -138,10 +138,22 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	counts.Alarms = len(raised)
+	// The company feed's band: the notable events as the tracker words
+	// them, with the workspace by name for the link — the slug when the
+	// name is not known.
+	listed := s.notables.List()
+	feed := make([]feedRow, 0, len(listed))
+	for _, nt := range listed {
+		name := names[nt.Workspace]
+		if name == "" {
+			name = nt.Workspace
+		}
+		feed = append(feed, feedRow{Notable: nt, WorkspaceName: name})
+	}
 	s.render(w, r, http.StatusOK, "floor", page{
 		Title:    "The floor",
 		NavFloor: true,
-		Data:     floorData{Desks: dsk, Head: counts},
+		Data:     floorData{Desks: dsk, Head: counts, Feed: feed},
 	})
 }
 
@@ -149,6 +161,16 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 type floorData struct {
 	Desks []desk
 	Head  headerCounts
+	// Feed is the company feed's band: the latest notable events across
+	// the workspaces, newest first, as the tracker words them.
+	Feed []feedRow
+}
+
+// feedRow is one notable event on the home page's band, with the workspace
+// by name for its link.
+type feedRow struct {
+	live.Notable
+	WorkspaceName string
 }
 
 // headerCounts are the numbers the floor's header shows: the agents at

@@ -62,7 +62,7 @@ func alarmSite(t *testing.T, after time.Duration) (http.Handler, *board.Board) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	return New(known, b, nil, hub, alarms), b
+	return New(known, b, nil, hub, alarms, nil), b
 }
 
 // raiseAlarm gives "prog" a story in demo that a1 works, posts its line and

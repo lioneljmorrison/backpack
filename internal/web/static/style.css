@@ -387,6 +387,30 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
 a.stat { color: var(--muted); }
 a.stat:hover { color: var(--accent); text-decoration: none; }
 
+/* The company feed's band: the latest notable events across the
+   workspaces, newest first, one row per event. The band scrolls when the
+   list outgrows it, and the empty note takes its place when there are no
+   events. */
+.feed-band { margin: 0 0 16px; }
+.feed-heading { margin: 0 0 6px; font-size: 0.85rem; }
+.feed-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 170px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.feed-list[hidden], .feed-empty[hidden] { display: none; }
+.feed-item { display: flex; gap: 10px; align-items: baseline; min-width: 0; font-size: 12px; }
+.feed-item time { flex: none; color: var(--faint); font-size: 11px; }
+.feed-item .ws { flex: none; font-size: 11px; color: var(--accent); }
+.feed-item .story { flex: none; color: var(--story); }
+.feed-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.feed-empty { margin: 0; font-size: 12px; }
+
 .floor {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
@@ -569,4 +593,5 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
 
 @media (max-width: 640px) {
   .floor { grid-template-columns: 1fr; }
+  .feed-item { flex-wrap: wrap; }
 }
