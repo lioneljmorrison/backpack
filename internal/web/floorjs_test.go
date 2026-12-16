@@ -86,6 +86,7 @@ const statOf = (cls) => { const e = new El("strong"); e.className = cls; e.textC
 const nAt = statOf("n-at");
 const nFlight = statOf("n-flight");
 const nWait = statOf("n-wait");
+const nAlarm = statOf("n-alarm");
 
 const listeners = {};
 // The panels the scenario sets up, as the floor page renders them.
@@ -337,11 +338,55 @@ async function panelScenario() {
   check(pageReads().length === 1, "the end of the lines was read again: " + JSON.stringify(pageReads()));
 }
 
+// alarmScenario checks the alarm: an alarm event raises the alarm on its
+// desk and in the header's count, a cleared event takes them away, an alarm
+// for an agent with no desk is counted and lands when a desk arrives, and
+// the fresh opening message takes the alarms whole — none left behind.
+function alarmScenario() {
+  emit("agents", [a1({})]);
+  check(nAlarm.textContent === "0", "the floor starts with " + nAlarm.textContent + " alarms, want 0");
+
+  // The raised alarm shows on the desk in its own line, and the count.
+  emit("alarm", { kind: "silent", actor: "prog", agent_id: "a1", workspace: "demo", story: "S-1",
+    since: iso(fakeNow - 120000), text: "no line for 2 minutes" });
+  const banner = deskOf("a1").querySelector(".desk-alarm");
+  check(banner !== null && banner.textContent === "no line for 2 minutes",
+    "the alarm is not on the desk: " + JSON.stringify(banner && banner.textContent));
+  check(nAlarm.textContent === "1", "the header counts " + nAlarm.textContent + " alarms, want 1");
+
+  // A line clears it: the cleared event takes the banner and the count.
+  emit("alarm", { kind: "silent", actor: "prog", agent_id: "a1", cleared: true });
+  check(deskOf("a1").querySelector(".desk-alarm") === null, "the cleared alarm is still on the desk");
+  check(nAlarm.textContent === "0", "the header counts " + nAlarm.textContent + " alarms after the clear, want 0");
+
+  // An alarm for an agent with no desk is counted, and lands on its desk
+  // when the agent's update arrives.
+  emit("alarm", { kind: "silent", actor: "prog", agent_id: "a9", text: "no line for 2 minutes" });
+  check(nAlarm.textContent === "1", "an alarm for an agent with no desk is not counted: " + nAlarm.textContent);
+  emit("agent", state({ agent_id: "a9", name: "Eve", role: "agent" }));
+  check(deskOf("a9").querySelector(".desk-alarm") !== null, "the added desk has no alarm");
+
+  // The fresh opening message takes the alarms whole: a reconnect is told
+  // of them again, and none is left behind.
+  emit("alarm", { kind: "silent", actor: "prog", agent_id: "a1", text: "no line for 2 minutes" });
+  emit("agents", [a1({}), state({ agent_id: "a2", name: "Bob", role: "reviewer" })]);
+  check(deskOf("a1").querySelector(".desk-alarm") === null, "the fresh message left an alarm behind");
+  check(nAlarm.textContent === "0", "the fresh message left " + nAlarm.textContent + " alarms, want 0");
+
+  // Malformed alarm data is nothing the desks act on.
+  emit("alarm", "{not json");
+  emit("alarm", "null");
+  emit("alarm", JSON.stringify({ agent_id: "" }));
+  check(nAlarm.textContent === "0", "malformed alarm data disturbed the count: " + nAlarm.textContent);
+}
+
 const finish = () => console.log(fails.join("\n"));
 if (scenario === "header") {
   headerScenario().then(finish);
 } else if (scenario === "panel") {
   panelScenario().then(finish);
+} else if (scenario === "alarm") {
+  alarmScenario();
 } else if (scenario === "apply") {
   check(source.url === "/events", "the script reads the company feed, got " + source.url);
   check(typeof tickFn === "function", "the script re-reads the desks on a timer");
@@ -509,4 +554,12 @@ func TestTheFloorScriptKeepsTheHeaderCurrent(t *testing.T) {
 // when a page answers fewer lines than the page size.
 func TestTheFloorScriptOpensThePanelAndLoadsEarlierLines(t *testing.T) {
 	runFloorHarness(t, "panel")
+}
+
+// The floor's script shows the alarm on its desk and in the header's count
+// when an alarm event raises it, takes them away when one clears it, counts
+// an alarm for an agent with no desk until a desk arrives, and takes the
+// alarms whole on the fresh opening message — none left behind.
+func TestTheFloorScriptShowsAndClearsTheAlarm(t *testing.T) {
+	runFloorHarness(t, "alarm")
 }

@@ -769,6 +769,29 @@ backlog. The click opens the panel from the desk's body; the desk's story
 and workspace links still navigate. Markup in a line is shown as text. The
 panel does not update live — the desks do — that comes with its own story.
 
+**The alarm when an agent goes silent** (2026-12-15, S-136). An agent that
+holds a story in progress and goes silent — no work line for two minutes —
+raises an alarm. The alarm is held in the server's memory only: one timer per
+agent, reared by each kept work line and fired two minutes after the last,
+the same shape as the fifteen-minute give-back timer, with no polling. When
+it fires, the board is read for the story's status: the alarm raises only
+while the story is in progress. The desk shows the alarm as a red line under
+"last heard", the header counts the alarms, and the company feed carries
+them: a new `alarm` event, one per alarm raised or cleared, carrying the
+alarm whole — kind, agent, workspace, story, when the silence began and its
+words — and the opening message carries the alarms raised now, so a page
+that loads or reconnects while one stands is told of it. The alarm clears
+itself: a work line arriving clears it and rears the timer again, and so
+does the story leaving in progress — to review, back to the backlog by a
+take back or a give-back, or completed — read from the board's change. An
+agent with no story never alarms, and one agent never has two alarms of the
+same kind. The alarm is a different thing from the silent dot: the dot turns
+amber two minutes after the last line whatever the story's status, while the
+alarm requires the story to be in progress and clears when the story moves
+on. After a restart nothing is remembered: the alarms are worked out again
+as lines arrive. The alarm's shape — kind, agent, story, since, text — is
+what the stories that follow build on.
+
 **Out of scope, each needing its own approval:**
 - Moving any existing project onto Backpack. Each move is its own task in that
   project.

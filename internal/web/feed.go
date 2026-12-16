@@ -27,8 +27,11 @@ type feedEvent struct {
 // nothing, it never being among them. It also watches the agents (S-129):
 // the first message is every agent's state, then one update per agent per
 // accepted batch of work lines and per staff change, carrying only each
-// agent's latest line. A slow watcher is dropped by the hub and
-// reconnects, as a workspace's feed does.
+// agent's latest line. And the alarms (S-136): after the agents, the first
+// message carries the alarms raised now, and then one event per alarm
+// raised or cleared, carrying the alarm whole — an alarm lives in memory,
+// with no page to fetch, so the event is all there is to tell. A slow
+// watcher is dropped by the hub and reconnects, as a workspace's feed does.
 func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 	all, err := s.board.Workspaces()
 	if err != nil {
@@ -39,12 +42,14 @@ func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 	for i := range all {
 		slugs[i] = all[i].Slug
 	}
-	// Both subscriptions come before the opening state is read, so no
-	// change or agent update falls into a gap between them.
+	// All three subscriptions come before the opening state is read, so no
+	// change, agent update or alarm falls into a gap between them.
 	changes, stop := s.live.SubscribeAll(slugs)
 	agents, stopAgents := s.live.SubscribeAgents()
+	alarmCh, stopAlarms := s.live.SubscribeAlarms()
 	defer stop()
 	defer stopAgents()
+	defer stopAlarms()
 	states, err := s.board.AgentStates()
 	if err != nil {
 		s.fail(w, r, err)
@@ -85,6 +90,10 @@ func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 	}
 	data, _ := json.Marshal(opening)
 	fmt.Fprintf(w, "event: agents\ndata: %s\n\n", data)
+	for _, al := range s.alarms.List() {
+		data, _ = json.Marshal(al)
+		fmt.Fprintf(w, "event: alarm\ndata: %s\n\n", data)
+	}
 	if err := rc.Flush(); err != nil {
 		return
 	}
@@ -107,6 +116,12 @@ func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 			}
 			data, _ := json.Marshal(feedOf(carried(st, slugs)))
 			fmt.Fprintf(w, "event: agent\ndata: %s\n\n", data)
+		case al, ok := <-alarmCh:
+			if !ok {
+				return // dropped or shut down: the page reconnects
+			}
+			data, _ = json.Marshal(al)
+			fmt.Fprintf(w, "event: alarm\ndata: %s\n\n", data)
 		case <-ping.C:
 			if _, ok, err := s.lookup(tok.Value); err != nil || !ok {
 				return

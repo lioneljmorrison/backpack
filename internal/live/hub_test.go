@@ -324,3 +324,51 @@ func TestClosingEndsStoryLinesWatchers(t *testing.T) {
 	stop() // stopping after closing is harmless
 	h.PublishLines("demo", "S-1", nil)
 }
+
+// Alarm watchers are not keyed by a workspace or an agent: every one of
+// them hears every alarm raised or cleared, and a stopped one hears nothing
+// more.
+func TestAlarmsReachEveryAlarmWatcher(t *testing.T) {
+	h := live.New()
+	a, stopA := h.SubscribeAlarms()
+	defer stopA()
+	b, stopB := h.SubscribeAlarms()
+	defer stopB()
+
+	raised := live.Alarm{Kind: live.AlarmKindSilent, Actor: "prog", AgentID: "a1", Workspace: "demo", Story: "S-1"}
+	h.PublishAlarm(raised)
+	cleared := raised
+	cleared.Cleared = true
+	h.PublishAlarm(cleared)
+	for _, ch := range []<-chan live.Alarm{a, b} {
+		for _, want := range []live.Alarm{raised, cleared} {
+			select {
+			case got, ok := <-ch:
+				if !ok || got != want {
+					t.Fatalf("got %+v (open %v), want %+v", got, ok, want)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("no alarm arrived")
+			}
+		}
+	}
+	stopA()
+	stopA() // stopping twice is harmless
+	h.PublishAlarm(raised)
+	if _, ok := <-a; ok {
+		t.Fatal("a stopped watcher got an alarm")
+	}
+}
+
+// Closing ends the alarm watchers with the rest, and publishing after it
+// does nothing.
+func TestClosingEndsAlarmWatchers(t *testing.T) {
+	h := live.New()
+	ch, stop := h.SubscribeAlarms()
+	h.Close()
+	if _, ok := <-ch; ok {
+		t.Fatal("an alarm watcher was kept")
+	}
+	stop() // stopping after closing is harmless
+	h.PublishAlarm(live.Alarm{Actor: "prog"})
+}

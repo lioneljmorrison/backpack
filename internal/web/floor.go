@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/lioneljmorrison/backpack/internal/board"
+	"github.com/lioneljmorrison/backpack/internal/live"
 )
 
 // deskNowKey carries the clock a floor request reads in its context. Only
@@ -46,6 +47,9 @@ type desk struct {
 	Dot string
 	// LastHeard is "last heard …", or "not heard from yet".
 	LastHeard string
+	// Alarm is the alarm raised for this agent — an agent that has gone
+	// silent on a story in progress — or nil when it has none.
+	Alarm *live.Alarm
 }
 
 // shoulderLinesPage is the panel's page of lines: the first page the floor
@@ -80,6 +84,12 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 		names[ws.Slug] = ws.Name
 	}
 	now := deskNow(r)
+	// The alarms raised now, by the agent they were raised for.
+	raised := s.alarms.List()
+	alarmOf := make(map[[2]string]*live.Alarm, len(raised))
+	for i := range raised {
+		alarmOf[[2]string{raised[i].Actor, raised[i].AgentID}] = &raised[i]
+	}
 	// A held story is read once per workspace the agents hold stories in.
 	stories := map[string]map[string]board.Story{}
 	dsk := make([]desk, 0, len(states))
@@ -117,6 +127,9 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		d.Dot, d.LastHeard = dotState(st, d.Merged, now)
+		if al, ok := alarmOf[[2]string{st.Actor, st.AgentID}]; ok {
+			d.Alarm = al
+		}
 		dsk = append(dsk, d)
 	}
 	counts, err := s.floorCounts(dsk, all)
@@ -124,6 +137,7 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	counts.Alarms = len(raised)
 	s.render(w, r, http.StatusOK, "floor", page{
 		Title:    "The floor",
 		NavFloor: true,
@@ -139,12 +153,13 @@ type floorData struct {
 
 // headerCounts are the numbers the floor's header shows: the agents at
 // work, the stories in flight — in progress and in review — across the
-// workspaces the page can read, and what waits for the owner: open questions
-// and phases holding proposed stories.
+// workspaces the page can read, what waits for the owner: open questions
+// and phases holding proposed stories, and the alarms raised now.
 type headerCounts struct {
 	AtWork   int
 	InFlight int
 	Waiting  int
+	Alarms   int
 }
 
 // floorCounts reads the header's counts from the board: at work from the

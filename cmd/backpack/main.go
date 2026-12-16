@@ -329,15 +329,28 @@ func serve(cfg config) error {
 	x := search.New(cfg.TypesenseURL, cfg.TypesenseKey, cfg.CollectionPrefix, b)
 	// Pages hear of a change first; updating search can take a while.
 	hub := live.New()
+	// An alarm when an agent goes silent on a story in progress: one timer
+	// per agent, reset by each line, raised and cleared on the company feed
+	// through the hub, and read by the floor at load. In memory only: after
+	// a restart the alarms are worked out again as lines arrive.
+	alarms := live.NewAlarms(func(ws, id string) bool {
+		st, err := b.Story(ws, id)
+		return err == nil && st.ID != "" && st.Status == board.InProgress
+	}, hub.PublishAlarm, hub.PublishAlarm, live.SilentAfter)
 	b.OnChange(func(c board.Change) {
 		hub.Publish(c)
 		x.Report(c)
 		tg.Changed(c)
+		alarms.Changed(c)
 	})
 	// The company feed's pages see every agent's state through the same hub.
 	b.OnAgents(hub.PublishAgent)
-	// A page watching one story hears its accepted work lines through it too.
-	b.OnWorkLines(hub.PublishLines)
+	// A page watching one story hears its accepted work lines through it
+	// too, and each kept line resets its agent's silence.
+	b.OnWorkLines(func(ws, id string, lines []board.WorkLine) {
+		hub.PublishLines(ws, id, lines)
+		alarms.Lines(ws, id, lines)
+	})
 	// A program that has been gone for 15 minutes has its stories returned
 	// to the backlog. Stopping the server ends every stream, which is not a
 	// program going away. Shutdown hooks run in no set order, but a timer set
@@ -356,13 +369,14 @@ func serve(cfg config) error {
 	}
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           httpapi.New(checks, store.ActorFor, b, x, hub, programs, httpapi.WithGitHubSecret(cfg.GitHubSecret), httpapi.WithTelegram(tg.Handler())),
+		Handler:           newAPIHandler(cfg, checks, store.ActorFor, b, x, hub, programs, tg, alarms),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 	}
 	// Shutdown waits for open requests; live pages' streams never finish.
+	srv.RegisterOnShutdown(alarms.Close)
 	srv.RegisterOnShutdown(programs.Close)
 	srv.RegisterOnShutdown(hub.Close)
 
@@ -386,6 +400,15 @@ func serve(cfg config) error {
 		return err
 	}
 	return nil
+}
+
+// newAPIHandler assembles the server's handler: the API under /v1 and MCP,
+// the pages for people, and the webhook routes GitHub and Telegram open.
+// The alarms tracker rides to the pages with WithAlarms: the floor reads the
+// alarms raised now when it loads, and the company feed opens with them.
+func newAPIHandler(cfg config, checks map[string]health.Check, lookup auth.LookupFunc, b *board.Board, x *search.Index, hub *live.Hub, programs *live.Programs, tg *telegram.Service, alarms *live.Alarms) http.Handler {
+	return httpapi.New(checks, lookup, b, x, hub, programs,
+		httpapi.WithGitHubSecret(cfg.GitHubSecret), httpapi.WithTelegram(tg.Handler()), httpapi.WithAlarms(alarms))
 }
 
 // rebuild loads the search model, then refills every workspace's search

@@ -33,7 +33,7 @@ func newSiteWith(t *testing.T, lookup auth.LookupFunc) (http.Handler, *board.Boa
 	hub := live.New()
 	b.OnChange(hub.Publish)
 	b.OnAgents(hub.PublishAgent)
-	return New(lookup, b, nil, hub), b
+	return New(lookup, b, nil, hub, nil), b
 }
 
 // get fetches path as a browser signed in with token; no token, signed out.
@@ -203,7 +203,7 @@ func TestAJoinedWorkspacesPagesSayWhereItsWorkWent(t *testing.T) {
 	}
 	falkortest.MarkEntry(t, db, prefix+"system", "demo-api", map[string]any{"joined_into": "demo-web", "joined_repos": []string{"api"}})
 	falkortest.MarkEntry(t, db, prefix+"system", "demo", map[string]any{"joining": "demo-web"})
-	h := New(known, b, nil, nil)
+	h := New(known, b, nil, nil, nil)
 
 	w := get(h, "/w/demo-api", "bp_good")
 	if w.Code != 404 || !strings.Contains(w.Body.String(), "demo-api was joined into demo-web; use workspace demo-web with repo api") {

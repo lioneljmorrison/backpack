@@ -35,6 +35,9 @@ type site struct {
 	board  *board.Board
 	search *search.Index
 	live   *live.Hub
+	// alarms holds the alarms raised now, in memory; nil when alarms are
+	// off, and every read of it is then empty.
+	alarms *live.Alarms
 	pages  map[string]*template.Template
 }
 
@@ -55,12 +58,13 @@ type page struct {
 	Data any
 }
 
-// New returns the pages. Only /sign-in and /static/ are open without a token.
-// Pages that watch the board hear of its changes from hub.
-func New(lookup auth.LookupFunc, b *board.Board, x *search.Index, hub *live.Hub) http.Handler {
+// New returns the pages. Only /sign-in and /static/ are open without a
+// token. Pages that watch the board hear of its changes from hub; the floor
+// reads the alarms raised now from alarms, which may be nil.
+func New(lookup auth.LookupFunc, b *board.Board, x *search.Index, hub *live.Hub, alarms *live.Alarms) http.Handler {
 	static, _ := fs.Sub(files, "static")
 	assets := newAssets(static)
-	s := &site{lookup: lookup, board: b, search: x, live: hub, pages: parse(assets)}
+	s := &site{lookup: lookup, board: b, search: x, live: hub, alarms: alarms, pages: parse(assets)}
 
 	signedIn := http.NewServeMux()
 	signedIn.HandleFunc("GET /{$}", s.floor)
