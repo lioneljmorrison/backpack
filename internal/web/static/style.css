@@ -26,31 +26,6 @@
   --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #161615;
-    --surface: #222220;
-    --sunken: #1b1b1a;
-    --text: #ecebe6;
-    --muted: #a3a29b;
-    --line: #3a3a37;
-    --accent: #8aa8ff;
-    --accent-text: #10172b;
-    --warn: #f0b45a;
-    --warn-bg: #3a2c12;
-    --bad: #ff8a80;
-    --bad-bg: #3d1a17;
-    --good: #7fd69a;
-    --good-bg: #173322;
-    --repo-0: #8aa8ff;
-    --repo-1: #f0a06a;
-    --repo-2: #7fd69a;
-    --repo-3: #c9a0ee;
-    --repo-4: #6fd0de;
-    --repo-5: #f08fba;
-  }
-}
-
 * { box-sizing: border-box; }
 
 body {

@@ -997,6 +997,19 @@ latest heartbeat, so after a restart an agent counts as not holding until its
 heartbeat arrives; a source removed from its program while idle clears the
 alarm.
 
+**One navigation, one look** (2026-12-16, S-146). Every page shares the
+floor's look: the shared template puts the HQ look — a near-black page, the
+mock-up's fonts where installed, the 14px type scale — on every page's body,
+sign-in included. The look no longer follows the system's light or dark
+setting: the dark palette that tracked the system is gone, and the look's own
+overrides carry the status colours — warn, bad and good in the look's amber,
+red and teal, each on a darkened bed, and six repository colours distinct
+from those and from each other — readable on the dark surface, with the page
+saying `color-scheme: dark`. The navigation is the one the floor already had —
+the brand, Projects, then a workspace's own links where the page carries a
+workspace — and the current marking follows the page: the brand on the floor,
+the workspace's link on its pages. Back links stay page-level wayfinding.
+
 **Out of scope, each needing its own approval:**
 - Moving any existing project onto Backpack. Each move is its own task in that
   project.
