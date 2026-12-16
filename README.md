@@ -198,11 +198,12 @@ its message is edited to show the alarm cleared.
 Open Backpack's address in a browser (`http://127.0.0.1:8780` locally) and
 paste a token from `make token ACTOR=<your name>`. The browser keeps it until
 you sign out or the token is revoked. The home page is the floor: a desk for
-every agent, showing the story it is on, its stage and its latest line, in
-the HQ look — a near-black page, desk cards and one blue accent. The floor's
+every agent, showing the story it is on, its stage and its latest line.
+Every page shares one look — the HQ look: a near-black page, desk cards
+and one blue accent — whatever the system's light or dark setting is. The
 fonts are Inter, Space Grotesk and JetBrains Mono where installed, with a
-system stack behind them, so it renders the same on a machine that never
-reaches the internet. The desks update live from the company feed: a line
+system stack behind them, so a page renders the same on a machine that
+never reaches the internet. The desks update live from the company feed: a line
 lands on its desk without a reload, and the dot turns amber two minutes after
 an agent's last line. An alarm shows when an agent goes silent on a story in
 progress: its desk carries it in red, the header counts it, and it clears

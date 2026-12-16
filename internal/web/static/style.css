@@ -26,31 +26,6 @@
   --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #161615;
-    --surface: #222220;
-    --sunken: #1b1b1a;
-    --text: #ecebe6;
-    --muted: #a3a29b;
-    --line: #3a3a37;
-    --accent: #8aa8ff;
-    --accent-text: #10172b;
-    --warn: #f0b45a;
-    --warn-bg: #3a2c12;
-    --bad: #ff8a80;
-    --bad-bg: #3d1a17;
-    --good: #7fd69a;
-    --good-bg: #173322;
-    --repo-0: #8aa8ff;
-    --repo-1: #f0a06a;
-    --repo-2: #7fd69a;
-    --repo-3: #c9a0ee;
-    --repo-4: #6fd0de;
-    --repo-5: #f08fba;
-  }
-}
-
 * { box-sizing: border-box; }
 
 body {
@@ -367,12 +342,12 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
 .pay-stop { background: var(--bad); }
 .pay-pace { background: var(--text); }
 
-/* The floor: the home page, in the HQ look — a near-black page, desk cards
+/* The look every page wears — the HQ look: a near-black page, desk cards
    and one blue accent. The fonts are the mock-up's — Inter, Space Grotesk
    and JetBrains Mono — where installed, with a system stack behind them:
-   the service loads none of them from a CDN, so the floor renders the same
+   the service loads none of them from a CDN, so a page renders the same
    on a machine that never reaches the internet. */
-.floor-dark {
+.hq {
   --bg: #0a0d13;
   --surface: #111621;
   --sunken: #0b0f17;
@@ -389,6 +364,23 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
   --grey: #566070;
   --red: #ff7a6b;
   --track: #232b3a;
+  /* The status colours, read on this dark surface: warn, bad and good in
+     the look's own amber, red and teal, each on a darkened bed of its own;
+     the repository colours in six that stay distinct from those and from
+     each other. */
+  --warn: #f5b342;
+  --warn-bg: #33290e;
+  --bad: #ff7a6b;
+  --bad-bg: #3a1b18;
+  --good: #2dd4bf;
+  --good-bg: #0e2f2b;
+  --repo-0: #7cc4ff;
+  --repo-1: #f0a06a;
+  --repo-2: #c9a0ee;
+  --repo-3: #f08fba;
+  --repo-4: #a3e635;
+  --repo-5: #7fd69a;
+  color-scheme: dark;
   --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --display: "Space Grotesk", "Inter", system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
@@ -396,12 +388,12 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
   background: var(--bg);
   color: var(--text);
 }
-.floor-dark a { color: var(--accent); }
-.floor-dark .top { background: var(--surface); border-bottom-color: var(--line); }
-.floor-dark .brand { color: var(--text); font-family: var(--display); }
-.floor-dark .top nav a { color: var(--muted); }
-.floor-dark .top nav a[aria-current="page"] { color: var(--text); }
-.floor-dark h1 { font-family: var(--display); }
+.hq a { color: var(--accent); }
+.hq .top { background: var(--surface); border-bottom-color: var(--line); }
+.hq .brand { color: var(--text); font-family: var(--display); }
+.hq .top nav a { color: var(--muted); }
+.hq .top nav a[aria-current="page"] { color: var(--text); }
+.hq h1 { font-family: var(--display); }
 
 /* The floor's header: the pulse — the company's lines per minute over the
    last minute, drawn as a line — and the counts. It wraps at phone width. */
