@@ -1,6 +1,9 @@
 package board
 
-import "slices"
+import (
+	"fmt"
+	"slices"
+)
 
 // Job is a story a program may take and build.
 type Job struct {
@@ -16,11 +19,14 @@ type ReviewJob struct {
 }
 
 // JobList is the build jobs waiting for the program, the stories it holds,
-// and the stories it sent to review. The lists are worked out from the board.
+// the stories it sent to review, and the instructions those held stories
+// carry. The lists are worked out from the board; the instructions list is
+// always present, empty when none are open.
 type JobList struct {
-	Build  []Job       `json:"build"`
-	Taken  []string    `json:"taken"`
-	Review []ReviewJob `json:"review"`
+	Build        []Job         `json:"build"`
+	Taken        []string      `json:"taken"`
+	Review       []ReviewJob   `json:"review"`
+	Instructions []Instruction `json:"instructions"`
 }
 
 // Jobs lists the build jobs waiting in workspace ws (backlog stories marked
@@ -40,7 +46,7 @@ func (b *Board) Jobs(ws, program string) (JobList, error) {
 	if err != nil {
 		return JobList{}, err
 	}
-	out := JobList{Build: []Job{}, Taken: []string{}, Review: []ReviewJob{}}
+	out := JobList{Build: []Job{}, Taken: []string{}, Review: []ReviewJob{}, Instructions: []Instruction{}}
 	cur := currentPhase(ps)
 	waiting := func(s Story) bool { return s.AutoBuild && isReady(s, "") }
 	for _, s := range ss {
@@ -70,6 +76,23 @@ func (b *Board) Jobs(ws, program string) (JobList, error) {
 	})
 	for _, s := range jobs {
 		out.Build = append(out.Build, Job{Story: s.ID, Repo: s.Repo})
+	}
+	// The instructions of the stories this program holds, in post order.
+	res, err := g.ROQuery(`
+		MATCH (s:Story)-[:INSTRUCTION]->(i:Instruction)
+		WHERE s.status = 'in_progress' AND s.taken_by = $program
+		RETURN s.id AS story, i.id AS id, i.kind AS kind, i.text AS text, i.agent AS agent,
+			i.by AS by, i.at AS at
+		ORDER BY i.seq`, map[string]any{"program": program}, nil)
+	if err != nil {
+		return JobList{}, fmt.Errorf("list instructions: %w", err)
+	}
+	for res.Next() {
+		r := res.Record()
+		out.Instructions = append(out.Instructions, Instruction{
+			Story: str(r, "story"), ID: str(r, "id"), Kind: str(r, "kind"), Text: str(r, "text"),
+			Agent: str(r, "agent"), By: str(r, "by"), At: str(r, "at"),
+		})
 	}
 	return out, nil
 }

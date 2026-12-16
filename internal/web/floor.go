@@ -43,6 +43,10 @@ type desk struct {
 	// the panel shows the newest at the bottom, and earlier lines load when
 	// the panel scrolls up. Nil when the read refuses or there are none.
 	Lines []board.WorkLine
+	// Instruction is what the held story carries as instructions: the open
+	// ones and the latest outcome, for the panel to show. It stays empty
+	// when the read refuses or the desk holds no story, like Lines.
+	Instruction board.InstructionView
 	// Dot is "live", "silent", "resting" or "never".
 	Dot string
 	// LastHeard is "last heard …", or "not heard from yet".
@@ -110,6 +114,13 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 				d.StoryTitle = held.Title
 				d.Merged = held.Status == board.Merged || held.Status == board.Released
 				d.Taken = held.TakenBy != ""
+				// A taken story shows its instructions on the panel; a read
+				// that refuses leaves the panel showing none.
+				if d.Taken {
+					if v, err := s.board.InstructionView(st.Workspace, st.Story); err == nil {
+						d.Instruction = v
+					}
+				}
 			} else {
 				d.StoryTitle = st.Story
 			}

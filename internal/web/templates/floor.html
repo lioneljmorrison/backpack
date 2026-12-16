@@ -94,11 +94,34 @@
   {{else}}
   <p class="wl-empty muted">No lines yet.</p>
   {{end}}
+  {{with $d.Instruction}}
+  {{if or .Open .Last}}
+  <div class="shoulder-instructions">
+    {{range $i := .Open}}<p class="instr instr-{{$i.Kind}}"><strong>{{$i.Kind}}</strong>{{with $i.Text}} — {{.}}{{end}}{{with $i.Agent}} → {{.}}{{end}}</p>
+    {{end}}
+    {{with .Last}}<p class="instr instr-outcome">{{if .Done}}{{.Kind}} done{{else}}{{.Kind}} refused: {{.Reason}}{{end}} <span class="muted">by {{.By}}</span></p>{{end}}
+  </div>
+  {{end}}
+  {{end}}
   <div class="shoulder-controls">
     {{if $d.Taken}}
     <form method="post" action="/w/{{$d.Workspace}}/stories/{{$d.Story}}/status">
       <input type="hidden" name="to" value="backlog">
       <button type="submit">Take back</button>
+    </form>
+    <form method="post" action="/w/{{$d.Workspace}}/stories/{{$d.Story}}/instruction">
+      <input type="text" name="text" maxlength="1000" placeholder="Nudge the agent">
+      <button type="submit" name="kind" value="nudge">Nudge</button>
+    </form>
+    <form method="post" action="/w/{{$d.Workspace}}/stories/{{$d.Story}}/instruction">
+      <button type="submit" name="kind" value="pause">Pause</button>
+    </form>
+    <form method="post" action="/w/{{$d.Workspace}}/stories/{{$d.Story}}/instruction">
+      <button type="submit" name="kind" value="resume">Resume</button>
+    </form>
+    <form method="post" action="/w/{{$d.Workspace}}/stories/{{$d.Story}}/instruction">
+      <input type="text" name="agent" placeholder="Agent">
+      <button type="submit" name="kind" value="reassign">Reassign</button>
     </form>
     {{end}}
     <span class="heard">{{$d.LastHeard}}</span>

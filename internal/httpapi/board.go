@@ -53,6 +53,8 @@ func routeBoard(mux *http.ServeMux, b *board.Board, programs *live.Programs) {
 	mux.HandleFunc("PATCH /v1/workspaces/{ws}/stories/{id}", a.updateStory)
 	mux.HandleFunc("POST /v1/workspaces/{ws}/stories/{id}/move", a.moveStory)
 	mux.HandleFunc("POST /v1/workspaces/{ws}/stories/{id}/status", a.setStatus)
+	mux.HandleFunc("POST /v1/workspaces/{ws}/stories/{id}/instruction", a.instruct)
+	mux.HandleFunc("POST /v1/workspaces/{ws}/stories/{id}/instruction/ack", a.ackInstruction)
 	mux.HandleFunc("POST /v1/workspaces/{ws}/stories/{id}/question", a.askQuestion)
 	mux.HandleFunc("POST /v1/workspaces/{ws}/stories/{id}/answer", a.answerQuestion)
 	mux.HandleFunc("POST /v1/workspaces/{ws}/stories/{id}/reviewed", a.markReviewed)
@@ -368,6 +370,31 @@ func (a boardAPI) setStatus(w http.ResponseWriter, r *http.Request) {
 		a.programs.Watch(r.PathValue("ws"), actor(r))
 	}
 	respond(w, http.StatusOK, s, err)
+}
+
+// instruct posts a nudge, pause, resume or reassign on a held story; it
+// answers 200 with the instruction as posted.
+func (a boardAPI) instruct(w http.ResponseWriter, r *http.Request) {
+	var in board.NewInstruction
+	if !decodeBody(w, r, &in) {
+		return
+	}
+	i, err := a.b.Instruct(r.PathValue("ws"), actor(r), r.PathValue("id"), in)
+	respond(w, http.StatusOK, i, err)
+}
+
+// ackInstruction answers the story's open instruction under the ack's id,
+// done or refused with a reason, and leaves no content behind.
+func (a boardAPI) ackInstruction(w http.ResponseWriter, r *http.Request) {
+	var in board.Ack
+	if !decodeBody(w, r, &in) {
+		return
+	}
+	if err := a.b.AckInstruction(r.PathValue("ws"), actor(r), r.PathValue("id"), in); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (a boardAPI) askQuestion(w http.ResponseWriter, r *http.Request) {
