@@ -9,6 +9,7 @@
   <span class="stat" data-stat="alarms"><strong class="n-alarm">{{.Head.Alarms}}</strong> alarms</span>
 </div>
 <div class="feed-band">
+  <h2 class="feed-heading muted">What just happened</h2>
   <ol class="feed-list"{{if not .Feed}} hidden{{end}}>
     {{range .Feed}}
     <li class="feed-item">

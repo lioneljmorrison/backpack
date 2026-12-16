@@ -100,6 +100,9 @@ func TestTheFloorPageListsTheNotableEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := get(h, "/", "bp_good").Body.String()
+	if !strings.Contains(page, `<h2 class="feed-heading muted">What just happened</h2>`) {
+		t.Fatal("the band has no muted heading; body " + page)
+	}
 	band := bandOf(t, page)
 	if n := strings.Count(band, `class="feed-item"`); n != 2 {
 		t.Fatalf("the band lists %d events, want 2; band %s", n, band)
@@ -129,6 +132,9 @@ func TestTheFloorPageListsTheNotableEvents(t *testing.T) {
 	page2 := get(h2, "/", "bp_good").Body.String()
 	if !strings.Contains(page2, `class="feed-list" hidden`) || !strings.Contains(page2, "Nothing notable yet.") {
 		t.Fatalf("a fresh floor shows no empty note; body %s", page2)
+	}
+	if !strings.Contains(page2, `<h2 class="feed-heading muted">What just happened</h2>`) {
+		t.Fatal("a fresh floor's band has no heading; body " + page2)
 	}
 	if strings.Contains(page2, `class="feed-empty muted" hidden`) {
 		t.Fatal("a fresh floor hides the empty note; body " + page2)

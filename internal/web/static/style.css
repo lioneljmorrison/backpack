@@ -392,6 +392,7 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
    list outgrows it, and the empty note takes its place when there are no
    events. */
 .feed-band { margin: 0 0 16px; }
+.feed-heading { margin: 0 0 6px; font-size: 0.85rem; }
 .feed-list {
   list-style: none;
   margin: 0;
