@@ -187,6 +187,36 @@ func stepLabel(name string) string {
 	return strings.ToUpper(name[:1]) + name[1:]
 }
 
+// chipLabel is the desk's status chip, worked out from its dot: working
+// while lines arrive, silent when it has gone quiet, resting — the grey
+// dot — otherwise.
+func chipLabel(dot string) string {
+	switch dot {
+	case "live":
+		return "Working"
+	case "silent":
+		return "Silent"
+	default:
+		return "Resting"
+	}
+}
+
+// stageTextOf is the desk's stage line: the stage it stands on, with the
+// try it is on.
+func stageTextOf(st board.AgentState, try int) string {
+	var parts []string
+	for _, name := range stageSteps {
+		if name == st.Stage {
+			parts = append(parts, stepLabel(name))
+			break
+		}
+	}
+	if try > 0 {
+		parts = append(parts, "try "+strconv.Itoa(try))
+	}
+	return strings.Join(parts, " · ")
+}
+
 var colourHex = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
 // agentColour is the agent's own colour as a CSS value, or "" when the

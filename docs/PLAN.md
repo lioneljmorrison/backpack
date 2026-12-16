@@ -710,17 +710,22 @@ pages refresh live. `GET /v1/workspaces/{ws}/phases/{n}` reads one phase.
 
 **The floor** (2026-12-15, S-131). The home page is the floor: a desk for
 every agent of every program's roster, as it stands when the page loads. Each
-desk shows the agent — its initials in its own colour, its name, role and
-model — with a heartbeat dot: green while its lines arrive, amber when it has
-been silent for two minutes, grey while it holds no story (none, or one that
-has finished), and "not heard from yet" until its first line since a restart.
-The desk names the story and workspace the agent is on, shows the stages of
-its work (plan, tests, build, check, review, PR, merged) with the try it is
-on, its latest line — cut on the desk when it is long — and when it was last
-heard from. The page is in its own dark, calm look, one accent, and works at
-phone width. The workspace list the home page used to be stays at
-`/workspaces`, a link away in the header, until "Projects: every workspace at
-a glance".
+desk shows the agent — its initials in its own colour with a heartbeat dot on
+it, its name and role, a status chip (working, silent or resting) and its
+model in mono — with the heartbeat dot: a steady teal pulse while its lines
+arrive, amber when it has been silent for two minutes, grey while it holds no
+story (none, or one that has finished) or has not been heard from yet. The
+desk names the story and workspace the agent is on, shows the stages of its
+work (plan, tests, build, check, review, PR, merged) as a segmented bar with
+the stage text and the try it is on, its latest line in a sunken box — with a
+typing caret while it works — and when it was last heard from. A legend under
+the grid says what the dots mean. The page is in the HQ look: a near-black
+page, desk cards and one blue accent, and it works at phone width. The fonts
+are Inter, Space Grotesk and JetBrains Mono where installed, with a system
+stack behind them — the service loads none of them from a CDN, so the floor
+renders the same on a machine that never reaches the internet. The workspace
+list the home page used to be stays at `/workspaces`, a link away in the
+header, until "Projects: every workspace at a glance".
 
 **The floor updates live** (2026-12-15, S-132). The floor reads the company
 feed: each agent's update rebuilds its desk, and an update for an agent with

@@ -100,10 +100,13 @@ var funcs = template.FuncMap{"hasPrefix": strings.HasPrefix,
 		return attachView{WS: ws, Base: "/w/" + ws + "/" + path + "/attachments", Items: items}
 	}, "label": label, "storyLabel": storyLabel, "when": when, "percent": percent,
 	"list": func(v ...string) []string { return v },
-	// The floor's desks: initials, the agent's own colour, and its steps.
+	// The floor's desks: initials, the agent's own colour, its stage bar,
+	// its stage text and its status chip.
 	"initials":    initials,
 	"agentColour": agentColour,
 	"stageSteps":  stageStepsOf,
+	"stageText":   stageTextOf,
+	"chipLabel":   chipLabel,
 }
 
 // card is what the card template is given: a story and its workspace, and
