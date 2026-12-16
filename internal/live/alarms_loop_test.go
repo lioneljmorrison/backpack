@@ -29,7 +29,7 @@ func loopSite(t *testing.T) (*Alarms, *alarmNotes) {
 	t.Helper()
 	n := &alarmNotes{progress: map[string]bool{"S-1": true, "S-2": true},
 		flight: map[string]bool{"S-1": true, "S-2": true}}
-	return NewAlarms(n.inProgress, n.inFlight, n.raise, n.clear, SilentAfter), n
+	return NewAlarms(n.inProgress, n.inFlight, n.raise, n.clear, SilentAfter, summaries()), n
 }
 
 // wantCounts fails unless the tracker has raised and cleared the numbers of

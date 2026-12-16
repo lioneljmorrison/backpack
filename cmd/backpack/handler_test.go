@@ -32,7 +32,7 @@ func TestTheServersHandlerGivesThePagesTheAlarms(t *testing.T) {
 	}, func(ws, id string) bool {
 		st, err := b.Story(ws, id)
 		return err == nil && st.ID != "" && (st.Status == board.InProgress || st.Status == board.InReview)
-	}, hub.PublishAlarm, hub.PublishAlarm, 100*time.Millisecond)
+	}, hub.PublishAlarm, hub.PublishAlarm, 100*time.Millisecond, b.CompletedStageTimes)
 	b.OnChange(func(c board.Change) {
 		hub.Publish(c)
 		alarms.Changed(c)

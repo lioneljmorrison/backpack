@@ -831,6 +831,32 @@ post lines on a story it sent to review), and when the agent's lines move
 to another story, which starts the count afresh there. In memory only:
 after a restart the loop count starts afresh from new lines.
 
+**The alarm when a stage overruns** (2026-12-16, S-138). A stage that takes
+far longer than usual is trouble even while lines flow, and the silence and
+loop alarms cannot see it: its heartbeat is healthy and its tries are few.
+This one compares the stage against its own history. The history is the work
+summary each completed story's work gains in its log when the story
+completes — the summary names every stage with its tries and its time — and
+the usual length of a stage is its median over the last twenty completed
+stories' summaries. Five summaries carrying stage times must exist, and the
+stage must have one of its own, before the alarm can raise: no history yet
+means no alarm, and a summary without stage times — a story whose work kept
+no stage lines — is skipped. A stage's clock starts at the agent's first
+line for that stage on the story: a retry of the same stage does not restart
+it, and a line within the stage does not reset it. One timer per running
+stage, armed at three times the median when the stage starts; the history is
+read from the board in the stage's own goroutine, because the line's
+callback must never call back into the board, and the fire checks the story
+is still in progress — a story that has moved on is no longer running a
+stage. The alarm rides the shape — kind `overrun`, since the stage's first
+line, and the words "build running more than 3 times its usual length" — so
+the desk shows it in red, the header counts it and the company feed carries
+it. It clears when the stage changes, when the story leaves in progress (the
+loop alarm still stands through review), and when the agent's lines move to
+another story. In memory only: after a restart the stage's clock starts
+afresh from its next line, and the summaries are read again from the graph,
+so the history needs no remembering.
+
 **Out of scope, each needing its own approval:**
 - Moving any existing project onto Backpack. Each move is its own task in that
   project.
