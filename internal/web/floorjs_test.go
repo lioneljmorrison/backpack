@@ -436,8 +436,10 @@ async function liveScenario() {
 
 // alarmScenario checks the alarm: an alarm event raises the alarm on its
 // desk and in the header's count, a cleared event takes them away, an alarm
-// for an agent with no desk is counted and lands when a desk arrives, and
-// the fresh opening message takes the alarms whole — none left behind.
+// for an agent with no desk is counted and lands when a desk arrives, an
+// idle alarm — no agent, a source instead — is counted in the header alone
+// and never lands on a desk, and the fresh opening message takes the
+// alarms whole — none left behind.
 function alarmScenario() {
   emit("agents", [a1({})]);
   check(nAlarm.textContent === "0", "the floor starts with " + nAlarm.textContent + " alarms, want 0");
@@ -474,6 +476,22 @@ function alarmScenario() {
   emit("alarm", "null");
   emit("alarm", JSON.stringify({ agent_id: "" }));
   check(nAlarm.textContent === "0", "malformed alarm data disturbed the count: " + nAlarm.textContent);
+
+  // An idle alarm has no agent: it attaches to no desk, but the header
+  // still counts it — two idle sources of one program count as two, a
+  // cleared one decrements, and the fresh opening message takes them
+  // whole like the rest.
+  const idleAlarm = (source, o) => Object.assign({ kind: "idle", actor: "prog", agent_id: "",
+    source: source, since: iso(fakeNow - 300000), text: "free for 5 minutes while work waits" }, o);
+  emit("alarm", idleAlarm("claude"));
+  check(nAlarm.textContent === "1", "the idle alarm is not counted: " + nAlarm.textContent);
+  check(desks().every((d) => d.querySelector(".desk-alarm") === null), "an idle alarm landed on a desk");
+  emit("alarm", idleAlarm("codex"));
+  check(nAlarm.textContent === "2", "two idle sources count " + nAlarm.textContent + ", want 2");
+  emit("alarm", idleAlarm("claude", { cleared: true }));
+  check(nAlarm.textContent === "1", "the cleared idle alarm left " + nAlarm.textContent + ", want 1");
+  emit("agents", [a1({})]);
+  check(nAlarm.textContent === "0", "the fresh message left " + nAlarm.textContent + " idle alarms, want 0");
 }
 
 // notablesScenario checks the company feed's band: the opening message
@@ -753,7 +771,8 @@ func TestTheFloorScriptUpdatesThePanelLive(t *testing.T) {
 
 // The floor's script shows the alarm on its desk and in the header's count
 // when an alarm event raises it, takes them away when one clears it, counts
-// an alarm for an agent with no desk until a desk arrives, and takes the
+// an alarm for an agent with no desk until a desk arrives, counts an idle
+// alarm — no agent, a source instead — in the header alone, and takes the
 // alarms whole on the fresh opening message — none left behind.
 func TestTheFloorScriptShowsAndClearsTheAlarm(t *testing.T) {
 	runFloorHarness(t, "alarm")

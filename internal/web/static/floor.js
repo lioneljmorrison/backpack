@@ -28,6 +28,10 @@ document.addEventListener("DOMContentLoaded", () => {
   const states = new Map(); // agent id → its latest state
   const desks = new Map(); // agent id → its desk element
   const alarms = new Map(); // agent id → its alarm, raised or none
+  // Idle alarms have no agent: one map of their own, keyed on the program
+  // and its source, so two idle sources of one program count as two — the
+  // way the server counts them.
+  const idleAlarms = new Map(); // actor + source → its alarm, raised or none
 
   function el(tag, cls, text) {
     const e = document.createElement(tag);
@@ -132,10 +136,11 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // refreshAlarms counts the alarms raised now, as refreshAtWork counts the
-  // desks' dots: the events carry them whole, so no read is needed.
+  // desks' dots: the events carry them whole, so no read is needed. The
+  // header's count is the desks' alarms and the idle alarms together.
   function refreshAlarms() {
     const e = head.querySelector(".n-alarm");
-    if (e) e.textContent = String(alarms.size);
+    if (e) e.textContent = String(alarms.size + idleAlarms.size);
   }
 
   function stepLabel(name) {
@@ -257,6 +262,7 @@ document.addEventListener("DOMContentLoaded", () => {
     states.clear();
     desks.clear();
     alarms.clear();
+    idleAlarms.clear();
     floor.replaceChildren();
     for (const st of list) apply(st);
     if (desks.size === 0) floor.appendChild(el("p", "muted empty-floor", "No agents yet."));
@@ -557,8 +563,10 @@ document.addEventListener("DOMContentLoaded", () => {
     apply(st);
   });
   // The alarm: one event per alarm raised or cleared, carrying it whole.
-  // It shows on its desk in red and in the header's count; a cleared event
-  // takes both away.
+  // An agent's shows on its desk in red and in the header's count, and a
+  // cleared event takes both away; an idle alarm has no agent and shows in
+  // the header's count alone. An event with neither an agent nor a source
+  // is malformed and dropped.
   source.addEventListener("alarm", (e) => {
     let al;
     try {
@@ -566,12 +574,20 @@ document.addEventListener("DOMContentLoaded", () => {
     } catch {
       return; // not an event this page understands
     }
-    if (!al || typeof al.agent_id !== "string" || !al.agent_id) return;
-    if (al.cleared) alarms.delete(al.agent_id);
-    else alarms.set(al.agent_id, al);
+    if (!al) return;
+    if (typeof al.agent_id === "string" && al.agent_id) {
+      if (al.cleared) alarms.delete(al.agent_id);
+      else alarms.set(al.agent_id, al);
+      refreshAlarms();
+      const st = states.get(al.agent_id);
+      if (st) redesk(st); // the desk is rebuilt, so the red line follows
+      return;
+    }
+    if (typeof al.source !== "string" || !al.source) return; // malformed
+    const k = al.actor + "/" + al.source;
+    if (al.cleared) idleAlarms.delete(k);
+    else idleAlarms.set(k, al);
     refreshAlarms();
-    const st = states.get(al.agent_id);
-    if (st) redesk(st); // the desk is rebuilt, so the red line follows
   });
   // The company feed's band: the latest notable events across the
   // workspaces, newest first, one row per event. The opening message
