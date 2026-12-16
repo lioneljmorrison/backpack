@@ -1,0 +1,88 @@
+package telegram
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lioneljmorrison/backpack/internal/board"
+	"github.com/lioneljmorrison/backpack/internal/live"
+)
+
+// Everything here is invented: the alarm is not a real agent's.
+
+// alarmOn adds a story and answers the alarm an agent's silence raises on it.
+func alarmOn(t *testing.T, r *rig, title string) live.Alarm {
+	t.Helper()
+	st, err := r.b.AddStory("demo", "tester", board.NewStory{Title: title})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return live.Alarm{Kind: live.AlarmKindSilent, Actor: "prog-a", AgentID: "agent-1",
+		Workspace: "demo", Story: st.ID, Since: "2026-12-16T10:00:00Z",
+		Text: "no line for 2 minutes"}
+}
+
+func TestARaisedAlarmIsSentToTelegramOnce(t *testing.T) {
+	r := newRig(t)
+	al := alarmOn(t, r, "Fix the deploy script")
+	r.s.AlarmRaised(al)
+	eventually(t, "the alarm to be sent", func() bool { return len(r.f.of("sendMessage")) == 1 })
+	b := r.f.of("sendMessage")[0].Body
+	if b["chat_id"] != float64(testUser) ||
+		b["text"] != "Fix the deploy script\n\nprog-a/agent-1: no line for 2 minutes" {
+		t.Fatalf("message %v", b)
+	}
+	never(t, "sent twice", func() bool { return len(r.f.of("sendMessage")) > 1 })
+}
+
+func TestAClearedAlarmEditsItsMessageToShowItCleared(t *testing.T) {
+	r := newRig(t)
+	al := alarmOn(t, r, "Fix the deploy script")
+	r.s.AlarmRaised(al)
+	eventually(t, "the alarm to be sent", func() bool { return len(r.f.of("sendMessage")) == 1 })
+	r.s.AlarmCleared(al)
+	eventually(t, "the message to be edited", func() bool { return len(r.f.of("editMessageText")) == 1 })
+	e := r.f.of("editMessageText")[0].Body
+	if e["chat_id"] != float64(testUser) || e["message_id"] == nil ||
+		e["text"] != "Fix the deploy script\n\nprog-a/agent-1: no line for 2 minutes\n\nCleared." {
+		t.Fatalf("edit %v", e)
+	}
+	never(t, "edited twice", func() bool { return len(r.f.of("editMessageText")) > 1 })
+}
+
+func TestATelegramDownAlarmIsRetriedWithAGrowingWaitAndThePageIsNotHeldUp(t *testing.T) {
+	r := newRig(t)
+	r.s.firstWait, r.s.maxWait = 20*time.Millisecond, 200*time.Millisecond
+	r.f.failNext("sendMessage", reply{500, "down"}, reply{502, "down"})
+	al := alarmOn(t, r, "Fix the deploy script")
+	start := time.Now()
+	r.s.AlarmRaised(al)
+	if elapsed := time.Since(start); elapsed > 100*time.Millisecond {
+		t.Fatalf("AlarmRaised held up the page for %v", elapsed)
+	}
+	eventually(t, "the alarm to be sent after retries", func() bool { return len(r.f.of("sendMessage")) == 3 })
+	log := r.log.String()
+	if !strings.Contains(log, "trying again in 20ms") || !strings.Contains(log, "trying again in 40ms") {
+		t.Fatalf("log %q", log)
+	}
+	never(t, "sent again", func() bool { return len(r.f.of("sendMessage")) > 3 })
+}
+
+func TestAnAlarmClearedBeforeItWasSentIsNotSent(t *testing.T) {
+	r := newRig(t)
+	gate, release := make(chan struct{}), make(chan struct{})
+	r.s.beforeSend = func() { close(gate); <-release }
+	al := alarmOn(t, r, "Fix the deploy script")
+	r.s.AlarmRaised(al)
+	<-gate // the send is under way
+	r.s.AlarmCleared(al)
+	close(release)
+	never(t, "sent after it cleared", func() bool { return len(r.f.of("sendMessage")) > 0 })
+}
+
+func TestWithTelegramOffAlarmsRaiseAndClearWithoutAWord(t *testing.T) {
+	var s *Service // Telegram is switched off: the nil service does nothing
+	s.AlarmRaised(live.Alarm{Kind: live.AlarmKindLoop, Actor: "prog-a", AgentID: "agent-1"})
+	s.AlarmCleared(live.Alarm{Kind: live.AlarmKindLoop, Actor: "prog-a", AgentID: "agent-1"})
+}

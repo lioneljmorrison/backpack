@@ -188,7 +188,9 @@ missing or malformed `BACKPACK_PUBLIC_URL` stops Backpack at start with a
 message naming it. Only you can answer: updates from anyone else, or from a
 group the bot was added to, change nothing. A question that could not be sent
 (Telegram down) is kept and sent when it is back, or after a restart; it can
-always be answered on the story's page.
+always be answered on the story's page. Alarms ride the same setup: with
+Telegram set up, each alarm raised on the floor also arrives here once, and
+its message is edited to show the alarm cleared.
 
 ## Using the pages
 
@@ -208,6 +210,9 @@ agent loops — a third try at one stage, or the same failure three times in
 a row — and clears when the stage changes or the story moves on. A third shows when a stage
 overruns — running past three times its usual length, the median over the last twenty
 completed stories' summaries — and clears when the stage changes or the story moves on.
+With Telegram set up, each raised alarm also reaches you in your Telegram chat once —
+the story's title, the agent and what is wrong — and its message is edited to show the
+alarm cleared.
 Above the desks, the header
 shows the company pulse — the lines per minute over the last minute — and the
 counts: agents at work, stories in flight, things waiting for the owner and

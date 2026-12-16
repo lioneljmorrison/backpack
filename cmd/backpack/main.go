@@ -340,14 +340,24 @@ func serve(cfg config) error {
 	// length over the recent completed stories' summaries, read from the
 	// board when the stage starts. In memory only: after a restart the
 	// alarms are worked out again as lines arrive, the loop count starts
-	// afresh, and the summaries are read again from the graph.
+	// afresh, and the summaries are read again from the graph. Each raised
+	// alarm also reaches the owner in Telegram — sent once in the
+	// background, its message edited to show it cleared, and nothing at all
+	// when Telegram is off (the nil service does nothing) — and the
+	// callbacks never wait for it.
 	alarms := live.NewAlarms(func(ws, id string) bool {
 		st, err := b.Story(ws, id)
 		return err == nil && st.ID != "" && st.Status == board.InProgress
 	}, func(ws, id string) bool {
 		st, err := b.Story(ws, id)
 		return err == nil && st.ID != "" && (st.Status == board.InProgress || st.Status == board.InReview)
-	}, hub.PublishAlarm, hub.PublishAlarm, live.SilentAfter, b.CompletedStageTimes)
+	}, func(al live.Alarm) {
+		hub.PublishAlarm(al)
+		tg.AlarmRaised(al)
+	}, func(al live.Alarm) {
+		hub.PublishAlarm(al)
+		tg.AlarmCleared(al)
+	}, live.SilentAfter, b.CompletedStageTimes)
 	b.OnChange(func(c board.Change) {
 		hub.Publish(c)
 		x.Report(c)
@@ -468,6 +478,6 @@ func newTelegram(cfg config, b telegram.Board) (*telegram.Service, error) {
 	if err != nil || c == nil {
 		return nil, err
 	}
-	log.Print("telegram: on; questions are sent to the configured user")
+	log.Print("telegram: on; questions and alarms are sent to the configured user")
 	return telegram.New(*c, b), nil
 }
