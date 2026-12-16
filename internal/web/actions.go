@@ -39,6 +39,7 @@ func (s *site) routeActions(mux *http.ServeMux) {
 	mux.HandleFunc("POST /w/{ws}/phases/{n}/goals/{id}/text", s.editGoal)
 	mux.HandleFunc("POST /w/{ws}/phases/{n}/goals/{id}/met", s.setGoalMet)
 	mux.HandleFunc("POST /w/{ws}/phases/{n}/stories", s.addPhaseStories)
+	mux.HandleFunc("POST /desk/answer", s.deskAnswer)
 	mux.HandleFunc("POST /w/{ws}/ideas", s.addIdea)
 	mux.HandleFunc("POST /w/{ws}/ideas/{id}/refine", s.refineIdea)
 	mux.HandleFunc("POST /w/{ws}/ideas/{id}/drop", s.dropIdea)
@@ -133,21 +134,32 @@ func (s *site) moveStory(w http.ResponseWriter, r *http.Request) {
 	s.done(w, r, boardURL(r), err)
 }
 
+// readAnswer builds the answer a form carries: the question's id, and an
+// option (counted from 0) or free text. The story page's and the desk's
+// answer routes share it, so they cannot drift.
+func readAnswer(r *http.Request, via string) (board.Answer, error) {
+	a := board.Answer{Question: r.PostFormValue("question"), Text: r.PostFormValue("text"), Via: via}
+	if o := r.PostFormValue("option"); o != "" {
+		n, err := strconv.Atoi(o)
+		if err != nil {
+			return a, &board.Error{Kind: board.Invalid, Msg: "Choose one of the options."}
+		}
+		a.Option = &n
+	}
+	return a, nil
+}
+
 // answerQuestion answers a story's open question with a button (an option's
 // number) or the text box. The question's id comes back with the form, so a
 // page left open while the question moved on is refused, not applied.
 func (s *site) answerQuestion(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	a := board.Answer{Question: r.PostFormValue("question"), Text: r.PostFormValue("text"), Via: board.ViaPage}
-	if o := r.PostFormValue("option"); o != "" {
-		n, err := strconv.Atoi(o)
-		if err != nil {
-			s.done(w, r, storyURL(r, id), &board.Error{Kind: board.Invalid, Msg: "Choose one of the options."})
-			return
-		}
-		a.Option = &n
+	a, err := readAnswer(r, board.ViaPage)
+	if err != nil {
+		s.done(w, r, storyURL(r, id), err)
+		return
 	}
-	_, err := s.board.AnswerQuestion(r.PathValue("ws"), actor(r), id, a)
+	_, err = s.board.AnswerQuestion(r.PathValue("ws"), actor(r), id, a)
 	s.done(w, r, storyURL(r, id), err)
 }
 

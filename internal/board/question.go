@@ -39,6 +39,7 @@ const (
 const (
 	ViaAPI            = "over the API"
 	ViaPage           = "on the story page"
+	ViaDesk           = "on the desk"
 	ViaTelegramButton = "with a button in Telegram"
 	ViaTelegramReply  = "with a reply in Telegram"
 )
