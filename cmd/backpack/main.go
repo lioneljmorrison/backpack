@@ -400,6 +400,9 @@ func serve(cfg config) error {
 	})
 	// The company feed's pages see every agent's state through the same hub.
 	b.OnAgents(hub.PublishAgent)
+	// Every kept message of the company conversation reaches the floor's
+	// panel through the hub too (S-115).
+	b.OnChat(hub.PublishChat)
 	// A page watching one story hears its accepted work lines through it
 	// too, and each kept line resets its agent's silence and its program's
 	// hold on idle capacity.

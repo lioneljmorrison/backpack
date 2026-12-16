@@ -215,8 +215,8 @@ func TestTheFloorPageRendersAtMostFiftyRows(t *testing.T) {
 }
 
 // The feed opens with the whole list as one notables message, the workspace
-// names enriched, after the agents and the alarms — the openings keep their
-// order.
+// names enriched, after the agents, the conversation and the alarms — the
+// openings keep their order.
 func TestTheFeedOpeningCarriesTheNotablesList(t *testing.T) {
 	h, b, _, _, _ := notablesSite(t)
 	id := heldStoryIn(t, b, "demo", "Watched")
@@ -236,8 +236,11 @@ func TestTheFeedOpeningCarriesTheNotablesList(t *testing.T) {
 	if ev, _ := nextEvent(t, lines); ev != "agents" {
 		t.Fatalf("the feed opened with %q, want agents", ev)
 	}
+	if ev, _ := nextEvent(t, lines); ev != "chat" {
+		t.Fatalf("the feed opened with %q after the agents, want chat", ev)
+	}
 	if ev, _ := nextEvent(t, lines); ev != "alarm" {
-		t.Fatalf("the feed opened with %q after the agents, want alarm", ev)
+		t.Fatalf("the feed opened with %q after the conversation, want alarm", ev)
 	}
 	ev, data := nextEvent(t, lines)
 	if ev != "notables" {

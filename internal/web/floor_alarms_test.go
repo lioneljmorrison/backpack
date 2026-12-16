@@ -244,7 +244,7 @@ func TestTheFloorDeskShowsTheLoopAlarm(t *testing.T) {
 }
 
 // A page that connects while an alarm stands is told of it in the opening:
-// the alarms raised now, after the agents' states.
+// the alarms raised now, after the agents' states and the conversation.
 func TestTheFeedOpeningCarriesTheRaisedAlarms(t *testing.T) {
 	h, b := alarmSite(t, alarmSilence)
 	id := raiseAlarm(t, b)
