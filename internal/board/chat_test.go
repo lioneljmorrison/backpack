@@ -166,3 +166,30 @@ func TestChatPostRefusesBadText(t *testing.T) {
 		t.Errorf("first message after refusals has seq %d, want 1", e.Seq)
 	}
 }
+
+func TestBoardChatHookFires(t *testing.T) {
+	b, _ := chatBoard(t)
+	got := make(chan board.ChatEntry, 1)
+	b.OnChat(func(e board.ChatEntry) { got <- e })
+	e, err := b.ChatPost(actor, "Hello")
+	if err != nil {
+		t.Fatalf("ChatPost: %v", err)
+	}
+	select {
+	case g := <-got:
+		if g != *e {
+			t.Fatalf("the hook saw %+v, the post kept %+v", g, *e)
+		}
+	default:
+		t.Fatal("the hook heard nothing")
+	}
+	// A refused post announces nothing.
+	if _, err := b.ChatPost(actor, "   "); err == nil {
+		t.Fatal("a blank message was kept")
+	}
+	select {
+	case g := <-got:
+		t.Fatalf("a refused post announced %+v", g)
+	default:
+	}
+}

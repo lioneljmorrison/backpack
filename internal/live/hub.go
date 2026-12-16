@@ -16,14 +16,16 @@ const Buffer = 32
 
 // Hub passes each change to everyone watching its workspace, each agent
 // state to every agent watcher, each alarm to every alarm watcher, each
-// notable event to every notable watcher, and each accepted batch of a
-// story's work lines to everyone watching that story.
+// notable event to every notable watcher, each kept message of the
+// company-wide conversation to every chat watcher, and each accepted batch
+// of a story's work lines to everyone watching that story.
 // It lives in the one Backpack process; nothing leaves the host.
 type Hub struct {
 	mu       sync.Mutex
 	watchers map[string]map[chan board.Change]struct{}       // workspace → its watchers
 	watched  map[chan board.Change]map[string]struct{}       // watcher → its workspaces
 	agents   map[chan board.AgentState]struct{}              // agent watchers
+	chats    map[chan board.ChatEntry]struct{}               // chat watchers
 	alarms   map[chan Alarm]struct{}                         // alarm watchers
 	notables map[chan Notable]struct{}                       // notable watchers
 	lines    map[storyKey]map[chan []board.WorkLine]struct{} // story → its line watchers
@@ -40,6 +42,7 @@ func New() *Hub {
 		watchers: map[string]map[chan board.Change]struct{}{},
 		watched:  map[chan board.Change]map[string]struct{}{},
 		agents:   map[chan board.AgentState]struct{}{},
+		chats:    map[chan board.ChatEntry]struct{}{},
 		alarms:   map[chan Alarm]struct{}{},
 		notables: map[chan Notable]struct{}{},
 		lines:    map[storyKey]map[chan []board.WorkLine]struct{}{},
@@ -120,6 +123,41 @@ func (h *Hub) PublishAgent(s board.AgentState) {
 		case ch <- s:
 		default:
 			delete(h.agents, ch)
+			close(ch)
+		}
+	}
+}
+
+// SubscribeChats watches every kept message of the company-wide
+// conversation: the company feed's pages, which are not keyed by a
+// workspace. The channel is closed when stop is called, or when the watcher
+// falls behind and is dropped.
+func (h *Hub) SubscribeChats() (<-chan board.ChatEntry, func()) {
+	ch := make(chan board.ChatEntry, Buffer)
+	h.mu.Lock()
+	h.chats[ch] = struct{}{}
+	h.mu.Unlock()
+	return ch, func() {
+		h.mu.Lock()
+		if _, ok := h.chats[ch]; ok {
+			delete(h.chats, ch)
+			close(ch)
+		}
+		h.mu.Unlock()
+	}
+}
+
+// PublishChat passes e to every chat watcher, for the board's OnChat. It
+// never waits: a watcher whose buffer is full is dropped, and its page
+// reconnects and rebuilds the panel from the opening.
+func (h *Hub) PublishChat(e board.ChatEntry) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for ch := range h.chats {
+		select {
+		case ch <- e:
+		default:
+			delete(h.chats, ch)
 			close(ch)
 		}
 	}
@@ -276,6 +314,10 @@ func (h *Hub) Close() {
 	}
 	for ch := range h.agents {
 		delete(h.agents, ch)
+		close(ch)
+	}
+	for ch := range h.chats {
+		delete(h.chats, ch)
 		close(ch)
 	}
 	for ch := range h.alarms {

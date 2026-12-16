@@ -67,8 +67,19 @@ func (b *Board) ChatPost(actor, text string) (*ChatEntry, error) {
 	if !res.Next() {
 		return nil, fmt.Errorf("keep chat message: no result")
 	}
-	return &ChatEntry{Seq: num(res.Record(), "seq"), Actor: actor, Text: text, At: at}, nil
+	e := &ChatEntry{Seq: num(res.Record(), "seq"), Actor: actor, Text: text, At: at}
+	if b.onChat != nil {
+		b.onChat(*e)
+	}
+	return e, nil
 }
+
+// OnChat sets the function told about each kept message: the very message
+// written to the conversation, with its secrets already cut and the poster
+// and the time added. A refused post announces nothing. Set it before the
+// board is shared; it is not safe to change while writes run. It must never
+// call back into the board.
+func (b *Board) OnChat(f func(ChatEntry)) { b.onChat = f }
 
 // Chat answers the whole conversation in the order the board kept it: an
 // empty conversation reads as no messages, not an error.
