@@ -1,8 +1,8 @@
 {{define "content"}}
 {{with .Data}}
 <h1>The floor</h1>
-{{with .Desks}}
 <div class="floor">
+  {{with .Desks}}
   {{range $d := .}}
   <article class="desk" data-agent="{{$d.AgentID}}">
     <header class="desk-head">
@@ -30,9 +30,10 @@
     <p class="muted heard">{{$d.LastHeard}}</p>
   </article>
   {{end}}
+  {{else}}
+  <p class="muted empty-floor">No agents yet.</p>
+  {{end}}
 </div>
-{{else}}
-<p class="muted">No agents yet.</p>
 {{end}}
 {{end}}
-{{end}}
+{{define "head"}}<script src="{{static "floor.js"}}" defer></script>{{end}}

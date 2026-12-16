@@ -248,7 +248,10 @@ for each staff change. Only the latest line travels, never the whole stream,
 so the page is not flooded. An agent whose story is in a workspace the
 connection does not carry — one created after the page connected, say — is
 shown without naming the story. A page that falls behind on agent updates is
-dropped like the rest, and reconnects to read the states again. A page
+dropped like the rest, and reconnects to read the states again. An agent state
+also carries the names a floor desk shows — the workspace by name and the held
+story by title, and whether it has merged (S-132) — so a page rebuilds a desk
+from the feed alone. A page
 watching one story hears its work lines too, as they are kept (S-130): a
 stream per story carries each accepted line of that one story, in order and
 with its secrets already cut, so a line of another story never arrives on
@@ -717,8 +720,17 @@ on, its latest line — cut on the desk when it is long — and when it was last
 heard from. The page is in its own dark, calm look, one accent, and works at
 phone width. The workspace list the home page used to be stays at
 `/workspaces`, a link away in the header, until "Projects: every workspace at
-a glance". The floor shows the states as they stand at load; it does not
-update live yet.
+a glance".
+
+**The floor updates live** (2026-12-15, S-132). The floor reads the company
+feed: each agent's update rebuilds its desk, and an update for an agent with
+no desk adds one. The opening message — every agent's state, which a
+reconnect takes too — rebuilds the desks whole, so a feed that drops repairs
+itself on reconnecting. The dot turns amber two minutes after the last line,
+worked out on the page from the heartbeat time, so a desk goes quiet on its
+own, without an event to say so. A story's merge is not announced: the desk
+learns its story has finished from the agent's next update, or when the page
+is loaded.
 
 **Out of scope, each needing its own approval:**
 - Moving any existing project onto Backpack. Each move is its own task in that

@@ -1,0 +1,237 @@
+package web
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+)
+
+// floorHarness runs floor.js against a stand-in page (an empty floor and a
+// stubbed feed, no browser) and prints one line per check that failed. It
+// takes the script's path and the scenario: "apply" or "reconnect".
+//
+// The states are invented; the times are worked out from a clock the
+// harness moves itself, so the two-minute dot rule is tested without
+// waiting for it.
+const floorHarness = `
+const fs = require("fs");
+const vm = require("vm");
+
+const scenario = process.argv[3];
+const fails = [];
+const check = (ok, what) => { if (!ok) fails.push(what); };
+
+// A controllable clock: floor.js reads its "now" through Date.now().
+const realNow = Date.now();
+let fakeNow = realNow;
+class FakeDate extends Date { static now() { return fakeNow; } }
+const iso = (ms) => new FakeDate(ms).toISOString();
+
+// A stand-in DOM: just enough of the elements the script builds.
+function El(tag) {
+  this.tagName = tag;
+  this.className = "";
+  this.textContent = "";
+  this.children = [];
+  this.attrs = {};
+}
+El.prototype.setAttribute = function (k, v) { this.attrs[k] = String(v); };
+El.prototype.appendChild = function (n) { this.children.push(n); return n; };
+El.prototype.replaceChildren = function (...ns) { this.children.length = 0; for (const n of ns) this.appendChild(n); };
+El.prototype.replaceChild = function (n, o) { const i = this.children.indexOf(o); if (i >= 0) this.children[i] = n; return n; };
+El.prototype.querySelector = function (sel) { return find(this, sel.replace(/^\./, "")); };
+function find(el, cls) {
+  for (const c of el.children) {
+    if ((c.className || "").split(/\s+/).includes(cls)) return c;
+    if (!c.children) continue; // a text node
+    const deeper = find(c, cls);
+    if (deeper) return deeper;
+  }
+  return null;
+}
+function textOf(n) {
+  if (n == null) return "";
+  return n.textContent + (n.children || []).map(textOf).join("");
+}
+
+const floor = new El("div");
+floor.className = "floor";
+const emptyP = new El("p");
+emptyP.className = "muted empty-floor";
+emptyP.textContent = "No agents yet.";
+floor.appendChild(emptyP);
+
+const listeners = {};
+const document = {
+  addEventListener(name, fn) { (listeners[name] ||= []).push(fn); },
+  querySelector(sel) { return sel === ".floor" ? floor : null; },
+  createElement(tag) { return new El(tag); },
+  createTextNode(text) { return { textContent: text }; },
+};
+
+const sources = [];
+class FakeEventSource {
+  constructor(url) { this.url = url; this.handlers = {}; sources.push(this); }
+  addEventListener(type, fn) { (this.handlers[type] ||= []).push(fn); }
+}
+let tickFn = null;
+const ctx = {
+  document,
+  window: { EventSource: FakeEventSource },
+  EventSource: FakeEventSource,
+  setInterval: (fn) => { tickFn = fn; return 1; },
+  Date: FakeDate,
+  console,
+};
+vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), ctx);
+
+for (const fn of listeners["DOMContentLoaded"] || []) fn();
+const source = sources[0];
+if (!source) { console.log("the script did not open the feed"); process.exit(0); }
+const emit = (type, data) => {
+  const raw = typeof data === "string" ? data : JSON.stringify(data);
+  for (const fn of source.handlers[type] || []) fn({ data: raw });
+};
+
+const desks = () => floor.children.filter((c) => c.tagName === "article");
+const deskOf = (id) => desks().find((d) => d.attrs["data-agent"] === id);
+const state = (o) => Object.assign({ name: "Alice", role: "agent" }, o);
+const a1 = (o) => state(Object.assign({ agent_id: "a1", colour: "#123456", workspace: "demo",
+  workspace_name: "Demo", story: "S-1", story_title: "Watched", stage: "build", try: 2,
+  text: "Read the plan", at: iso(fakeNow) }, o));
+
+if (scenario === "apply") {
+  check(source.url === "/events", "the script reads the company feed, got " + source.url);
+  check(typeof tickFn === "function", "the script re-reads the desks on a timer");
+
+  // The opening message is every agent's state: it builds the desks.
+  emit("agents", [a1({}), state({ agent_id: "a2", name: "Bob", role: "reviewer" })]);
+  check(desks().length === 2, "the snapshot built " + desks().length + " desks, want 2");
+  const d1 = deskOf("a1");
+  if (!d1) { check(false, "the snapshot built no desk for a1"); }
+  else {
+    const dot = d1.querySelector(".dot");
+    check(dot && dot.className === "dot live", "a fresh line shows no green dot, got " + (dot && dot.className));
+    check(dot && dot.attrs["title"] === "last heard 0s ago", "the dot says " + (dot && dot.attrs["title"]));
+    const story = d1.querySelector(".desk-story");
+    const t = textOf(story);
+    check(t.includes("Demo"), "the desk lacks the workspace name: " + t);
+    check(t.includes("S-1 Watched"), "the desk lacks the story by id and title: " + t);
+    check(t.includes("try"), "the desk lacks the try: " + t);
+    check((story.children || []).some((c) => c.attrs && c.attrs["href"] === "/w/demo/stories/S-1"),
+      "the desk's story link does not name the story");
+    const line = d1.querySelector(".line");
+    check(line && line.textContent === "Read the plan", "the desk lacks the line, got " + (line && line.textContent));
+    const steps = (d1.querySelector(".steps") || {}).children || [];
+    check(steps.length === 7, "the desk shows " + steps.length + " steps, want 7");
+    check(steps[0] && steps[0].className === "step done", "the stage behind shows " + (steps[0] && steps[0].className));
+    check(steps[2] && steps[2].className === "step now", "the stage stood on shows " + (steps[2] && steps[2].className));
+    const heard = d1.querySelector(".heard");
+    check(heard && heard.textContent === "last heard 0s ago", "the desk says " + (heard && heard.textContent));
+    const ini = d1.querySelector(".initials");
+    check(ini && ini.textContent === "AL" && ini.attrs["style"] === "--agent: #123456",
+      "the initials or colour are wrong: " + JSON.stringify(ini));
+  }
+  const d2 = deskOf("a2");
+  check(d2 && (d2.querySelector(".dot") || {}).className === "dot never", "an agent not heard from shows no grey dot");
+  check(d2 && (d2.querySelector(".heard") || {}).textContent === "Not heard from yet", "an agent not heard from says nothing");
+
+  // An update applies to its desk: the new line, the new stage.
+  emit("agent", a1({ text: "Wrote the tests", stage: "check", at: iso(fakeNow - 30000) }));
+  check(desks().length === 2, "an update built " + desks().length + " desks, want no more");
+  const u = deskOf("a1");
+  check((u.querySelector(".line") || {}).textContent === "Wrote the tests", "the update's line did not land");
+  check((u.querySelector(".dot") || {}).className === "dot live", "a recent line shows no green dot");
+  const steps = (u.querySelector(".steps") || {}).children || [];
+  check(steps[3] && steps[3].className === "step now", "the update's stage did not land");
+
+  // The dot turns amber two minutes after the heartbeat, and back with a
+  // fresh line.
+  emit("agent", a1({ at: iso(fakeNow - 121000) }));
+  check((deskOf("a1").querySelector(".dot") || {}).className === "dot silent",
+    "a line two minutes old shows no amber dot");
+  emit("agent", a1({ at: iso(fakeNow - 119000) }));
+  check((deskOf("a1").querySelector(".dot") || {}).className === "dot live",
+    "a line just under two minutes shows no green dot");
+
+  // The timer turns the dot amber without an event: the heartbeat is old
+  // enough now that the two minutes have passed.
+  fakeNow += 3000;
+  tickFn();
+  const dot = deskOf("a1").querySelector(".dot");
+  check(dot && dot.className === "dot silent", "the timer did not turn the dot amber");
+  check((deskOf("a1").querySelector(".heard") || {}).textContent === "last heard 2m ago",
+    "the timer did not re-read the last heard, got " + (deskOf("a1").querySelector(".heard") || {}).textContent);
+  fakeNow = realNow;
+
+  // An update for an agent with no desk adds one.
+  emit("agent", state({ agent_id: "a3", name: "Cara", role: "agent", workspace: "late" }));
+  const d3 = deskOf("a3");
+  check(desks().length === 3, "an update for a stranger built " + desks().length + " desks, want 3");
+  check(d3 && textOf(d3).includes("Cara"), "the added desk lacks the agent's name");
+  check(d3 && (d3.querySelector(".dot") || {}).className === "dot never", "the added desk's dot is wrong");
+
+  // Malformed data is nothing the desks act on.
+  emit("agent", "{not json");
+  emit("agent", "null");
+  check(desks().length === 3, "malformed data disturbed the desks");
+
+} else if (scenario === "reconnect") {
+  emit("agents", [a1({}), state({ agent_id: "a2", name: "Bob", role: "reviewer" })]);
+  emit("agent", a1({ text: "Wrote the tests" }));
+  check((deskOf("a1").querySelector(".line") || {}).textContent === "Wrote the tests", "the update did not land before the drop");
+
+  // The feed drops and the page reconnects: the fresh first message is every
+  // agent's state, and the desks take it whole — no desk is left behind or
+  // doubled.
+  emit("agents", [
+    a1({ story: "S-2 Second", story_title: "Second thing", text: "Fresh start", stage: "plan", try: 1 }),
+    state({ agent_id: "a2", name: "Bob", role: "reviewer" }),
+  ]);
+  check(desks().length === 2, "the fresh message left " + desks().length + " desks, want 2");
+  const d = deskOf("a1");
+  check(d && textOf(d.querySelector(".desk-story")).includes("S-2 Second"), "the fresh message did not rebuild the story");
+  check(d && (d.querySelector(".line") || {}).textContent === "Fresh start", "the fresh message did not rebuild the line");
+  const steps = (d.querySelector(".steps") || {}).children || [];
+  check(steps[0] && steps[0].className === "step now", "the fresh message did not rebuild the stage");
+
+} else {
+  check(false, "unknown scenario " + scenario);
+}
+
+console.log(fails.join("\n"));
+`
+
+func runFloorHarness(t *testing.T, scenario string) {
+	t.Helper()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	dir := t.TempDir()
+	harness := filepath.Join(dir, "harness.js")
+	if err := os.WriteFile(harness, []byte(floorHarness), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(node, harness, filepath.Join("static", "floor.js"), scenario).CombinedOutput()
+	if err != nil {
+		t.Fatalf("harness failed: %v\n%s", err, out)
+	}
+	if len(out) > 1 {
+		t.Fatalf("floor.js:\n%s", out)
+	}
+}
+
+// The floor's script applies each agent update to its desk — the line, the
+// stage and the dot — adds a desk for an agent it has none for, and turns
+// the dot amber two minutes after the heartbeat on its own timer.
+func TestTheFloorScriptAppliesUpdatesAndAddsDesks(t *testing.T) {
+	runFloorHarness(t, "apply")
+}
+
+// The feed drops and the page reconnects: the script takes the fresh first
+// message, every agent's state, and the desks stand on it whole.
+func TestTheFloorScriptTakesTheFreshFirstMessageOnReconnect(t *testing.T) {
+	runFloorHarness(t, "reconnect")
+}

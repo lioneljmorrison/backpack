@@ -358,3 +358,77 @@ func TestTheCompanyFeedDropsASlowWatcher(t *testing.T) {
 		}
 	}
 }
+
+// deskState is one agent state as the feed sends it, with the names a floor
+// desk shows beside it.
+type deskState struct {
+	board.AgentState
+	WorkspaceName string `json:"workspace_name"`
+	StoryTitle    string `json:"story_title"`
+	Merged        bool   `json:"merged"`
+}
+
+// The feed's agent states carry the names a floor desk needs beside the
+// state: the workspace by name and the held story by title, and say whether
+// that story has merged.
+func TestTheFeedCarriesTheNamesAFloorDeskNeeds(t *testing.T) {
+	h, b := withDemo(t)
+	feedStaff(t, b)
+	id := heldStoryIn(t, b, "demo", "Watched")
+	if err := b.PostWorkLines("demo", "prog", id, []byte(workLine+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close) // after the stream is closed: cleanups run last first
+	lines := watch(t, srv, "/events", "bp_good")
+
+	ev, data := nextEvent(t, lines)
+	if ev != "agents" {
+		t.Fatalf("event %q, want agents", ev)
+	}
+	var states []deskState
+	if err := json.Unmarshal([]byte(data), &states); err != nil {
+		t.Fatal(err)
+	}
+	if len(states) != 2 {
+		t.Fatalf("answered %d agents, want 2", len(states))
+	}
+	a1 := states[0]
+	if a1.AgentID != "a1" || a1.WorkspaceName != "Demo" || a1.StoryTitle != "Watched" || a1.Merged {
+		t.Fatalf("a1's state lacks the desk's names: %+v", a1)
+	}
+
+	// The story merges; the next update says so, with the title still named.
+	for _, c := range []board.StatusChange{
+		{To: board.InReview, PRURL: "https://example.invalid/pr/1"},
+		{To: board.Merged, Commit: "abc123"},
+	} {
+		if _, err := b.SetStatus("demo", "prog", id, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := b.SetStaff("prog", []board.Agent{
+		{ID: "a1", Name: "Alice", Role: "agent"},
+		{ID: "a2", Name: "Bob", Role: "reviewer"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var merged deskState
+	for { // the merges' change events ride the same feed; the update is an agent's
+		ev, data := nextEvent(t, lines)
+		if ev != "agent" {
+			continue
+		}
+		var st deskState
+		if err := json.Unmarshal([]byte(data), &st); err != nil {
+			t.Fatal(err)
+		}
+		if st.AgentID == "a1" {
+			merged = st
+			break
+		}
+	}
+	if !merged.Merged || merged.StoryTitle != "Watched" || merged.WorkspaceName != "Demo" {
+		t.Fatalf("the merged story's update lacks its mark or names: %+v", merged)
+	}
+}
