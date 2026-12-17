@@ -404,7 +404,9 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
   background: var(--bg);
   color: var(--text);
 }
-.hq a { color: var(--accent); }
+/* Anchor buttons keep the button rule's label colour: .hq a would otherwise
+   out-specify it and paint the label the same colour as the button. */
+.hq a:not(.button) { color: var(--accent); }
 /* On the dark surface the sunken column colour is all but the page's own;
    the border is what makes a column read as one, as it does on a card. */
 .hq .column { border: 1px solid var(--line); }
