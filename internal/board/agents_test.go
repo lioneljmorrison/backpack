@@ -269,6 +269,147 @@ func TestAgentsOnOneStoryShareTheWaitingState(t *testing.T) {
 	}
 }
 
+// Asking a question announces the whole state of every agent whose
+// heartbeat holds the story: the staff details, the story's new facts — on
+// hold, the question open, the reason the question's text — the heartbeat
+// kept unchanged, and no lines counted. An agent without a heartbeat holds
+// no story and is not announced. The board's answer to a state read shows
+// the same facts, so a page that reconnects sees them too.
+func TestAQuestionAnnouncesEveryAgentHoldingTheStory(t *testing.T) {
+	b, _, id := streamBoard(t)
+	if err := b.PostWorkLines("demo", "prog", id, []byte(streamGood+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	w := announceStates(t, b)
+	if _, err := b.AskQuestion("demo", "prog", id, board.NewQuestion{Text: "Which way?", Options: []string{"Left", "Right"}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.states) != 1 {
+		t.Fatalf("announced %d states, want 1: %+v", len(w.states), w.states)
+	}
+	st := w.states[0]
+	if st.Actor != "prog" || st.AgentID != "a1" || st.Name != "Alice" || st.Role != "agent" ||
+		st.Workspace != "demo" || st.Story != id || st.StoryStatus != board.OnHold ||
+		!st.QuestionOpen || st.HoldReason != "Which way?" ||
+		st.Text != "Read the plan" || st.Lines != 0 {
+		t.Fatalf("the ask announced %+v", st)
+	}
+	if _, err := time.Parse(time.RFC3339, st.At); err != nil {
+		t.Fatalf("the ask announced at %q: %v", st.At, err)
+	}
+	if got := stateOfAgent(t, b, "prog", "a1"); got != st {
+		t.Fatalf("the state answer is %+v, want the announcement %+v", got, st)
+	}
+}
+
+// Answering the open question announces the whole state of every agent that
+// held the story: the story back in the backlog, no question open, no
+// reason, the heartbeat kept unchanged, and no lines counted.
+func TestAnAnswerAnnouncesEveryAgentThatHeldTheStory(t *testing.T) {
+	b, _, id := streamBoard(t)
+	if err := b.PostWorkLines("demo", "prog", id, []byte(streamGood+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.AskQuestion("demo", "prog", id, board.NewQuestion{Text: "Which way?", Options: []string{"Left", "Right"}}); err != nil {
+		t.Fatal(err)
+	}
+	w := announceStates(t, b)
+	zero := 0
+	if _, err := b.AnswerQuestion("demo", "tester", id, board.Answer{Option: &zero, Via: board.ViaPage}); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.states) != 1 {
+		t.Fatalf("announced %d states, want 1: %+v", len(w.states), w.states)
+	}
+	st := w.states[0]
+	if st.Actor != "prog" || st.AgentID != "a1" || st.Name != "Alice" ||
+		st.Workspace != "demo" || st.Story != id || st.StoryStatus != board.Backlog ||
+		st.QuestionOpen || st.HoldReason != "" ||
+		st.Text != "Read the plan" || st.Lines != 0 {
+		t.Fatalf("the answer announced %+v", st)
+	}
+	if _, err := time.Parse(time.RFC3339, st.At); err != nil {
+		t.Fatalf("the answer announced at %q: %v", st.At, err)
+	}
+}
+
+// A refused question announces no state: a second ask on an open question,
+// an answer to a story with no question, and a second answer after the first
+// (the race loser). The accepted answer in between still announces.
+func TestARefusedQuestionAnnouncesNoAgentState(t *testing.T) {
+	b, _, id := streamBoard(t)
+	if err := b.PostWorkLines("demo", "prog", id, []byte(streamGood+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.AskQuestion("demo", "prog", id, board.NewQuestion{Text: "Which way?", Options: []string{"Left", "Right"}}); err != nil {
+		t.Fatal(err)
+	}
+	w := announceStates(t, b)
+	if _, err := b.AskQuestion("demo", "prog", id, board.NewQuestion{Text: "Another?", Options: []string{"Yes", "No"}}); err == nil {
+		t.Fatal("a second ask on an open question was kept")
+	}
+	if len(w.states) != 0 {
+		t.Fatalf("a refused ask announced %+v", w.states)
+	}
+	other := marked(t, b, "No question here")
+	if _, err := b.AnswerQuestion("demo", "tester", other.ID, board.Answer{Text: "Left", Via: board.ViaPage}); err == nil {
+		t.Fatal("an answer to a story with no question was kept")
+	}
+	if len(w.states) != 0 {
+		t.Fatalf("a refused answer announced %+v", w.states)
+	}
+	zero := 0
+	if _, err := b.AnswerQuestion("demo", "tester", id, board.Answer{Option: &zero, Via: board.ViaPage}); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.states) != 1 {
+		t.Fatalf("the accepted answer announced %+v", w.states)
+	}
+	w.states = nil
+	if _, err := b.AnswerQuestion("demo", "tester", id, board.Answer{Option: &zero, Via: board.ViaPage}); err == nil {
+		t.Fatal("a second answer was kept")
+	}
+	if len(w.states) != 0 {
+		t.Fatalf("a refused second answer announced %+v", w.states)
+	}
+}
+
+// A question on a story no agent's heartbeat holds announces nothing.
+func TestAQuestionOnAStoryNoAgentHoldsAnnouncesNothing(t *testing.T) {
+	b, _, _ := streamBoard(t)
+	w := announceStates(t, b)
+	s := marked(t, b, "Nobody holds me")
+	if _, err := b.AskQuestion("demo", "tester", s.ID, board.NewQuestion{Text: "Which?", Options: []string{"a", "b"}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.states) != 0 {
+		t.Fatalf("an ask on a story no agent holds announced %+v", w.states)
+	}
+}
+
+// An agent the roster dropped but whose heartbeat still holds the story is
+// skipped, and the ask stands: the question is asked and the story waits.
+func TestAHoldingAgentDroppedFromTheRosterIsSkipped(t *testing.T) {
+	b, _, id := streamBoard(t)
+	if err := b.PostWorkLines("demo", "prog", id, []byte(streamGood+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.SetStaff("prog", []board.Agent{{ID: "a2", Name: "Bob", Role: "agent"}}); err != nil {
+		t.Fatal(err)
+	}
+	w := announceStates(t, b)
+	asked, err := b.AskQuestion("demo", "prog", id, board.NewQuestion{Text: "Which way?", Options: []string{"Left", "Right"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if asked.Status != board.OnHold || asked.Question == nil || asked.Question.State != board.QuestionOpen {
+		t.Fatalf("the ask left the story at %+v", asked)
+	}
+	if len(w.states) != 0 {
+		t.Fatalf("the ask announced the dropped holder %+v", w.states)
+	}
+}
+
 // The live push carries the joined story state too: an accepted batch
 // announces the story's status with each agent's state, and a staff change
 // after a question announces that the story waits on it. An agent without a

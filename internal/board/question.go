@@ -179,7 +179,13 @@ func (b *Board) AskQuestion(ws, actor, id string, q NewQuestion) (_ Story, err e
 	r := res.Record()
 	switch str(r, "violation") {
 	case "":
-		return story(g, id)
+		// The question is committed whatever the read-back and the
+		// announcement make of it: they are best-effort, after the fact.
+		s, rerr := story(g, id)
+		if rerr == nil {
+			b.announceQuestion(ws, s)
+		}
+		return s, rerr
 	case "open":
 		return Story{}, refuse(Conflict, "%s already has an open question", id)
 	case "taken":
@@ -239,7 +245,13 @@ func (b *Board) AnswerQuestion(ws, actor, id string, a Answer) (_ Story, err err
 	r := res.Record()
 	switch str(r, "violation") {
 	case "":
-		return story(g, id)
+		// The answer is committed whatever the read-back and the
+		// announcement make of it: they are best-effort, after the fact.
+		s, rerr := story(g, id)
+		if rerr == nil {
+			b.announceQuestion(ws, s)
+		}
+		return s, rerr
 	case "none":
 		return Story{}, refuse(Conflict, "%s has no question", id)
 	case "stale":

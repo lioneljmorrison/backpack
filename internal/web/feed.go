@@ -27,9 +27,10 @@ type feedEvent struct {
 // carried after reconnecting, and a workspace the token may not use sends
 // nothing, it never being among them. It also watches the agents (S-129):
 // the first message is every agent's state, then one update per agent per
-// accepted batch of work lines and per staff change, carrying only each
-// agent's latest line. The alarms (S-136): after the agents, the first
-// message carries the alarms raised now, and then one event per alarm
+// accepted batch of work lines, per staff change, and per question asked or
+// answered on the story it holds, carrying only each agent's latest line.
+// The alarms (S-136): after the agents, the first message carries the
+// alarms raised now, and then one event per alarm
 // raised or cleared, carrying the alarm whole — an alarm lives in memory,
 // with no page to fetch, so the event is all there is to tell. And the
 // notables (S-142): after the alarms, the first message carries the whole
