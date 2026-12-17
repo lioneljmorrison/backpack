@@ -14,8 +14,8 @@ import (
 // facts are empty when the agent holds no story, the story is gone, or the
 // read of it failed: a card then falls back to the heartbeat's age. Lines
 // counts the lines of one accepted batch that were the agent's, and is 0
-// for a state that did not come from a batch: the state on connecting, or a
-// staff change.
+// for a state that did not come from a batch: the state on connecting, a
+// staff change, or a question asked or answered on the story it holds.
 type AgentState struct {
 	Actor        string `json:"actor"`
 	AgentID      string `json:"agent_id"`
@@ -38,7 +38,9 @@ type AgentState struct {
 
 // OnAgents sets the function told about each agent state: one per agent of
 // every accepted batch of work lines, in the order the agents first appear
-// in it, and one per agent of every staff change, in the roster's order.
+// in it, one per agent of every staff change, in the roster's order, and
+// one per agent whose heartbeat holds a story a question is asked or
+// answered on, ordered by program then agent.
 // Set it before the board is shared; it is not safe to change while writes
 // run. It is told while the heartbeat lock is held, so that a watcher sees
 // each change whole and batches arrive in the order they were kept: it must
@@ -187,6 +189,65 @@ func (b *Board) announceHeartbeats(ws, id, actor string, roster []Agent, lines [
 				st.StoryStatus, st.QuestionOpen, st.HoldReason = f.status, f.questionOpen, f.holdReason
 			}
 		}
+		b.onAgents(st)
+	}
+}
+
+// announceQuestion tells the watcher the state of every agent whose
+// heartbeat holds the story ws:id: one per holder, ordered by program then
+// agent, each with its staff details, the heartbeat kept unchanged, and the
+// facts of the read-back story — its status, its open question and its hold
+// reason — counting no lines. It is best-effort: an agent whose roster
+// cannot be read, or that the roster has dropped, is skipped, and the
+// committed question stands whatever happens here. The heartbeat lock is
+// held while the states are built and told, so a watcher sees the change
+// whole; the roster read touches the system graph and never the heartbeats,
+// so holding the lock across it cannot deadlock, as in announceStaff.
+func (b *Board) announceQuestion(ws string, s Story) {
+	if b.onAgents == nil {
+		return
+	}
+	b.heartbeatsMu.Lock()
+	defer b.heartbeatsMu.Unlock()
+	kept := map[heartbeatKey]Heartbeat{}
+	for k, h := range b.heartbeats {
+		if h.Workspace == ws && h.Story == s.ID {
+			kept[k] = h
+		}
+	}
+	if len(kept) == 0 {
+		return
+	}
+	out := make([]AgentState, 0, len(kept))
+	for k, h := range kept {
+		staff, err := b.roster(k.actor)
+		if err != nil {
+			continue
+		}
+		var a Agent
+		found := false
+		for _, m := range staff {
+			if m.ID == k.agent {
+				a, found = m, true
+				break
+			}
+		}
+		if !found {
+			continue
+		}
+		out = append(out, AgentState{Actor: k.actor, AgentID: k.agent,
+			Name: a.Name, Role: a.Role, Model: a.Model, Colour: a.Colour, AnswersChat: a.AnswersChat,
+			Workspace: h.Workspace, Story: h.Story,
+			StoryStatus: s.Status, QuestionOpen: s.Question != nil && s.Question.State == QuestionOpen,
+			HoldReason: s.HoldReason, Stage: h.Stage, Try: h.Try, Text: h.Text, At: h.At})
+	}
+	slices.SortFunc(out, func(a, b AgentState) int {
+		if c := cmp.Compare(a.Actor, b.Actor); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.AgentID, b.AgentID)
+	})
+	for _, st := range out {
 		b.onAgents(st)
 	}
 }

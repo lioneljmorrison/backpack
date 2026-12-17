@@ -243,8 +243,9 @@ feed drops it, so it never holds another page up. The same feed carries the
 agents (S-129): it opens with every agent's state — the staff details, the
 story, stage and try each is on, its latest line and the time that line was
 kept — and then one update per agent for each accepted batch of work lines,
-counting the batch's lines that were the agent's, and one update per agent
-for each staff change. Only the latest line travels, never the whole stream,
+counting the batch's lines that were the agent's, one update per agent for
+each staff change, and one update per agent for a question asked or answered
+on the story it holds. Only the latest line travels, never the whole stream,
 so the page is not flooded. An agent whose story is in a workspace the
 connection does not carry — one created after the page connected, say — is
 shown without naming the story. A page that falls behind on agent updates is
