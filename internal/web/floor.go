@@ -56,6 +56,14 @@ type desk struct {
 	Chip string
 	// LastHeard is "last heard …", or "not heard from yet".
 	LastHeard string
+	// Steps are the desk's stage steps with their outcomes derived from
+	// the recent lines, the bar showing each finished stage's check or
+	// cross and the stage on its elapsed time.
+	Steps []step
+	// LineMark is the desk's last line's kind when it is a "result" or
+	// "failure" line — the card's last line carries the same check or
+	// cross — and empty otherwise.
+	LineMark string
 	// Alarm is the alarm raised for this agent — an agent that has gone
 	// silent on a story in progress — or nil when it has none.
 	Alarm *live.Alarm
@@ -140,6 +148,17 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 			if ls, err := s.board.ReadWorkLinesPage(st.Workspace, st.Story, 0, shoulderLinesPage); err == nil {
 				slices.Reverse(ls)
 				d.Lines = ls
+			}
+		}
+		d.Steps = stageStepsOf(st, d.Merged, d.Lines, now)
+		// The card's last line carries the same check or cross: a result
+		// line is a good ending, a failure line a bad one.
+		if n := len(d.Lines); n > 0 {
+			switch d.Lines[n-1].Kind {
+			case "result":
+				d.LineMark = "ok"
+			case "failure":
+				d.LineMark = "bad"
 			}
 		}
 		d.Dot, d.LastHeard = dotState(st, d.Merged, now)
@@ -333,10 +352,17 @@ func heardAgo(d time.Duration) string {
 	}
 }
 
-// stageStepsOf names the desk's seven steps and where the agent stands:
-// "done" for the stages behind it and the stage it is on, "now" for the
-// stage it is on, "merged" once the story has merged, and "todo" ahead.
-func stageStepsOf(st board.AgentState, merged bool) []step {
+// stageStepsOf names the desk's seven steps and where the agent stands,
+// and derives each finished stage's outcome from the story's recent work
+// lines: "ok" with how long the stage took for a stage that ended with a
+// result line, "bad" with the failure's reason for one that failed. A
+// retried stage shows its latest outcome — an earlier try's outcome is
+// history, and a later stage line for the same stage starts a new try
+// whose outcome overwrites the earlier one. Lines naming a stage the bar
+// does not know, and result or failure lines with no stage line before
+// them, land nowhere. The stage the agent is on counts up from its own
+// stage line when one is in the window.
+func stageStepsOf(st board.AgentState, merged bool, lines []board.WorkLine, now time.Time) []step {
 	cur := -1
 	for i, name := range stageSteps {
 		if name == st.Stage {
@@ -361,14 +387,127 @@ func stageStepsOf(st board.AgentState, merged bool) []step {
 		}
 		out[i] = s
 	}
+
+	// The outcomes, from the recent lines: the latest stage line names the
+	// stage the next result or failure belongs to.
+	known := func(name string) bool {
+		for _, n := range stageSteps {
+			if n == name {
+				return true
+			}
+		}
+		return false
+	}
+	on := ""
+	stageAt := map[string]time.Time{}
+	hasAt := map[string]bool{}
+	byLabel := make(map[string]step, len(out))
+	for _, s := range out {
+		byLabel[s.Label] = s
+	}
+	for _, l := range lines {
+		at, atErr := time.Parse(time.RFC3339, l.At)
+		switch l.Kind {
+		case "stage":
+			if known(l.Stage) {
+				on = l.Stage
+				// A new try of the stage: its outcome is history.
+				delete(stageAt, l.Stage)
+				delete(hasAt, l.Stage)
+				if atErr == nil {
+					stageAt[l.Stage], hasAt[l.Stage] = at, true
+				}
+				s := byLabel[stepLabel(l.Stage)]
+				s.Outcome, s.Duration, s.Reason = "", "", ""
+				byLabel[stepLabel(l.Stage)] = s
+			}
+		case "result", "failure":
+			if on == "" || !known(on) {
+				continue
+			}
+			s := byLabel[stepLabel(on)]
+			if l.Kind == "result" {
+				s.Outcome = "ok"
+				s.Reason = ""
+				if t, ok := stageAt[on]; ok && hasAt[on] {
+					d := at.Sub(t)
+					if d < 0 {
+						d = 0
+					}
+					s.Duration = durText(d)
+				} else {
+					s.Duration = ""
+				}
+			} else {
+				s.Outcome = "bad"
+				s.Duration = ""
+				s.Reason = l.Text
+			}
+			byLabel[stepLabel(on)] = s
+		}
+	}
+	// The outcomes map keys steps by label; put them back in order, with
+	// each outcome's hover: how long it took, or the failure's reason.
+	for i := range out {
+		s := byLabel[out[i].Label]
+		switch s.Outcome {
+		case "ok":
+			if s.Duration != "" {
+				s.Title = s.Label + " · done in " + s.Duration
+			} else {
+				s.Title = s.Label + " · done"
+			}
+		case "bad":
+			s.Title = s.Label + " · " + s.Reason
+		}
+		out[i] = s
+	}
+
+	// The stage on counts up from its own stage line, when one is in the
+	// window; the bar never fakes a start time.
+	if st.Stage != "" {
+		for i := range out {
+			if out[i].State == "now" && stepLabel(st.Stage) == out[i].Label {
+				if t, ok := stageAt[st.Stage]; ok && hasAt[st.Stage] && !t.After(now) {
+					out[i].Since = t.Format(time.RFC3339)
+					out[i].Elapsed = durText(now.Sub(t))
+				}
+			}
+		}
+	}
 	return out
+}
+
+// durText is how long, in heardAgo's voice without the "ago".
+func durText(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return strconv.Itoa(int(d.Seconds())) + "s"
+	case d < time.Hour:
+		return strconv.Itoa(int(d.Minutes())) + "m"
+	default:
+		return strconv.Itoa(int(d.Hours())) + "h"
+	}
 }
 
 // step is one stage step on a desk.
 type step struct {
-	Label string
+	Label string `json:"label"`
 	// State is "done", "now", "todo" or "merged".
-	State string
+	State string `json:"state"`
+	// Outcome is "ok" or "bad" once the stage's lines say how it ended,
+	// empty while the stage has no outcome in the recent window.
+	Outcome string `json:"outcome,omitempty"`
+	// Duration is how long an ok stage took; Reason is a bad stage's
+	// failure text; Title is what the step shows on hover.
+	Duration string `json:"duration,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+	Title    string `json:"title,omitempty"`
+	// Since is the stage the agent is on's first line's time, and Elapsed
+	// how long it has been on; both empty when no stage line is in the
+	// window.
+	Since   string `json:"since,omitempty"`
+	Elapsed string `json:"elapsed,omitempty"`
 }
 
 func stepLabel(name string) string {

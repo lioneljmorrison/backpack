@@ -211,23 +211,71 @@ document.addEventListener("DOMContentLoaded", () => {
     return parts.join(" · ");
   }
 
+  // durText is how long a span, to the minute or the hour as the floor
+  // page says its durations: seconds under a minute, minutes under an
+  // hour, hours over it.
+  function durText(ms) {
+    const s = Math.floor(ms / 1000);
+    if (s < 60) return s + "s";
+    if (s < 3600) return Math.floor(s / 60) + "m";
+    return Math.floor(s / 3600) + "h";
+  }
+
+  // elapsedOf is the current stage's time so far, counted from the time its
+  // first line arrived — worked out from the start time, not the word the
+  // feed carried, so a desk rebuilt moments after the feed says the same
+  // thing the timer will. The word stands when there is no start time to
+  // count from.
+  function elapsedOf(step, now) {
+    const at = step.since ? Date.parse(step.since) : NaN;
+    if (!isNaN(at)) return durText(Math.max(0, now - at));
+    return step.elapsed ? String(step.elapsed) : "";
+  }
+
   // stageOf is the desk's stage bar: seven segments and where the agent
-  // stands on them, with the stage text under.
+  // stands on them, with the stage text and the time under. When the feed
+  // carries the stages' outcomes — a check or a cross over each finished
+  // stage, with the reason on hover — the bar draws them; steps it cannot
+  // use leave the bar to the stage the agent stands on, as before.
   function stageOf(st) {
+    const now = Date.now();
     const div = el("div", "stage");
     const segs = el("span", "segs");
-    const cur = STAGES.indexOf(st.stage);
-    STAGES.forEach((name, i) => {
-      let state = "todo";
-      if (name === "merged" && st.merged) state = "merged";
-      else if (cur >= 0 && i < cur) state = "done";
-      else if (name === st.stage) state = "now";
-      else if (name === "merged") state = ""; // reached with the story
-      segs.appendChild(el("span", "st" + (state ? " " + state : "")));
-    });
+    const steps = Array.isArray(st.steps) && st.steps.length === STAGES.length ? st.steps : null;
+    if (steps) {
+      steps.forEach((s) => {
+        const state = s && typeof s === "object" && typeof s.state === "string" ? s.state : "";
+        const seg = el("span", "st" + (state ? " " + state : ""));
+        if (s && s.title) seg.setAttribute("title", String(s.title));
+        if (s && (s.outcome === "ok" || s.outcome === "bad")) seg.appendChild(el("i", "mark mark-" + s.outcome));
+        segs.appendChild(seg);
+      });
+    } else {
+      const cur = STAGES.indexOf(st.stage);
+      STAGES.forEach((name, i) => {
+        let state = "todo";
+        if (name === "merged" && st.merged) state = "merged";
+        else if (cur >= 0 && i < cur) state = "done";
+        else if (name === st.stage) state = "now";
+        else if (name === "merged") state = ""; // reached with the story
+        segs.appendChild(el("span", "st" + (state ? " " + state : "")));
+      });
+    }
     div.appendChild(segs);
+    const meta = el("span", "stage-meta");
     const text = stageTextOf(st);
-    if (text) div.appendChild(el("span", "stage-text", text));
+    if (text) meta.appendChild(el("span", "stage-text", text));
+    if (steps) {
+      for (const s of steps) {
+        if (!s || typeof s !== "object") continue;
+        const e = elapsedOf(s, now);
+        if (!e) continue;
+        const span = el("span", "elapsed", e);
+        if (s.since) span.setAttribute("data-since", String(s.since));
+        meta.appendChild(span);
+      }
+    }
+    div.appendChild(meta);
     return div;
   }
 
@@ -256,6 +304,7 @@ document.addEventListener("DOMContentLoaded", () => {
     art.appendChild(storyOf(st));
     if (st.story) art.appendChild(stageOf(st));
     const box = el("p", "linebox");
+    if (st.line_kind === "ok" || st.line_kind === "bad") box.appendChild(el("i", "mark mark-" + st.line_kind));
     if (st.text) box.appendChild(el("span", "line", st.text));
     if (dot === "live") box.appendChild(el("span", "caret"));
     art.appendChild(box);
@@ -308,7 +357,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // tick re-reads the desks every second: the heartbeat is the truth, so a
   // dot turns amber on its own, two minutes after the last line, without an
-  // event to say so. A desk whose dot changes is rebuilt whole, so the chip
+  // event to say so, and the current stage's elapsed time counts up from
+  // its start. A desk whose dot changes is rebuilt whole, so the chip
   // and the caret on its line follow the dot.
   function tick() {
     const now = Date.now();
@@ -327,6 +377,13 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       const h = art.querySelector(".heard");
       if (h) h.textContent = heard;
+      // The current stage's time counts up from the time its first line
+      // arrived, so the bar says the same thing a moment after the feed.
+      const e = art.querySelector(".elapsed");
+      if (e) {
+        const at = e.getAttribute("data-since") ? Date.parse(e.getAttribute("data-since")) : NaN;
+        if (!isNaN(at)) e.textContent = durText(Math.max(0, now - at));
+      }
     }
   }
   setInterval(tick, 1000);

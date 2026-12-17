@@ -182,6 +182,70 @@ func TestAnAcceptedBatchCarriesOneAgentUpdateWithItsLatestLine(t *testing.T) {
 	}
 }
 
+// An agent event carries the stage bar's steps with their outcomes derived
+// from the story's recent lines, and the last line's check or cross, so a
+// desk rebuilt from the event shows the same bar the floor page derives.
+func TestTheFeedCarriesTheStageBarStepsAndTheirOutcomes(t *testing.T) {
+	h, b := withDemo(t)
+	feedStaff(t, b)
+	id := heldStoryIn(t, b, "demo", "Watched")
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close) // after the stream is closed: cleanups run last first
+	lines := watch(t, srv, "/events", "bp_good")
+	openAgents(t, lines)
+
+	// The first try of Tests fell over.
+	body := `{"agent_id":"a1","kind":"stage","stage":"tests","try":1,"text":"Tests are next"}` + "\n" +
+		`{"agent_id":"a1","kind":"failure","text":"Tests fell over"}` + "\n"
+	if err := b.PostWorkLines("demo", "prog", id, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	ev, data := nextEvent(t, lines)
+	if ev != "agent" {
+		t.Fatalf("event %q, want agent", ev)
+	}
+	var fa feedAgent
+	if err := json.Unmarshal([]byte(data), &fa); err != nil {
+		t.Fatal(err)
+	}
+	if fa.LineKind != "bad" {
+		t.Fatalf("line_kind is %q, want bad for a failure line", fa.LineKind)
+	}
+	if len(fa.Steps) != 7 {
+		t.Fatalf("answered %d steps, want 7", len(fa.Steps))
+	}
+	tests := fa.Steps[1]
+	if tests.Label != "Tests" || tests.Outcome != "bad" || tests.Reason != "Tests fell over" ||
+		tests.Title != "Tests · Tests fell over" {
+		t.Fatalf("the Tests step is %+v, want the failure with its reason", tests)
+	}
+	if fa.Steps[0].Outcome != "" || fa.Steps[0].Title != "" {
+		t.Fatalf("Plan carries %q, want nothing before its stage line", fa.Steps[0].Label)
+	}
+
+	// A second try of Tests succeeded: the failure is history.
+	body = `{"agent_id":"a1","kind":"stage","stage":"tests","try":2,"text":"Tests again"}` + "\n" +
+		`{"agent_id":"a1","kind":"result","text":"All tests pass"}` + "\n"
+	if err := b.PostWorkLines("demo", "prog", id, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	ev, data = nextEvent(t, lines)
+	if ev != "agent" {
+		t.Fatalf("event %q, want agent", ev)
+	}
+	fa = feedAgent{}
+	if err := json.Unmarshal([]byte(data), &fa); err != nil {
+		t.Fatal(err)
+	}
+	if fa.LineKind != "ok" {
+		t.Fatalf("line_kind is %q, want ok for a result line", fa.LineKind)
+	}
+	tests = fa.Steps[1]
+	if tests.Outcome != "ok" || tests.Reason != "" || tests.Title != "Tests · done in 0s" {
+		t.Fatalf("the Tests step is %+v, want the latest try's result", tests)
+	}
+}
+
 // A staff change carries one update per agent of the new roster, in the
 // roster's order, with the staff details.
 func TestAStaffChangeCarriesAnUpdatePerAgent(t *testing.T) {

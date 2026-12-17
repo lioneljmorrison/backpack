@@ -66,11 +66,11 @@
     </p>
     {{if $d.Story}}
     <div class="stage">
-      <span class="segs">{{range stageSteps $d.AgentState $d.Merged}}<span class="st{{with .State}} {{.}}{{end}}"></span>{{end}}</span>
-      {{with stageText $d.AgentState $d.Try}}<span class="stage-text">{{.}}</span>{{end}}
+      <span class="segs">{{range $d.Steps}}<span class="st{{with .State}} {{.}}{{end}}"{{with .Title}} title="{{.}}"{{end}}>{{with .Outcome}}<i class="mark mark-{{.}}"></i>{{end}}</span>{{end}}</span>
+      <span class="stage-meta">{{with stageText $d.AgentState $d.Try}}<span class="stage-text">{{.}}</span>{{end}}{{range $d.Steps}}{{if .Elapsed}}<span class="elapsed" data-since="{{.Since}}">{{.Elapsed}}</span>{{end}}{{end}}</span>
     </div>
     {{end}}
-    <p class="linebox">{{with $d.Text}}<span class="line">{{.}}</span>{{end}}{{if eq $d.Dot "live"}}<span class="caret"></span>{{end}}</p>
+    <p class="linebox">{{with $d.LineMark}}<i class="mark mark-{{.}}"></i>{{end}}{{with $d.Text}}<span class="line">{{.}}</span>{{end}}{{if eq $d.Dot "live"}}<span class="caret"></span>{{end}}</p>
     <p class="heard">{{$d.LastHeard}}</p>
     {{with $d.Alarm}}<p class="desk-alarm">{{.Text}}</p>{{end}}
   </article>
@@ -99,8 +99,8 @@
     {{with $d.Workspace}}<a class="ws" href="/w/{{.}}">{{$d.WorkspaceName}}</a> · {{end}}<a class="story" href="/w/{{$d.Workspace}}/stories/{{$d.Story}}">{{$d.Story}} {{$d.StoryTitle}}</a>
   </p>
   <div class="stage">
-    <span class="segs">{{range stageSteps $d.AgentState $d.Merged}}<span class="st{{with .State}} {{.}}{{end}}"></span>{{end}}</span>
-    {{with stageText $d.AgentState $d.Try}}<span class="stage-text">{{.}}</span>{{end}}
+    <span class="segs">{{range $d.Steps}}<span class="st{{with .State}} {{.}}{{end}}"{{with .Title}} title="{{.}}"{{end}}>{{with .Outcome}}<i class="mark mark-{{.}}"></i>{{end}}</span>{{end}}</span>
+    <span class="stage-meta">{{with stageText $d.AgentState $d.Try}}<span class="stage-text">{{.}}</span>{{end}}{{range $d.Steps}}{{if .Elapsed}}<span class="elapsed" data-since="{{.Since}}">{{.Elapsed}}</span>{{end}}{{end}}</span>
   </div>
   {{if $d.Merged}}
   <p class="shoulder-done">This story is done.</p>

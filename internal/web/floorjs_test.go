@@ -1089,6 +1089,94 @@ if (scenario === "header") {
     textOf(p2.querySelector(".chip")) === "Paused",
     "the timer undid the paused card");
 
+} else if (scenario === "steps") {
+  // The stage bar shows a check or a cross for every stage with its time:
+  // the steps the feed carries land on the desk as the page renders them,
+  // the card's last line carries the check or the cross, and the timer
+  // counts the current stage's time up. Steps the bar cannot use fall back
+  // to the stage the agent stands on.
+  const step = (label, state, o) => Object.assign({ label: label, state: state }, o);
+  const markOf = (segs, i) => (segs[i].children || []).find((c) => (c.className || "").split(/\s+/).includes("mark")) || null;
+  emit("agent", a1({
+    steps: [
+      step("Plan", "done", { outcome: "ok", duration: "45s", title: "Plan · done in 45s" }),
+      step("Tests", "done", { outcome: "bad", reason: "Tests fell over", title: "Tests · Tests fell over" }),
+      step("Build", "now", { since: iso(fakeNow - 180000), elapsed: "3m" }),
+      step("Check", "todo"), step("Review", "todo"), step("PR", "todo"), step("Merged", "todo"),
+    ],
+    line_kind: "ok",
+  }));
+  const d = deskOf("a1");
+  const segs = (d.querySelector(".segs") || { children: [] }).children;
+  check(segs.length === 7, "the desk shows " + segs.length + " stage segments, want 7");
+  check(segs[0].className === "st done" && segs[0].attrs["title"] === "Plan · done in 45s",
+    "the finished stage shows " + JSON.stringify(segs[0]));
+  check(markOf(segs, 0) && markOf(segs, 0).className === "mark mark-ok",
+    "the finished stage lacks its check: " + JSON.stringify(segs[0] && segs[0].children));
+  check(segs[1].className === "st done" && segs[1].attrs["title"] === "Tests · Tests fell over",
+    "the failed stage shows " + JSON.stringify(segs[1]));
+  check(markOf(segs, 1) && markOf(segs, 1).className === "mark mark-bad",
+    "the failed stage lacks its cross: " + JSON.stringify(segs[1] && segs[1].children));
+  check(segs[2].className === "st now" && markOf(segs, 2) === null,
+    "the current stage shows " + JSON.stringify(segs[2]));
+  check(segs[3].className === "st todo" && markOf(segs, 3) === null,
+    "a stage not started shows " + JSON.stringify(segs[3]));
+  const meta = d.querySelector(".stage-meta");
+  check(meta && textOf(meta).indexOf("Build · try 2") >= 0,
+    "the stage text is not beside the bar: " + JSON.stringify(meta && textOf(meta)));
+  const el3 = d.querySelector(".elapsed");
+  check(el3 && el3.attrs["data-since"] === iso(fakeNow - 180000) && el3.textContent === "3m",
+    "the elapsed time is " + JSON.stringify(el3 && { t: el3.textContent, s: el3.attrs["data-since"] }));
+  const lb = d.querySelector(".linebox");
+  const lm = (lb.children || []).find((c) => (c.className || "").split(/\s+/).includes("mark"));
+  check(lb && lm && lm.className === "mark mark-ok",
+    "a result line's desk lacks the mark-ok mark: " + JSON.stringify(lb && lb.children));
+
+  // The timer counts the current stage's time up from its first line.
+  fakeNow += 60000;
+  tickFn();
+  const el4 = deskOf("a1").querySelector(".elapsed");
+  check(el4 && el4.textContent === "4m",
+    "the timer did not count the elapsed up, got " + JSON.stringify(el4 && el4.textContent));
+
+  // A duration under a minute says seconds, worked from the time the stage
+  // started, not the word the feed carried.
+  emit("agent", a1({ steps: [
+    step("Plan", "done", { outcome: "ok", duration: "45s", title: "Plan · done in 45s" }),
+    step("Tests", "done", { outcome: "bad", reason: "Tests fell over", title: "Tests · Tests fell over" }),
+    step("Build", "now", { since: iso(fakeNow - 45000), elapsed: "0s" }),
+    step("Check", "todo"), step("Review", "todo"), step("PR", "todo"), step("Merged", "todo"),
+  ] }));
+  fakeNow = realNow;
+  const el45 = deskOf("a1").querySelector(".elapsed");
+  check(el45 && el45.textContent === "45s",
+    "a duration under a minute says " + JSON.stringify(el45 && el45.textContent));
+
+  // A failure line carries the cross, and a line of any other kind none.
+  emit("agent", a1({ line_kind: "bad" }));
+  const lb2 = deskOf("a1").querySelector(".linebox");
+  const lm2 = (lb2.children || []).find((c) => (c.className || "").split(/\s+/).includes("mark"));
+  check(lb2 && lm2 && lm2.className === "mark mark-bad",
+    "a failure line's desk lacks the mark-bad mark: " + JSON.stringify(lb2 && lb2.children));
+  emit("agent", a1({ text: "plain" }));
+  const lb3 = deskOf("a1").querySelector(".linebox");
+  check(!(lb3.children || []).some((c) => (c.className || "").split(/\s+/).includes("mark")),
+    "a plain line's desk carries a mark");
+
+  // Steps the bar cannot use — the wrong number, or not a list — fall back
+  // to the stage the agent stands on, as before, and carry no marks.
+  emit("agent", a1({ steps: [step("Plan", "done"), step("Tests", "now")] }));
+  const f = deskOf("a1").querySelector(".segs");
+  const fsegs = (f || { children: [] }).children;
+  check(fsegs.length === 7 && fsegs[0].className === "st done" && fsegs[2].className === "st now",
+    "steps of the wrong length did not fall back: " + JSON.stringify(fsegs.map((s) => s.className)));
+  check(markOf(fsegs, 0) === null, "the fallback carried a mark");
+  emit("agent", a1({ steps: "nonsense" }));
+  const g = deskOf("a1").querySelector(".segs");
+  const gsegs = (g || { children: [] }).children;
+  check(gsegs.length === 7 && gsegs[2].className === "st now",
+    "steps that are not a list did not fall back: " + JSON.stringify(gsegs.map((s) => s.className)));
+
 } else if (scenario === "reconnect") {
   emit("agents", [a1({}), state({ agent_id: "a2", name: "Bob", role: "reviewer" })]);
   emit("agent", a1({ text: "Wrote the tests" }));
@@ -1142,6 +1230,15 @@ func runFloorHarness(t *testing.T, scenario string) {
 // the dot amber two minutes after the heartbeat on its own timer.
 func TestTheFloorScriptAppliesUpdatesAndAddsDesks(t *testing.T) {
 	runFloorHarness(t, "apply")
+}
+
+// The floor's script draws the stage bar from the steps the feed carries:
+// a check or a cross over each stage with its time on hover, the current
+// stage's time counting up from its first line, the card's last line
+// carrying the check or the cross, and steps the bar cannot use falling
+// back to the stage the agent stands on.
+func TestTheFloorScriptDrawsTheStageBarFromSteps(t *testing.T) {
+	runFloorHarness(t, "steps")
 }
 
 // An agent whose story waits for an answer shows "Waiting for your answer"

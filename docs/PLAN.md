@@ -250,8 +250,9 @@ connection does not carry — one created after the page connected, say — is
 shown without naming the story. A page that falls behind on agent updates is
 dropped like the rest, and reconnects to read the states again. An agent state
 also carries the names a floor desk shows — the workspace by name and the held
-story by title, and whether it has merged (S-132) — so a page rebuilds a desk
-from the feed alone. A page
+story by title, and whether it has merged (S-132) — and the stage bar's steps
+with the outcomes derived from the story's recent lines, so a page rebuilds a
+desk from the feed alone. A page
 watching one story hears its work lines too, as they are kept (S-130): a
 stream per story carries each accepted line of that one story, in order and
 with its secrets already cut, so a line of another story never arrives on
@@ -795,8 +796,13 @@ story (none, one that has finished, or one paused for any other reason) or
 has not been heard from yet. The
 desk names the story and workspace the agent is on, shows the stages of its
 work (plan, tests, build, check, review, PR, merged) as a segmented bar with
-the stage text and the try it is on, its latest line in a sunken box — with a
-typing caret while it works — and when it was last heard from. A legend under
+the stage text and the try it is on — each finished stage carrying a green
+check with how long it took, each failed stage a red cross whose reason is on
+hover, the stage under way its elapsed time counting up, a retried stage its
+latest outcome only — its latest line in a sunken box, a result line marked
+with a green check and a failure with a red cross, a typing caret while it
+works — and when it was last heard from. The outcomes are derived from the
+story's recent work lines, the same window the shoulder panel reads. A legend under
 the grid says what the dots mean. The page is in the HQ look: a near-black
 page, desk cards and one blue accent, and it works at phone width. The fonts
 are Inter, Space Grotesk and JetBrains Mono where installed, with a system
@@ -833,8 +839,9 @@ story, not this one.
 
 **Over the shoulder** (2026-12-15, S-134). Clicking a desk opens its
 panel: the agent — its initials, name and role, its model and its state —
-with the story and workspace it works, its stage steps and the try it is
-on, and its work lines read from the board's paged read, oldest at the top
+with the story and workspace it works, its stage steps — each carrying its
+check or cross, as on the desk — the try it is on, and its work lines read
+from the board's paged read, oldest at the top
 and newest at the bottom, each kind styled apart — reasoning in italic
 muted, commands prefixed with $, results in teal, failures in red. The
 lines are the first page the floor page embeds; scrolling the line area up
