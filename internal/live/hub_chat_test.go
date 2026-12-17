@@ -1,6 +1,7 @@
 package live_test
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -26,7 +27,9 @@ func TestHubChatGroup(t *testing.T) {
 		for _, want := range []board.ChatEntry{first, second} {
 			select {
 			case got, ok := <-ch:
-				if !ok || got != want {
+				// DeepEqual, not ==: ChatEntry carries answer lines, a
+				// slice, so the struct is not comparable with ==.
+				if !ok || !reflect.DeepEqual(got, want) {
 					t.Fatalf("got %+v (open %v), want %+v", got, ok, want)
 				}
 			case <-time.After(time.Second):
