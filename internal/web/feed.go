@@ -85,6 +85,24 @@ func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 			} else {
 				f.StoryTitle = st.Story
 			}
+			// The stage bar's outcomes come from the story's recent lines,
+			// as the floor page derives them — the same window and the same
+			// derivation, so a desk rebuilt from an event matches the page.
+			// A read that refuses leaves the bar without outcomes.
+			if !f.Merged {
+				if ls, err := s.board.ReadWorkLinesPage(st.Workspace, st.Story, 0, shoulderLinesPage); err == nil {
+					slices.Reverse(ls)
+					f.Steps = stageStepsOf(st, f.Merged, ls, time.Now())
+					if n := len(ls); n > 0 {
+						switch ls[n-1].Kind {
+						case "result":
+							f.LineKind = "ok"
+						case "failure":
+							f.LineKind = "bad"
+						}
+					}
+				}
+			}
 		}
 		return f
 	}
@@ -208,6 +226,12 @@ type feedAgent struct {
 	WorkspaceName string `json:"workspace_name,omitempty"`
 	StoryTitle    string `json:"story_title,omitempty"`
 	Merged        bool   `json:"merged,omitempty"`
+	// Steps are the stage bar's steps with their outcomes derived from the
+	// story's recent lines, as the floor page derives them. LineKind is the
+	// last line's kind when it is a result or a failure — the card's last
+	// line carries the same check or cross — and empty otherwise.
+	Steps    []step `json:"steps,omitempty"`
+	LineKind string `json:"line_kind,omitempty"`
 }
 
 // carried is the agent's state as this connection may show it. An agent

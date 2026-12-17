@@ -119,11 +119,11 @@ var funcs = template.FuncMap{"hasPrefix": strings.HasPrefix,
 		return attachView{WS: ws, Base: "/w/" + ws + "/" + path + "/attachments", Items: items}
 	}, "label": label, "storyLabel": storyLabel, "when": when, "percent": percent,
 	"list": func(v ...string) []string { return v },
-	// The floor's desks: initials, the agent's own colour, its stage bar
-	// and its stage text.
+	// The floor's desks: initials, the agent's own colour and its stage
+	// text. The stage bar's steps are computed on the desk itself, with
+	// their outcomes from the story's recent lines.
 	"initials":    initials,
 	"agentColour": agentColour,
-	"stageSteps":  stageStepsOf,
 	"stageText":   stageTextOf,
 }
 
