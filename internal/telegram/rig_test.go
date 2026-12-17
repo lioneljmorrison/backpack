@@ -191,6 +191,7 @@ func newService(t *testing.T, b Board, f *fakeTelegram) *Service {
 	s := New(testConfig(), b)
 	s.base = f.srv.URL
 	s.firstWait, s.maxWait, s.unit = 5*time.Millisecond, 40*time.Millisecond, time.Millisecond
+	s.typingEvery = 5 * time.Millisecond
 	t.Cleanup(s.Close)
 	return s
 }
@@ -200,6 +201,7 @@ func newRig(t *testing.T) *rig {
 	r := &rig{t: t, log: capture(t), b: newBoard(t), f: newFakeTelegram(t)}
 	r.s = newService(t, r.b, r.f)
 	r.b.OnChange(r.s.Changed)
+	r.b.OnChat(r.s.ChatChanged)
 	r.h = r.s.Handler()
 	r.s.Start()
 	return r

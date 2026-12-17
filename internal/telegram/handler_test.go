@@ -87,18 +87,21 @@ func TestAnythingNotFromTheConfiguredUserInTheirPrivateChatChangesNothing(t *tes
 	msg := r.sent(s.ID)
 	d := data(*s.Question, 0)
 	for name, upd := range map[string]obj{
-		"a stranger's press":              press(999, 999, "private", msg, d),
-		"a stranger pressing in the chat": press(999, testUser, "private", msg, d),
-		"the user in a group":             press(testUser, -100500, "group", msg, d),
-		"the user in a supergroup":        press(testUser, -100500, "supergroup", msg, d),
-		"the user in someone's chat":      press(testUser, 999, "private", msg, d),
-		"the user's id as a group":        press(testUser, testUser, "group", msg, d),
-		"a press with no message":         obj{"callback_query": obj{"id": "x", "from": obj{"id": testUser}, "data": d}},
-		"a stranger's reply":              say(999, 999, "private", "Cron job", msg),
-		"the user's reply in a group":     say(testUser, -100500, "group", "Cron job", msg),
-		"a message with no sender":        obj{"message": obj{"message_id": 1, "chat": obj{"id": testUser, "type": "private"}, "text": "x", "reply_to_message": obj{"message_id": msg}}},
-		"an update of another kind":       obj{"update_id": 3, "edited_message": obj{}},
-		"an empty update":                 obj{},
+		"a stranger's press":                 press(999, 999, "private", msg, d),
+		"a stranger pressing in the chat":    press(999, testUser, "private", msg, d),
+		"the user in a group":                press(testUser, -100500, "group", msg, d),
+		"the user in a supergroup":           press(testUser, -100500, "supergroup", msg, d),
+		"the user in someone's chat":         press(testUser, 999, "private", msg, d),
+		"the user's id as a group":           press(testUser, testUser, "group", msg, d),
+		"a press with no message":            obj{"callback_query": obj{"id": "x", "from": obj{"id": testUser}, "data": d}},
+		"a stranger's reply":                 say(999, 999, "private", "Cron job", msg),
+		"the user's reply in a group":        say(testUser, -100500, "group", "Cron job", msg),
+		"a stranger's free message":          say(999, 999, "private", "hello", 0),
+		"the user's free message in a group": say(testUser, -100500, "group", "hello", 0),
+		"the user's free message elsewhere":  say(testUser, 999, "private", "hello", 0),
+		"a message with no sender":           obj{"message": obj{"message_id": 1, "chat": obj{"id": testUser, "type": "private"}, "text": "x", "reply_to_message": obj{"message_id": msg}}},
+		"an update of another kind":          obj{"update_id": 3, "edited_message": obj{}},
+		"an empty update":                    obj{},
 	} {
 		t.Run(name, func(t *testing.T) {
 			before := r.f.count()
@@ -110,6 +113,9 @@ func TestAnythingNotFromTheConfiguredUserInTheirPrivateChatChangesNothing(t *tes
 			}
 			never(t, "something was sent to Telegram", func() bool { return r.f.count() != before })
 		})
+	}
+	if es, err := r.b.Chat(); err != nil || len(es) != 0 {
+		t.Fatalf("conversation %v %+v", err, es)
 	}
 }
 
@@ -210,8 +216,8 @@ func TestAReplyThatCannotBeAnAnswerGetsAHintAndChangesNothing(t *testing.T) {
 		reply int64
 		hint  string
 	}{
-		"a message that is not a reply":  {"hello", 0, "Reply to a question"},
-		"a reply to some other message":  {"hello", 77, "Reply to a question"},
+		// A message that is not a reply is a chat message now (S-116), so the
+		// hint cases here are only about replies that cannot be answers.
 		"a reply that is too long":       {strings.Repeat("x", 1001), msg, "not accepted"},
 		"a reply with hidden characters": {"a‍b", msg, "not accepted"},
 		"a reply with no text":           {"", msg, "Reply to a question"},
@@ -293,7 +299,8 @@ func TestTheRouteIsAbsentWhenTelegramIsOff(t *testing.T) {
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("%d", w.Code)
 	}
-	s.Changed(board.Change{}) // all of it is harmless
+	s.Changed(board.Change{})        // all of it is harmless
+	s.ChatChanged(board.ChatEntry{}) // including a chat event
 	s.Start()
 	s.Close()
 }

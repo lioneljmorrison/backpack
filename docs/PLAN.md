@@ -555,7 +555,9 @@ values (README); nothing else is configured by hand.
   private chat counts, and anything else (another user, a group the bot was
   added to) is a 2xx that changes nothing. A button press answers that question
   with that option; a **reply to the question's message** answers it in free
-  text; any other message gets a one-line hint at most. Every press is answered
+  text; any other message from the person becomes a message in the company
+  conversation (below, S-116), and one the board refuses (too long, or
+  characters it does not store) gets a one-line hint at most. Every press is answered
   to Telegram, so the button stops spinning. An answer goes through the board
   like any other, so a repeated or racing update answers once and the rest are
   told it is no longer open (2xx). A failing database is a 5xx, so Telegram
@@ -568,8 +570,8 @@ values (README); nothing else is configured by hand.
   was moved) the sender edits the message to show the answer, or that it is no
   longer needed, and removes the buttons. A failed edit is tried a few times,
   then logged and dropped (the board remembers it was given up on).
-- **Alarms (S-139).** Telegram carries alarms and, in phase 10, chat, and
-  board content may pass through it (owner, 2026-12-13). Each alarm raised on
+- **Alarms (S-139).** Telegram carries alarms and chat, so board content may
+  pass through it (owner agreed, 2026-12-13). Each alarm raised on
   the floor — silent, loop, overrun — reaches the owner once: the story's
   title, the agent and what is wrong, sent in the background so the alarm on
   the page is never held up, and the message is edited to show when the alarm
@@ -586,9 +588,14 @@ values (README); nothing else is configured by hand.
 
 Known limits: one person, one chat; a question sent twice if Backpack stops
 between Telegram accepting it and the board recording its message number; a
-reply must be to the question's own message; an answer in Telegram cannot use
-characters the board does not store (a hint says so); the hint sends nothing
-to anyone but the configured person. `make join` runs in another
+reply must be to the question's own message to answer it; an answer in
+Telegram cannot use characters the board does not store (a hint says so); the
+hint sends nothing to anyone but the configured person; a conversation message
+from Telegram and its answer in Telegram both pass through Telegram's servers
+(owner agreed, 2026-12-13), so chat content is not kept off Telegram's side;
+a chat message's typing and delivery are watched in memory, so if Backpack
+stops before the answer is written the message stays in the conversation and
+the answer is read on the page. `make join` runs in another
 process and announces nothing to a running Backpack, so a question a join
 brought over before it was sent goes out at the next start.
 
@@ -1049,13 +1056,16 @@ the brand, Projects, then a workspace's own links where the page carries a
 workspace — and the current marking follows the page: the brand on the floor,
 the workspace's link on its pages. Back links stay page-level wayfinding.
 
-**The company conversation** (2026-12-16, S-115 and S-156). The HQ page can
+**The company conversation** (2026-12-16, S-115, S-156 and S-116). The HQ page can
 ask Backpack: a panel on the floor sends a question to one company-wide
 conversation, and every message is kept — who asked, what and when — in the
 system graph, one query per message, and shown live to every page watching the
 company. Chat is company-wide, not per-project: a waiting question appears in
 the jobs feed of every workspace a program is connected to, and the same
-conversation is the store Telegram's chat will read later.
+conversation is the store Telegram's chat reads: a message to the bot that is
+not a reply to a question becomes a message here (actor `telegram`), the bot
+shows it is typing while the answer is written, and the finished answer comes
+back in Telegram, split at its 4,096-character limit (S-116).
 
 - **The store.** A message is kept under the poster's actor with the sequence
   number the board assigns; answers ride the same message as lines, each from
