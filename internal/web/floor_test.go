@@ -262,6 +262,59 @@ func TestADeskCarriesAStatusChip(t *testing.T) {
 	}
 }
 
+// A desk whose story waits on an open question says so, in amber, whatever
+// the clock says: waiting for the answer is not silence, and it does not
+// depend on how long ago the last line was kept.
+func TestADeskWaitsForYourAnswer(t *testing.T) {
+	h, b := floorSite(t)
+	id := heldStoryIn(t, b, "demo", "Watched")
+	if err := b.PostWorkLines("demo", "prog", id, []byte(workLine+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.AskQuestion("demo", "prog", id, board.NewQuestion{Text: "Which way?", Options: []string{"Left", "Right"}}); err != nil {
+		t.Fatal(err)
+	}
+	kept := heartbeatAt(t, b)
+	for _, at := range []time.Time{kept, kept.Add(time.Hour)} {
+		desk := deskOf(t, getAt(h, "/", at).Body.String(), "a1")
+		if !strings.Contains(desk, `class="dot silent"`) || !strings.Contains(desk, ">Waiting for your answer<") {
+			t.Fatalf("the desk at %s does not say it is waiting; desk %s", at, desk)
+		}
+	}
+}
+
+// A desk whose story is on hold for another reason is paused: the grey dot,
+// however long ago the last line was kept.
+func TestADeskPausedSaysSo(t *testing.T) {
+	h, b := floorSite(t)
+	id := heldStoryIn(t, b, "demo", "Watched")
+	if err := b.PostWorkLines("demo", "prog", id, []byte(workLine+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.SetStatus("demo", "prog", id, board.StatusChange{To: board.OnHold, Reason: "waiting on infra"}); err != nil {
+		t.Fatal(err)
+	}
+	kept := heartbeatAt(t, b)
+	desk := deskOf(t, getAt(h, "/", kept.Add(10*time.Minute)).Body.String(), "a1")
+	if !strings.Contains(desk, `class="dot resting"`) || !strings.Contains(desk, ">Paused<") {
+		t.Fatalf("the paused desk shows no paused chip; desk %s", desk)
+	}
+}
+
+// A heartbeat whose story is gone — the story's facts are simply not there —
+// falls back to the heartbeat's age, exactly as before, and never errors.
+func TestADeskFallsBackToTheHeartbeatsAge(t *testing.T) {
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	st := board.AgentState{Story: "S-9", At: now.Add(-30 * time.Second).Format(time.RFC3339)}
+	if dot, heard := dotState(st, false, now); dot != "live" || heard != "last heard 30s ago" {
+		t.Fatalf("a fresh line falls back wrong: %s %q", dot, heard)
+	}
+	st.At = now.Add(-3 * time.Minute).Format(time.RFC3339)
+	if dot, _ := dotState(st, false, now); dot != "silent" {
+		t.Fatalf("a stale line falls back wrong: %s", dot)
+	}
+}
+
 // The floor carries the legend the look does: what the dots mean, for the
 // states the board has.
 func TestTheFloorCarriesItsLegend(t *testing.T) {

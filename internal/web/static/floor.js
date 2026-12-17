@@ -76,13 +76,17 @@ document.addEventListener("DOMContentLoaded", () => {
   // dotFor is the desk's dot and its last-heard words: green while lines
   // arrive, amber when the agent has gone silent, grey while it holds no
   // story or one that has merged, and "not heard from yet" until its first
-  // line. An unparseable heartbeat time is no heartbeat.
+  // line. An unparseable heartbeat time is no heartbeat. A story on hold
+  // decides before the clock does: waiting for an answer keeps the amber
+  // dot, paused for any other reason takes the grey — neither depends on
+  // how long the heartbeat is old.
   function dotFor(st, now) {
     const at = st.at ? Date.parse(st.at) : NaN;
     if (isNaN(at)) return ["never", "Not heard from yet"];
     const ago = now - at;
     const heard = "last heard " + heardAgo(ago);
     if (!st.story || st.merged) return ["resting", heard];
+    if (st.story_status === "on_hold") return [st.question_open ? "silent" : "resting", heard];
     return [ago < SILENT_AFTER ? "live" : "silent", heard];
   }
 
@@ -95,10 +99,15 @@ document.addEventListener("DOMContentLoaded", () => {
     return words.slice(0, 2).map((w) => [...w][0]).join("").toUpperCase();
   }
 
-  // chipLabel is the desk's status chip, worked out from its dot: working
-  // while lines arrive, silent when it has gone quiet, resting — the grey
-  // dot — otherwise.
-  function chipLabel(dot) {
+  // chipLabel is the desk's status chip, worked out from its state and its
+  // dot, as the floor page's is: waiting for the person's answer when the
+  // held story asks one, paused when the held story waits for anything
+  // else, then working while lines arrive, silent when it has gone quiet,
+  // resting — the grey dot — otherwise.
+  function chipLabel(st, dot) {
+    if (st.story_status === "on_hold") {
+      return st.question_open ? "Waiting for your answer" : "Paused";
+    }
     if (dot === "live") return "Working";
     if (dot === "silent") return "Silent";
     return "Resting";
@@ -241,7 +250,7 @@ document.addEventListener("DOMContentLoaded", () => {
     who.appendChild(el("strong", "", st.name || ""));
     who.appendChild(el("span", "muted", st.role || ""));
     head.appendChild(who);
-    head.appendChild(el("span", "chip " + dot, chipLabel(dot)));
+    head.appendChild(el("span", "chip " + dot, chipLabel(st, dot)));
     art.appendChild(head);
     if (st.model) art.appendChild(el("span", "model", st.model));
     art.appendChild(storyOf(st));

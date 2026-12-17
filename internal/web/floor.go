@@ -49,6 +49,11 @@ type desk struct {
 	Instruction board.InstructionView
 	// Dot is "live", "silent", "resting" or "never".
 	Dot string
+	// Chip is the desk's status word: "Waiting for your answer" when the
+	// story it holds waits on an open question, "Paused" when it is on hold
+	// for another reason, "Working" while lines arrive, "Silent" when it has
+	// gone quiet on a story in progress, "Resting" otherwise.
+	Chip string
 	// LastHeard is "last heard …", or "not heard from yet".
 	LastHeard string
 	// Alarm is the alarm raised for this agent — an agent that has gone
@@ -138,6 +143,7 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		d.Dot, d.LastHeard = dotState(st, d.Merged, now)
+		d.Chip = chipLabel(st, d.Dot)
 		if al, ok := alarmOf[[2]string{st.Actor, st.AgentID}]; ok {
 			d.Alarm = al
 		}
@@ -282,10 +288,15 @@ func (s *site) floorCounts(desks []desk, all []board.Workspace) (headerCounts, e
 // dotState is the desk's dot and its last-heard words: the dot is green
 // while lines arrive, amber when the agent has been silent for silentAfter,
 // grey while it holds no story — none, or one that has finished — and
-// "not heard from yet" until its first line since a restart. A heartbeat's
-// story is never empty once a line is kept, so "holds no story" is the
-// finished story: the agent's last line is about a story that has merged or
-// released.
+// "not heard from yet" until its first line since a restart. The held
+// story's state rules over the age: on hold for an open question it is
+// amber — waiting for the answer, not silent — and on hold for another
+// reason it is grey — paused; neither depends on the clock. The age-based
+// amber is for a story that is not on hold. A heartbeat's story is never
+// empty once a line is kept, so "holds no story" is the finished story: the
+// agent's last line is about a story that has merged or released. A story
+// gone leaves the joined facts out, and the dot falls back to the
+// heartbeat's age.
 func dotState(st board.AgentState, merged bool, now time.Time) (string, string) {
 	if st.At == "" {
 		return "never", "Not heard from yet"
@@ -294,14 +305,20 @@ func dotState(st board.AgentState, merged bool, now time.Time) (string, string) 
 	if err != nil {
 		return "never", "Not heard from yet"
 	}
-	ago := heardAgo(now.Sub(at))
+	heard := "last heard " + heardAgo(now.Sub(at))
 	if st.Story == "" || merged {
-		return "resting", "last heard " + ago
+		return "resting", heard
+	}
+	if st.StoryStatus == board.OnHold {
+		if st.QuestionOpen {
+			return "silent", heard
+		}
+		return "resting", heard
 	}
 	if now.Sub(at) < silentAfter {
-		return "live", "last heard " + ago
+		return "live", heard
 	}
-	return "silent", "last heard " + ago
+	return "silent", heard
 }
 
 // heardAgo is how long ago, to the second.
@@ -361,14 +378,20 @@ func stepLabel(name string) string {
 	return strings.ToUpper(name[:1]) + name[1:]
 }
 
-// chipLabel is the desk's status chip, worked out from its dot: working
-// while lines arrive, silent when it has gone quiet, resting — the grey
-// dot — otherwise.
-func chipLabel(dot string) string {
-	switch dot {
-	case "live":
+// chipLabel is the desk's status chip: waiting for your answer when the
+// story it holds waits on an open question, paused when it is on hold for
+// another reason — neither of them the clock's doing — then working while
+// lines arrive, silent when it has gone quiet on a story that is not on
+// hold, and resting — the grey dot — otherwise.
+func chipLabel(st board.AgentState, dot string) string {
+	switch {
+	case st.StoryStatus == board.OnHold && st.QuestionOpen:
+		return "Waiting for your answer"
+	case st.StoryStatus == board.OnHold:
+		return "Paused"
+	case dot == "live":
 		return "Working"
-	case "silent":
+	case dot == "silent":
 		return "Silent"
 	default:
 		return "Resting"

@@ -1052,6 +1052,43 @@ if (scenario === "header") {
   emit("agent", "null");
   check(desks().length === 3, "malformed data disturbed the desks");
 
+} else if (scenario === "hold") {
+  // The story an agent holds decides its card, not the clock: a fresh
+  // heartbeat on a story waiting for an answer shows amber and "Waiting
+  // for your answer", and a story paused for any other reason shows grey
+  // and "Paused" — even with a heartbeat fresh enough to look working.
+  emit("agents", [
+    a1({ story_status: "on_hold", question_open: true, hold_reason: "Which way?" }),
+    state({ agent_id: "a2", name: "Bob", role: "agent", story: "S-2", story_title: "Paused thing",
+      story_status: "on_hold", hold_reason: "waiting on infra", at: iso(fakeNow) }),
+  ]);
+  const w = deskOf("a1");
+  check(w && (w.querySelector(".dot") || {}).className === "dot silent",
+    "a waiting desk does not show the amber dot: " + JSON.stringify(w && (w.querySelector(".dot") || {}).className));
+  const wc = w && w.querySelector(".chip");
+  check(wc && wc.className === "chip silent" && textOf(wc) === "Waiting for your answer",
+    "a waiting desk shows " + JSON.stringify(wc));
+  check(w && w.querySelector(".caret") === null, "a waiting desk shows a caret");
+  const p = deskOf("a2");
+  check(p && (p.querySelector(".dot") || {}).className === "dot resting",
+    "a paused desk does not show the grey dot: " + JSON.stringify(p && (p.querySelector(".dot") || {}).className));
+  const pc = p && p.querySelector(".chip");
+  check(pc && pc.className === "chip resting" && textOf(pc) === "Paused",
+    "a paused desk shows " + JSON.stringify(pc));
+  // The timer does not undo either card: waiting and paused do not depend
+  // on the clock, so a tick keeps them as they are.
+  fakeNow += 300000;
+  tickFn();
+  fakeNow = realNow;
+  const w2 = deskOf("a1");
+  check(w2 && (w2.querySelector(".dot") || {}).className === "dot silent" &&
+    textOf(w2.querySelector(".chip")) === "Waiting for your answer",
+    "the timer undid the waiting card");
+  const p2 = deskOf("a2");
+  check(p2 && (p2.querySelector(".dot") || {}).className === "dot resting" &&
+    textOf(p2.querySelector(".chip")) === "Paused",
+    "the timer undid the paused card");
+
 } else if (scenario === "reconnect") {
   emit("agents", [a1({}), state({ agent_id: "a2", name: "Bob", role: "reviewer" })]);
   emit("agent", a1({ text: "Wrote the tests" }));
@@ -1105,6 +1142,14 @@ func runFloorHarness(t *testing.T, scenario string) {
 // the dot amber two minutes after the heartbeat on its own timer.
 func TestTheFloorScriptAppliesUpdatesAndAddsDesks(t *testing.T) {
 	runFloorHarness(t, "apply")
+}
+
+// An agent whose story waits for an answer shows "Waiting for your answer"
+// with the amber dot, and one paused for any other reason shows "Paused"
+// with the grey dot — neither turned back by the timer, for neither depends
+// on the clock.
+func TestTheFloorScriptSaysWaitingAndPaused(t *testing.T) {
+	runFloorHarness(t, "hold")
 }
 
 // The feed drops and the page reconnects: the script takes the fresh first

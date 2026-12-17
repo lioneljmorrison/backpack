@@ -205,7 +205,7 @@ func (b *Board) PostWorkLines(ws, actor, id string, body []byte) error {
 	// touched: the heartbeat is only what the board knows. The accepted
 	// batch then announces each agent it touched to the live feed.
 	b.recordHeartbeats(ws, id, actor, lines, at)
-	b.announceHeartbeats(actor, roster, lines)
+	b.announceHeartbeats(ws, id, actor, roster, lines)
 	// The kept batch then travels, whole, to the watchers of this story's
 	// lines. The board itself is not touched by it.
 	if b.onWorkLines != nil {
