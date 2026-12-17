@@ -75,6 +75,7 @@ func New(checks map[string]health.Check, lookup auth.LookupFunc, b *board.Board,
 	v1.HandleFunc("GET /v1/whoami", whoami)
 	staffRoutes(v1, b)
 	sourceRoutes(v1, b)
+	chatRoutes(v1, b)
 	routeBoard(v1, b, programs)
 	v1.HandleFunc("GET /v1/workspaces/{ws}/search", searchHandler(x))
 	v1.HandleFunc("GET /v1/workspaces/{ws}/jobs", jobs(b, hub, programs, lookup))

@@ -40,9 +40,9 @@ func TestExistingReviewUsesTheActorOfTheLatestMoveIntoReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The feed gained its instructions list with S-114: it is always there,
-	// empty when the program holds no story with instructions.
-	if string(data) != `{"build":[],"taken":[],"review":[{"story":"S-1"}],"instructions":[]}` {
+	// The feed gained its instructions list with S-114 and its chat list with
+	// S-156: both are always there, empty when nothing is waiting.
+	if string(data) != `{"build":[],"taken":[],"review":[{"story":"S-1"}],"instructions":[],"chat":[]}` {
 		t.Fatalf("jobs after upgrade: %s", data)
 	}
 }

@@ -36,10 +36,11 @@ type feedEvent struct {
 // list of notable events, and then one event per new one, carrying it
 // whole — the list lives in memory too, but the page reads it as it opens,
 // so a reconnect carries it again. And the company conversation (S-115):
-// after the agents, the opening carries the whole conversation, so a
-// reconnect rebuilds the panel, and then one event per new message, carrying
-// its content. A slow watcher is dropped by the hub and reconnects, as a
-// workspace's feed does.
+// after the agents, the opening carries the whole conversation with the
+// answer lines kept for each message, so a reconnect rebuilds the panel, and
+// then one event per new message (chat-message) and one per accepted batch
+// of answer lines (chat-line), each carrying its content. A slow watcher is
+// dropped by the hub and reconnects, as a workspace's feed does.
 func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 	all, err := s.board.Workspaces()
 	if err != nil {
@@ -103,9 +104,10 @@ func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 	}
 	data, _ := json.Marshal(opening)
 	fmt.Fprintf(w, "event: agents\ndata: %s\n\n", data)
-	// The opening carries the whole conversation, read as it stands: a page
-	// that reconnects rebuilds its panel from this. A read that fails leaves
-	// the panel as the page rendered it.
+	// The opening carries the whole conversation with the answer lines kept
+	// for each message, read as it stands: a page that reconnects rebuilds
+	// its panel from this. A read that fails leaves the panel as the page
+	// rendered it.
 	if kept, err := s.board.Chat(); err == nil {
 		if kept == nil {
 			kept = []board.ChatEntry{}
@@ -169,7 +171,13 @@ func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 				return // dropped or shut down: the page reconnects
 			}
 			data, _ := json.Marshal(e)
-			fmt.Fprintf(w, "event: chat-message\ndata: %s\n\n", data)
+			// A batch of answer lines is its own kind, so the page tells an
+			// answer from a new question; a close carries no text of its own.
+			name := "chat-message"
+			if len(e.Lines) > 0 {
+				name = "chat-line"
+			}
+			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, data)
 		case <-ping.C:
 			if _, ok, err := s.lookup(tok.Value); err != nil || !ok {
 				return
