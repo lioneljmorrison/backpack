@@ -9,8 +9,9 @@
 // And it carries the company feed's band: the opening notables message
 // rebuilds the band of notable events whole, and each notable event goes to
 // its top, the band holding the fifty newest. And the company
-// conversation: the opening message rebuilds the panel whole, and each kept
-// message is appended as it arrives.
+// conversation: the opening message rebuilds the panel whole, each kept
+// message is appended as it arrives, and each accepted batch of answer
+// lines is appended under its message as it arrives.
 // The header keeps the pulse — the lines per minute over the last
 // minute — and the counts. The dot is worked out from the heartbeat time and
 // turns amber two minutes after the last line, so the desks are re-read
@@ -901,13 +902,38 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   // The company conversation's panel: the company's questions, oldest
   // first. The opening message rebuilds the panel whole — a reconnect is
-  // told of the conversation again, and no message is left behind or
-  // doubled — and each kept message is appended as it arrives. A message's
-  // sequence is its identity, so a repeated message is skipped. Everything
-  // is set with textContent, so a message is shown as text, never as markup.
+  // told of the conversation again, with the answer lines kept for each
+  // message, and no line is left behind or doubled — each kept message is
+  // appended as it arrives, and each accepted batch of answer lines is
+  // appended under its message as it arrives. A message's sequence and a
+  // line's sequence are their identities, so a repeated message or line is
+  // skipped. Everything is set with textContent, so a message or a line is
+  // shown as text, never as markup.
   const chatList = document.querySelector("[data-chat-list]");
   const chatEmpty = document.querySelector(".chat-empty");
   const seenChats = new Set(); // sequence numbers: one row per message
+  const seenChatLines = new Set(); // line sequence numbers: one row per line
+
+  // chatLineEl is one answer line under its message: the agent that said it
+  // and what it said.
+  function chatLineEl(l) {
+    const s = el("span", "chat-line");
+    s.appendChild(el("strong", "chat-line-agent", l.agent_id == null ? "" : String(l.agent_id)));
+    s.appendChild(el("span", "chat-line-text", l.text == null ? "" : String(l.text)));
+    return s;
+  }
+
+  // addChatLines appends the kept answer lines to a message's row, each by
+  // its sequence number, so a repeated line is skipped.
+  function addChatLines(li, lines) {
+    if (!Array.isArray(lines)) return;
+    for (const l of lines) {
+      if (!l || typeof l !== "object" || typeof l.seq !== "number") continue;
+      if (seenChatLines.has(l.seq)) continue;
+      seenChatLines.add(l.seq);
+      li.appendChild(chatLineEl(l));
+    }
+  }
 
   function chatItem(m) {
     const li = el("li", "chat-item");
@@ -917,6 +943,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const time = el("time", "", whenAt(m.at));
     time.setAttribute("datetime", String(m.at == null ? "" : m.at));
     li.appendChild(time);
+    addChatLines(li, m.lines);
     return li;
   }
 
@@ -935,6 +962,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!chatList) return;
     chatList.replaceChildren();
     seenChats.clear();
+    seenChatLines.clear();
     for (const m of list) {
       if (!m || typeof m !== "object" || typeof m.seq !== "number") continue;
       if (seenChats.has(m.seq)) continue;
@@ -966,6 +994,19 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!chatList) return;
     chatList.appendChild(chatItem(m));
     refreshChatEmpty();
+  });
+  source.addEventListener("chat-line", (e) => {
+    let m;
+    try {
+      m = JSON.parse(e.data);
+    } catch {
+      return; // not an event this page understands
+    }
+    if (!m || typeof m !== "object" || typeof m.seq !== "number") return;
+    if (!chatList) return;
+    const li = chatList.querySelector('[data-seq="' + m.seq + '"]');
+    if (!li) return; // the message is not on the panel: a reconnect rebuilds it
+    addChatLines(li, m.lines);
   });
   // The counts that need the board — stories in flight and what waits for
   // the owner — are read again from the page itself on a change: the markup

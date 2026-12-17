@@ -445,10 +445,14 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
   display: flex; flex-direction: column; gap: 4px;
 }
 .chat-list[hidden], .chat-empty[hidden], .chat-wait[hidden] { display: none; }
-.chat-item { display: flex; gap: 10px; align-items: baseline; min-width: 0; font-size: 12px; }
+.chat-item { display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; min-width: 0; font-size: 12px; }
 .chat-item time { flex: none; color: var(--faint); font-size: 11px; }
 .chat-actor { flex: none; }
 .chat-text { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+/* Answer lines an answering program kept for a message, under it. */
+.chat-line { flex-basis: 100%; display: flex; gap: 10px; font-size: 11px; }
+.chat-line-agent { flex: none; color: var(--faint); }
+.chat-line-text { min-width: 0; overflow-wrap: anywhere; }
 .chat-wait { margin: 8px 0 0; font-size: 12px; color: var(--story); }
 .chat-form { display: flex; gap: 6px; margin-top: 8px; }
 .chat-form input { flex: 1; min-width: 0; }
