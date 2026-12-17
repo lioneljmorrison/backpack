@@ -130,6 +130,86 @@ paths:
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/programs/chat/{seq}/lines:
+    post:
+      operationId: post_chat_lines
+      summary: Post a batch of answer lines for one chat message
+      description: >-
+        The token's actor is the answering program: the first accepted batch
+        claims the message for that program, and every accepted batch
+        refreshes the claim. A claim goes stale 15 minutes after the last
+        accepted batch, and the question is offered again. The body is
+        newline-delimited JSON, one object per line, each carrying
+        `agent_id` — an agent on the program's roster that answers chat —
+        and `text`; the batch ends with a newline and holds at least one
+        line. The board sets each line's time from its own clock and its
+        sequence number; the kept lines, numbered, are the answer. A batch
+        is at most 256 KiB and a line's text at most 2000 characters; the
+        known secret shapes are cut from kept text. Every line is checked
+        before any is kept, and the claim, the counter and the lines are
+        written in one query, so a refused batch stores nothing and touches
+        no claim. A refusal names the line and the field, never the line's
+        text.
+      parameters:
+        - name: seq
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+          description: The message's whole-number sequence
+      requestBody:
+        required: true
+        content:
+          application/x-ndjson:
+            schema: { type: string, description: One JSON object per line; the batch ends with a newline }
+      responses:
+        "200":
+          description: The kept lines, in the order sent, each with its sequence number and the board's time
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [lines]
+                properties:
+                  lines:
+                    type: array
+                    items: { $ref: "#/components/schemas/ChatLine" }
+        "400":
+          description: >-
+            The sequence is not a whole number from 1, or a line is empty, not
+            valid JSON, carries an unknown field, or fails a check; the refusal
+            names the line and the field
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { description: No message with that sequence number }
+        "409":
+          description: >-
+            The program has no agent that answers chat, or the message is
+            already answered or claimed by another program
+        "413": { description: The body is over 256 KiB }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/programs/chat/{seq}/done:
+    post:
+      operationId: complete_chat_message
+      summary: Close one chat message
+      description: >-
+        Closes the message so no program is offered it again. Only the
+        claiming program may close it, and only while it is unanswered. The
+        close is a single query, so a refusal changes nothing.
+      parameters:
+        - name: seq
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+          description: The message's whole-number sequence
+      responses:
+        "204": { description: The message was closed; no body is returned }
+        "400": { description: The sequence is not a whole number from 1 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { description: No message with that sequence number }
+        "409":
+          description: >-
+            The message is already answered, claimed by another program, or
+            not claimed at all
+        "503": { $ref: "#/components/responses/Unavailable" }
   /mcp:
     post:
       operationId: call_mcp
@@ -237,7 +317,7 @@ paths:
       - $ref: "#/components/parameters/Workspace"
     get:
       operationId: stream_jobs
-      summary: Stream a program's build jobs, held stories, and reviews
+      summary: Stream a program's build jobs, held stories, reviews, and chat questions
       description: |
         A Server-Sent Events stream for a program that builds stories by itself;
         a program opens one connection for each workspace it works in. The program gets the whole list as soon as
@@ -254,13 +334,27 @@ paths:
         resume, a reassign) posted on the stories this program holds, in post
         order; a program acts on them and answers each with
         `POST .../stories/{id}/instruction/ack` (see post_instruction).
+        `chat` lists the company conversation's questions waiting for this
+        program — unanswered, and unclaimed or claimed stale (15 minutes
+        without a new answer batch) — in sequence order, each carrying the
+        whole conversation up to and including the question. It is empty for
+        a program with no agent that answers chat. A program answers a
+        question by posting answer lines with
+        `POST /v1/programs/chat/{seq}/lines` and closes it with
+        `POST /v1/programs/chat/{seq}/done` (see those routes); the first
+        accepted batch claims the question and every accepted batch refreshes
+        the claim. The answering program may use the board's other tools —
+        its HTTP routes or MCP — with its own token, like any program; what
+        it adds to the board (a story, an idea) lands as Proposed, for a
+        person to approve.
 
         **The list is the state, not an event.** Never act on "a job arrived":
         read the list, and take a story with
         `POST .../stories/{id}/status {"to": "in_progress", "take": true}`. A
         409 means someone else won, or the story is no longer ready; carry on
         with the list. The first list after reconnecting shows everything
-        currently waiting, held, or in review for this program.
+        currently waiting, held, in review or awaiting an answer for this
+        program.
 
         **Reconnect when the stream drops.** Backpack ends a stream that falls
         behind, when its token is revoked, and when it shuts down; reconnect
@@ -313,7 +407,7 @@ paths:
             text/event-stream:
               schema:
                 $ref: "#/components/schemas/JobList"
-              example: { build: [{ story: S-12, repo: backpack }], taken: [S-9], review: [{ story: S-4 }], instructions: [{ story: S-9, id: 9f2a1c, kind: nudge, text: wrap up, by: Jev, at: '2026-12-16T10:00:00Z' }] }
+              example: { build: [{ story: S-12, repo: backpack }], taken: [S-9], review: [{ story: S-4 }], instructions: [{ story: S-9, id: 9f2a1c, kind: nudge, text: wrap up, by: Jev, at: '2026-12-16T10:00:00Z' }], chat: [{ seq: 7, conversation: [{ seq: 7, actor: Jev, text: what is next, at: '2026-12-16T10:00:00Z', answered: false }] }] }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -2372,8 +2466,8 @@ components:
         created_at: { type: string, format: date-time }
     JobList:
       type: object
-      description: A program's build jobs, held stories, stories in review, and the instructions on its held stories. Each list is always present, with an empty array when it has no entries.
-      required: [build, taken, review, instructions]
+      description: A program's build jobs, held stories, stories in review, the instructions on its held stories, and the chat questions waiting for it. Each list is always present, with an empty array when it has no entries.
+      required: [build, taken, review, instructions, chat]
       properties:
         build:
           type: array
@@ -2401,6 +2495,46 @@ components:
           type: array
           description: Instructions on the stories this program holds, in post order
           items: { $ref: "#/components/schemas/Instruction" }
+        chat:
+          type: array
+          description: >-
+            The company conversation's questions waiting for this program, in
+            sequence order: unanswered, and unclaimed or claimed stale. Empty
+            when the program has no agent that answers chat, or nothing waits.
+          items: { $ref: "#/components/schemas/ChatJob" }
+    ChatJob:
+      type: object
+      description: One question from the company conversation, waiting to be answered.
+      required: [seq, conversation]
+      properties:
+        seq: { type: integer, description: The question's sequence number; the routes that answer it use it, example: 7 }
+        conversation:
+          type: array
+          description: The whole conversation up to and including the question, in the order the board kept it
+          items: { $ref: "#/components/schemas/ChatEntry" }
+    ChatEntry:
+      type: object
+      description: One message of the company conversation.
+      required: [seq, actor, text, at, answered]
+      properties:
+        seq: { type: integer, example: 7 }
+        actor: { type: string, description: Who posted it }
+        text: { type: string }
+        at: { type: string, format: date-time }
+        answered: { type: boolean, description: Whether the message is closed }
+        lines:
+          type: array
+          description: The answer lines kept for the message, oldest first; absent until an answering program posts them
+          items: { $ref: "#/components/schemas/ChatLine" }
+    ChatLine:
+      type: object
+      description: One answer line an answering program posted for a message.
+      required: [seq, agent_id, text, at]
+      properties:
+        seq: { type: integer, description: The line's whole-number sequence in the conversation's answers }
+        agent_id: { type: string, description: The agent of the answering program that said it }
+        text: { type: string }
+        at: { type: string, format: date-time }
     Instruction:
       type: object
       required: [story, id, kind, by, at]
