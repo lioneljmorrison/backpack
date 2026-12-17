@@ -22,12 +22,16 @@ type Board interface {
 	PendingQuestions() ([]board.Change, error)
 	SetQuestionMessage(ws, id, question string, message int64) error
 	SetQuestionShownClosed(ws, id, question string) error
+	ChatPost(actor, text string) (*board.ChatEntry, error)
 }
 
 // Service sends questions to one person's Telegram chat and takes their
 // answers, and carries the alarms raised on the board to the same person
-// (AlarmRaised, AlarmCleared). A nil *Service is Telegram switched off: every
-// method does nothing and the route is 404.
+// (AlarmRaised, AlarmCleared). A message from that person that is not an
+// answer becomes a message in the board's conversation (ChatPost), and the
+// conversation's answer to it comes back to them in Telegram (ChatChanged).
+// A nil *Service is Telegram switched off: every method does nothing and the
+// route is 404.
 //
 // What there is to do is read from the board each time, never remembered: a
 // question that is open and has no message yet is sent; one that is closed,
@@ -44,13 +48,14 @@ type Service struct {
 	secret string
 
 	// What tests change; New sets what a running service uses.
-	base       string        // Telegram's address
-	timeout    time.Duration // for one request
-	firstWait  time.Duration // the first retry's wait, doubling to maxWait
-	maxWait    time.Duration
-	unit       time.Duration // what Telegram's retry_after is counted in
-	editTries  int           // attempts at one edit before it is dropped
-	beforeSend func()
+	base        string        // Telegram's address
+	timeout     time.Duration // for one request
+	firstWait   time.Duration // the first retry's wait, doubling to maxWait
+	maxWait     time.Duration
+	unit        time.Duration // what Telegram's retry_after is counted in
+	editTries   int           // attempts at one edit before it is dropped
+	typingEvery time.Duration // how often the bot is shown typing while an answer is written
+	beforeSend  func()
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -63,6 +68,7 @@ type Service struct {
 	timers map[board.Change]*time.Timer // at most one retry wait pending per story
 
 	alarms map[alarmKey]*alarmState // alarms on their way to Telegram, and their messages
+	chats  map[int]*chatState       // chat messages the service is watching for their answers
 }
 
 // New returns the service for cfg and board b. Start begins its work.
@@ -74,9 +80,13 @@ func New(cfg Config, b Board) *Service {
 		client: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		base:   "https://api.telegram.org", timeout: 15 * time.Second,
 		firstWait: time.Second, maxWait: 5 * time.Minute, unit: time.Second, editTries: 4,
-		busy: map[board.Change]bool{}, again: map[board.Change]bool{}, tries: map[board.Change]int{},
+		// The typing indicator lasts about five seconds, so it is refreshed
+		// before that.
+		typingEvery: 4 * time.Second,
+		busy:        map[board.Change]bool{}, again: map[board.Change]bool{}, tries: map[board.Change]int{},
 		timers: map[board.Change]*time.Timer{},
 		alarms: map[alarmKey]*alarmState{},
+		chats:  map[int]*chatState{},
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	return s

@@ -23,6 +23,7 @@ const (
 	hintReply   = "Reply to a question to answer it in your own words, or press one of its buttons."
 	hintClosed  = "That question is no longer open."
 	hintInvalid = "That answer was not accepted: it is too long or has characters Backpack does not store."
+	hintChat    = "That message was not accepted: it is too long or has characters Backpack does not store."
 )
 
 type update struct {
@@ -61,11 +62,13 @@ type callback struct {
 // with the bot (a button pressed in a group, or by anyone else, is a 2xx that
 // changes nothing). With Telegram off it is a 404.
 //
-// A press or a reply answers through the board as TelegramActor. What can
-// never succeed (a question already answered, a button that is not ours) is
-// answered 2xx and the person told in a line; only a failing board is a 5xx,
-// so Telegram sends the update again. Updates repeated or racing answer once,
-// because the board lets only one answer through.
+// A press or a reply answers through the board as TelegramActor, and any
+// other message from the person becomes a message in the board's
+// conversation, whose answer comes back in Telegram when it is written. What
+// can never succeed (a question already answered, a button that is not ours)
+// is answered 2xx and the person told in a line; only a failing board is a
+// 5xx, so Telegram sends the update again. Updates repeated or racing answer
+// once, because the board lets only one answer through.
 func (s *Service) Handler() http.Handler {
 	if s == nil {
 		return http.NotFoundHandler()
@@ -150,14 +153,16 @@ func (s *Service) press(ctx context.Context, cb *callback) bool {
 	return false
 }
 
-// said takes a message: a reply to a question's message is its answer, and
-// any other gets a hint. It says false when the board failed.
+// said takes a message: a reply to a question's message is its answer, a
+// message with nothing in it gets a hint, and any other becomes a message in
+// the board's conversation, whose answer comes back when it is written
+// (chatWatch). It says false when the board failed.
 func (s *Service) said(ctx context.Context, m *message) bool {
 	if m.From == nil || m.From.ID != s.cfg.UserID || !s.theChat(m) {
 		return true
 	}
-	hint := hintReply
-	if m.ReplyTo != nil && strings.TrimSpace(m.Text) != "" {
+	text := strings.TrimSpace(m.Text)
+	if m.ReplyTo != nil && text != "" {
 		got, err := s.board.FindQuestion("", m.ReplyTo.MessageID)
 		switch {
 		case err == nil:
@@ -166,9 +171,9 @@ func (s *Service) said(ctx context.Context, m *message) bool {
 			case err == nil:
 				return true // the message itself is edited to show the answer
 			case isKind(err, board.Conflict), isKind(err, board.NotFound):
-				hint = hintClosed
+				return s.hint(ctx, hintClosed)
 			case isKind(err, board.Invalid):
-				hint = hintInvalid
+				return s.hint(ctx, hintInvalid)
 			default:
 				s.logf("answering a question failed: %v", err)
 				return false
@@ -177,8 +182,28 @@ func (s *Service) said(ctx context.Context, m *message) bool {
 			s.logf("looking up a question failed: %v", err)
 			return false
 		}
+		// The message is not a reply to a question: it is a chat message.
 	}
-	if err := s.call(ctx, "sendMessage", map[string]any{"chat_id": s.cfg.UserID, "text": hint}, nil); err != nil {
+	if text == "" {
+		return s.hint(ctx, hintReply)
+	}
+	e, err := s.board.ChatPost(board.TelegramActor, m.Text)
+	if err != nil {
+		if isKind(err, board.Invalid) {
+			return s.hint(ctx, hintChat)
+		}
+		s.logf("keeping the message failed: %v", err)
+		return false
+	}
+	s.chatWatch(e.Seq)
+	return true
+}
+
+// hint tells the person one line. A failed send is logged and passed over:
+// the update is answered 2xx either way, because Telegram has nothing to
+// retry a hint with.
+func (s *Service) hint(ctx context.Context, text string) bool {
+	if err := s.call(ctx, "sendMessage", map[string]any{"chat_id": s.cfg.UserID, "text": text}, nil); err != nil {
 		s.logf("sending a hint failed: %v", err)
 	}
 	return true

@@ -401,8 +401,12 @@ func serve(cfg config) error {
 	// The company feed's pages see every agent's state through the same hub.
 	b.OnAgents(hub.PublishAgent)
 	// Every kept message of the company conversation reaches the floor's
-	// panel through the hub too (S-115).
-	b.OnChat(hub.PublishChat)
+	// panel through the hub, and Telegram carries a conversation message
+	// from or to the configured person (S-115, S-116).
+	b.OnChat(func(e board.ChatEntry) {
+		hub.PublishChat(e)
+		tg.ChatChanged(e)
+	})
 	// A page watching one story hears its accepted work lines through it
 	// too, and each kept line resets its agent's silence and its program's
 	// hold on idle capacity.
