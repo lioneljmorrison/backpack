@@ -1049,6 +1049,50 @@ the brand, Projects, then a workspace's own links where the page carries a
 workspace — and the current marking follows the page: the brand on the floor,
 the workspace's link on its pages. Back links stay page-level wayfinding.
 
+**The company conversation** (2026-12-16, S-115 and S-156). The HQ page can
+ask Backpack: a panel on the floor sends a question to one company-wide
+conversation, and every message is kept — who asked, what and when — in the
+system graph, one query per message, and shown live to every page watching the
+company. Chat is company-wide, not per-project: a waiting question appears in
+the jobs feed of every workspace a program is connected to, and the same
+conversation is the store Telegram's chat will read later.
+
+- **The store.** A message is kept under the poster's actor with the sequence
+  number the board assigns; answers ride the same message as lines, each from
+  an agent of a program, with the board's times. Known secret shapes are cut
+  before storing, by the rules the work lines already use; a message over 4,000
+  characters, empty or not plain text, is refused. Retention is settled by the
+  owner (2026-12-16): the most recent 200 answered messages are kept, forever.
+  Posting trims only the oldest answered messages past that cap, in the same
+  query — a question still waiting for an answer, and an answer still being
+  written, are never dropped.
+- **The claim.** The first accepted batch of answer lines claims the message
+  for the posting program, and every accepted batch refreshes the claim. A
+  claim is stale after 15 minutes of silence — the same give-back window a
+  held story uses — and staleness is decided when the list is read, so no
+  timer runs and a dead claim is simply re-offered. A batch is all-or-nothing:
+  every line is checked (its agent is on the program's staff, its text a plain
+  single line at most 2,000 characters) before any is kept, and a refused
+  batch stores nothing and touches no claim. Only the claiming program closes
+  a message; a stranger's close is refused naming the claimant, and a claimed
+  message leaves the other claimants' feeds when they next read.
+- **The feeds.** The jobs feed gains a chat list — always present, an empty
+  array when nothing waits — carrying the unanswered, unclaimed-or-stale
+  questions oldest-first, each with the whole conversation up to and including
+  it; it is empty for a program with no agent that answers chat. The jobs
+  stream re-reads on any conversation event, so a new question or a claim
+  lands without a poll. The company feed carries the conversation too: the
+  opening carries the whole conversation including kept answer lines, then one
+  event per new message or close and one per accepted batch of lines; the
+  floor's panel rebuilds from the opening on reconnect and appends lines as
+  they arrive. A message sent while no chat-capable program is connected waits,
+  and the panel says so plainly.
+- **Asked to plan.** Nothing is built for it: the answering program uses
+  Backpack's ordinary board tools with its own token, as the contract says, and
+  what it adds to the board lands as Proposed under the existing approval
+  rules. A program that dies mid-answer leaves an honest partial history in the
+  conversation, and its claim goes stale and the question is offered again.
+
 **Out of scope, each needing its own approval:**
 - Moving any existing project onto Backpack. Each move is its own task in that
   project.
