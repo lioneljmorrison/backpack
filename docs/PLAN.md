@@ -787,10 +787,12 @@ pages refresh live. `GET /v1/workspaces/{ws}/phases/{n}` reads one phase.
 **The floor** (2026-12-15, S-131). The home page is the floor: a desk for
 every agent of every program's roster, as it stands when the page loads. Each
 desk shows the agent — its initials in its own colour with a heartbeat dot on
-it, its name and role, a status chip (working, silent or resting) and its
-model in mono — with the heartbeat dot: a steady teal pulse while its lines
-arrive, amber when it has been silent for two minutes, grey while it holds no
-story (none, or one that has finished) or has not been heard from yet. The
+it, its name and role, a status chip (working, waiting for your answer,
+paused, silent or resting) and its model in mono — with the heartbeat dot:
+a steady teal pulse while its lines arrive, amber when it has been silent
+for two minutes or its story waits for your answer, grey while it holds no
+story (none, one that has finished, or one paused for any other reason) or
+has not been heard from yet. The
 desk names the story and workspace the agent is on, shows the stages of its
 work (plan, tests, build, check, review, PR, merged) as a segmented bar with
 the stage text and the try it is on, its latest line in a sunken box — with a

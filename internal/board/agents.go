@@ -2,29 +2,38 @@ package board
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 )
 
 // AgentState is one agent as the live feed shows it: the staff details of
-// its program's roster, and its heartbeat — the story, stage and try it is
-// on, its latest line and when that line was kept. Lines counts the lines
-// of one accepted batch that were the agent's, and is 0 for a state that
-// did not come from a batch: the state on connecting, or a staff change.
+// its program's roster, its heartbeat — the story, stage and try it is on,
+// its latest line and when that line was kept — and what the story it holds
+// says: StoryStatus is the story's status, QuestionOpen says an open
+// question waits on it, and HoldReason says why it is on hold. The story
+// facts are empty when the agent holds no story, the story is gone, or the
+// read of it failed: a card then falls back to the heartbeat's age. Lines
+// counts the lines of one accepted batch that were the agent's, and is 0
+// for a state that did not come from a batch: the state on connecting, or a
+// staff change.
 type AgentState struct {
-	Actor       string `json:"actor"`
-	AgentID     string `json:"agent_id"`
-	Name        string `json:"name,omitempty"`
-	Role        string `json:"role,omitempty"`
-	Model       string `json:"model,omitempty"`
-	Colour      string `json:"colour,omitempty"`
-	AnswersChat bool   `json:"answers_chat,omitempty"`
-	Workspace   string `json:"workspace,omitempty"`
-	Story       string `json:"story,omitempty"`
-	Stage       string `json:"stage,omitempty"`
-	Try         int    `json:"try,omitempty"`
-	Text        string `json:"text,omitempty"`
-	At          string `json:"at,omitempty"`
-	Lines       int    `json:"lines,omitempty"`
+	Actor        string `json:"actor"`
+	AgentID      string `json:"agent_id"`
+	Name         string `json:"name,omitempty"`
+	Role         string `json:"role,omitempty"`
+	Model        string `json:"model,omitempty"`
+	Colour       string `json:"colour,omitempty"`
+	AnswersChat  bool   `json:"answers_chat,omitempty"`
+	Workspace    string `json:"workspace,omitempty"`
+	Story        string `json:"story,omitempty"`
+	StoryStatus  string `json:"story_status,omitempty"`
+	QuestionOpen bool   `json:"question_open,omitempty"`
+	HoldReason   string `json:"hold_reason,omitempty"`
+	Stage        string `json:"stage,omitempty"`
+	Try          int    `json:"try,omitempty"`
+	Text         string `json:"text,omitempty"`
+	At           string `json:"at,omitempty"`
+	Lines        int    `json:"lines,omitempty"`
 }
 
 // OnAgents sets the function told about each agent state: one per agent of
@@ -36,11 +45,65 @@ type AgentState struct {
 // never call back into the board.
 func (b *Board) OnAgents(f func(AgentState)) { b.onAgents = f }
 
+// storyFacts is what a card reads of the story an agent holds: its status,
+// whether an open question waits on it, and the reason it is on hold.
+type storyFacts struct {
+	status       string
+	questionOpen bool
+	holdReason   string
+}
+
+// storyFactsOf reads the facts of the stories held in kept, mapping
+// workspace to the story ids held there: one query per workspace, never one
+// per agent. A workspace that is gone or joined into another is simply
+// absent from the answer — a card falls back to the heartbeat's age for the
+// agents it holds — and only a read that fails is an error.
+func (b *Board) storyFactsOf(held map[string][]string) (map[string]map[string]storyFacts, error) {
+	out := map[string]map[string]storyFacts{}
+	for ws, ids := range held {
+		g, err := b.workspace(ws)
+		if err != nil {
+			continue
+		}
+		res, err := g.ROQuery(`MATCH (s:Story) WHERE s.id IN $ids
+			RETURN s.id AS id, s.status AS status, s.q_state AS q_state, s.hold_reason AS hold_reason`,
+			map[string]any{"ids": ids}, nil)
+		if err != nil {
+			return nil, fmt.Errorf("read the stories held in %s: %w", ws, err)
+		}
+		facts := map[string]storyFacts{}
+		for res.Next() {
+			r := res.Record()
+			facts[str(r, "id")] = storyFacts{
+				status:       str(r, "status"),
+				questionOpen: str(r, "q_state") == QuestionOpen,
+				holdReason:   str(r, "hold_reason"),
+			}
+		}
+		if len(facts) > 0 {
+			out[ws] = facts
+		}
+	}
+	return out, nil
+}
+
+// heldStories maps the heartbeats to the stories they hold: workspace to
+// the story ids held there.
+func heldStories(kept map[heartbeatKey]Heartbeat) map[string][]string {
+	held := map[string][]string{}
+	for _, h := range kept {
+		if h.Story != "" {
+			held[h.Workspace] = append(held[h.Workspace], h.Story)
+		}
+	}
+	return held
+}
+
 // AgentStates answers every agent's state: each agent of every program's
-// roster with its staff details and, when it has sent a line, its
-// heartbeat. Ordered by program and agent. Each state is whole: the
-// heartbeats are copied in one hold of their lock, so a watcher connecting
-// mid-change sees a whole state, never half.
+// roster with its staff details, its heartbeat, and the story it holds'
+// status, open question and hold reason. Ordered by program and agent. Each
+// state is whole: the heartbeats are copied in one hold of their lock, so a
+// watcher connecting mid-change sees a whole state, never half.
 func (b *Board) AgentStates() ([]AgentState, error) {
 	programs, err := b.ProgramStaff()
 	if err != nil {
@@ -52,6 +115,10 @@ func (b *Board) AgentStates() ([]AgentState, error) {
 		kept[k] = h
 	}
 	b.heartbeatsMu.Unlock()
+	facts, err := b.storyFactsOf(heldStories(kept))
+	if err != nil {
+		return nil, err
+	}
 	out := make([]AgentState, 0, len(kept))
 	for _, p := range programs {
 		for _, a := range p.Staff {
@@ -60,6 +127,9 @@ func (b *Board) AgentStates() ([]AgentState, error) {
 			if h, ok := kept[heartbeatKey{p.Actor, a.ID}]; ok {
 				st.Workspace, st.Story, st.Stage, st.Try = h.Workspace, h.Story, h.Stage, h.Try
 				st.Text, st.At = h.Text, h.At
+				if f, ok := facts[h.Workspace][h.Story]; ok {
+					st.StoryStatus, st.QuestionOpen, st.HoldReason = f.status, f.questionOpen, f.holdReason
+				}
 			}
 			out = append(out, st)
 		}
@@ -75,11 +145,11 @@ func (b *Board) AgentStates() ([]AgentState, error) {
 
 // announceHeartbeats tells the watcher the state of every agent the batch
 // touched: one per agent, in the order the agents first appear in it, each
-// with the number of the batch's lines that were its and its latest line.
-// The heartbeat lock is held while the states are built and told, so a
-// watcher sees the batch's change whole and batches arrive in the order
-// they were kept.
-func (b *Board) announceHeartbeats(actor string, roster []Agent, lines []WorkLine) {
+// with the number of the batch's lines that were its, its latest line, and
+// the facts of the story ws:id the batch was kept on. The heartbeat lock is
+// held while the states are built and told, so a watcher sees the batch's
+// change whole and batches arrive in the order they were kept.
+func (b *Board) announceHeartbeats(ws, id, actor string, roster []Agent, lines []WorkLine) {
 	if b.onAgents == nil {
 		return
 	}
@@ -95,16 +165,27 @@ func (b *Board) announceHeartbeats(actor string, roster []Agent, lines []WorkLin
 	for _, a := range roster {
 		byID[a.ID] = a
 	}
+	// The batch's story's facts are read before the lock: the read does not
+	// touch the heartbeats, and the batch is already kept whatever the read
+	// makes of it — a failed read announces without the story's facts, and
+	// the card falls back to the heartbeat's age.
+	facts, err := b.storyFactsOf(map[string][]string{ws: {id}})
+	if err != nil {
+		facts = nil
+	}
 	b.heartbeatsMu.Lock()
 	defer b.heartbeatsMu.Unlock()
-	for _, id := range order {
-		st := AgentState{Actor: actor, AgentID: id, Lines: counts[id]}
-		if a, ok := byID[id]; ok {
+	for _, aid := range order {
+		st := AgentState{Actor: actor, AgentID: aid, Lines: counts[aid]}
+		if a, ok := byID[aid]; ok {
 			st.Name, st.Role, st.Model, st.Colour, st.AnswersChat = a.Name, a.Role, a.Model, a.Colour, a.AnswersChat
 		}
-		if h, ok := b.heartbeats[heartbeatKey{actor, id}]; ok {
+		if h, ok := b.heartbeats[heartbeatKey{actor, aid}]; ok {
 			st.Workspace, st.Story, st.Stage, st.Try = h.Workspace, h.Story, h.Stage, h.Try
 			st.Text, st.At = h.Text, h.At
+			if f, ok := facts[h.Workspace][h.Story]; ok {
+				st.StoryStatus, st.QuestionOpen, st.HoldReason = f.status, f.questionOpen, f.holdReason
+			}
 		}
 		b.onAgents(st)
 	}
@@ -112,20 +193,36 @@ func (b *Board) announceHeartbeats(actor string, roster []Agent, lines []WorkLin
 
 // announceStaff tells the watcher the state of every agent of the new
 // roster: one per agent, in the roster's order, each with its heartbeat if
-// it has one. The heartbeat lock is held while the states are built and
-// told, so a watcher sees the change whole.
+// it has one, and the facts of the stories those heartbeats hold. The
+// heartbeat lock is held while the states are built and told, so a watcher
+// sees the change whole; the facts read does not touch the heartbeats, so
+// holding the lock across it cannot deadlock, and a read that fails leaves
+// the story's facts out — a card falls back to the heartbeat's age.
 func (b *Board) announceStaff(actor string, staff []Agent) {
 	if b.onAgents == nil {
 		return
 	}
 	b.heartbeatsMu.Lock()
 	defer b.heartbeatsMu.Unlock()
+	kept := map[heartbeatKey]Heartbeat{}
+	for k, h := range b.heartbeats {
+		if k.actor == actor {
+			kept[k] = h
+		}
+	}
+	facts, err := b.storyFactsOf(heldStories(kept))
+	if err != nil {
+		facts = nil
+	}
 	for _, a := range staff {
 		st := AgentState{Actor: actor, AgentID: a.ID, Name: a.Name, Role: a.Role,
 			Model: a.Model, Colour: a.Colour, AnswersChat: a.AnswersChat}
-		if h, ok := b.heartbeats[heartbeatKey{actor, a.ID}]; ok {
+		if h, ok := kept[heartbeatKey{actor, a.ID}]; ok {
 			st.Workspace, st.Story, st.Stage, st.Try = h.Workspace, h.Story, h.Stage, h.Try
 			st.Text, st.At = h.Text, h.At
+			if f, ok := facts[h.Workspace][h.Story]; ok {
+				st.StoryStatus, st.QuestionOpen, st.HoldReason = f.status, f.questionOpen, f.holdReason
+			}
 		}
 		b.onAgents(st)
 	}

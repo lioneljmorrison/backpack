@@ -195,3 +195,110 @@ func TestAgentStatesAreNeverHalf(t *testing.T) {
 		}
 	}
 }
+
+// stateOfAgent finds one agent's state in the board's answer.
+func stateOfAgent(t *testing.T, b *board.Board, actor, agent string) board.AgentState {
+	t.Helper()
+	states, err := b.AgentStates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range states {
+		if st.Actor == actor && st.AgentID == agent {
+			return st
+		}
+	}
+	t.Fatalf("no state for %s/%s", actor, agent)
+	return board.AgentState{}
+}
+
+// The state answers join the story the agent holds: its status, whether an
+// open question waits on it, and the reason it is on hold. A working agent's
+// story in progress carries no question; an on-hold story with an open
+// question carries the question as its reason; an on-hold story without one
+// carries the plain reason.
+func TestAgentStatesJoinTheHeldStoriesState(t *testing.T) {
+	b, _, id := streamBoard(t)
+	if err := b.PostWorkLines("demo", "prog", id, []byte(streamGood+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	if a1 := stateOfAgent(t, b, "prog", "a1"); a1.StoryStatus != board.InProgress || a1.QuestionOpen || a1.HoldReason != "" {
+		t.Fatalf("an in-progress story's state is %+v", a1)
+	}
+
+	if _, err := b.AskQuestion("demo", "prog", id, board.NewQuestion{Text: "Which way?", Options: []string{"Left", "Right"}}); err != nil {
+		t.Fatal(err)
+	}
+	if a1 := stateOfAgent(t, b, "prog", "a1"); a1.StoryStatus != board.OnHold || !a1.QuestionOpen || a1.HoldReason != "Which way?" {
+		t.Fatalf("a waiting story's state is %+v", a1)
+	}
+
+	zero := 0
+	if _, err := b.AnswerQuestion("demo", "tester", id, board.Answer{Option: &zero, Via: board.ViaPage}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.SetStatus("demo", "tester", id, board.StatusChange{To: board.OnHold, Reason: "waiting on infra"}); err != nil {
+		t.Fatal(err)
+	}
+	if a1 := stateOfAgent(t, b, "prog", "a1"); a1.StoryStatus != board.OnHold || a1.QuestionOpen || a1.HoldReason != "waiting on infra" {
+		t.Fatalf("a paused story's state is %+v", a1)
+	}
+}
+
+// Two agents on one story share the story's waiting state, and each keeps
+// its own heartbeat: their own latest lines and times, the same status,
+// question and reason.
+func TestAgentsOnOneStoryShareTheWaitingState(t *testing.T) {
+	b, _, id := streamBoard(t)
+	for _, body := range []string{streamGood + "\n", `{"agent_id":"a2","kind":"step","text":"Reviewed the plan"}` + "\n"} {
+		if err := b.PostWorkLines("demo", "prog", id, []byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := b.AskQuestion("demo", "prog", id, board.NewQuestion{Text: "Which way?", Options: []string{"Left", "Right"}}); err != nil {
+		t.Fatal(err)
+	}
+	a1, a2 := stateOfAgent(t, b, "prog", "a1"), stateOfAgent(t, b, "prog", "a2")
+	if a1.Text != "Read the plan" || a2.Text != "Reviewed the plan" {
+		t.Fatalf("the agents lost their own heartbeats: a1 %+v, a2 %+v", a1, a2)
+	}
+	for _, a := range []board.AgentState{a1, a2} {
+		if a.StoryStatus != board.OnHold || !a.QuestionOpen || a.HoldReason != "Which way?" {
+			t.Fatalf("the story's waiting state is not shared: %+v", a)
+		}
+	}
+}
+
+// The live push carries the joined story state too: an accepted batch
+// announces the story's status with each agent's state, and a staff change
+// after a question announces that the story waits on it. An agent without a
+// heartbeat carries no story state.
+func TestThePushCarriesTheHeldStoriesState(t *testing.T) {
+	b, _, id := streamBoard(t)
+	w := announceStates(t, b)
+	if err := b.PostWorkLines("demo", "prog", id, []byte(streamGood+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.states) != 1 || w.states[0].StoryStatus != board.InProgress || w.states[0].QuestionOpen {
+		t.Fatalf("the batch announced %+v", w.states)
+	}
+	if _, err := b.AskQuestion("demo", "prog", id, board.NewQuestion{Text: "Which way?", Options: []string{"Left", "Right"}}); err != nil {
+		t.Fatal(err)
+	}
+	w.states = nil
+	if err := b.SetStaff("prog", []board.Agent{
+		{ID: "a1", Name: "Alice", Role: "agent"},
+		{ID: "a2", Name: "Bob", Role: "reviewer"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.states) != 2 {
+		t.Fatalf("announced %d states, want 2", len(w.states))
+	}
+	if a1 := w.states[0]; a1.StoryStatus != board.OnHold || !a1.QuestionOpen || a1.HoldReason != "Which way?" {
+		t.Fatalf("the staff change announced a waiting story as %+v", a1)
+	}
+	if a2 := w.states[1]; a2.StoryStatus != "" || a2.QuestionOpen || a2.HoldReason != "" {
+		t.Fatalf("an agent without a heartbeat carries story state: %+v", a2)
+	}
+}

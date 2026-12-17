@@ -55,7 +55,7 @@
         <strong>{{$d.Name}}</strong>
         <span class="muted">{{$d.Role}}</span>
       </span>
-      <span class="chip {{$d.Dot}}">{{chipLabel $d.Dot}}</span>
+      <span class="chip {{$d.Dot}}">{{$d.Chip}}</span>
     </header>
     {{with $d.Model}}<span class="model">{{.}}</span>{{end}}
     <p class="desk-story">
@@ -93,7 +93,7 @@
       <span class="who-line"><strong>{{$d.Name}}</strong> <span class="muted">· {{$d.Role}}</span></span>
       {{with $d.Model}}<span class="model">{{.}}</span>{{end}}
     </span>
-    <span class="chip {{$d.Dot}}">{{chipLabel $d.Dot}}</span>
+    <span class="chip {{$d.Dot}}">{{$d.Chip}}</span>
   </header>
   <p class="shoulder-story">
     {{with $d.Workspace}}<a class="ws" href="/w/{{.}}">{{$d.WorkspaceName}}</a> · {{end}}<a class="story" href="/w/{{$d.Workspace}}/stories/{{$d.Story}}">{{$d.Story}} {{$d.StoryTitle}}</a>
@@ -148,7 +148,7 @@
 {{end}}
 {{end}}
 </div>
-<p class="legend">Heartbeat: a steady teal pulse is working, amber means silent, grey is resting or not heard from yet.</p>
+<p class="legend">Heartbeat: a steady teal pulse is working, amber means silent or waiting for your answer, grey is resting, paused or not heard from yet.</p>
 {{end}}
 {{end}}
 {{define "head"}}<script src="{{static "floor.js"}}" defer></script>{{end}}
