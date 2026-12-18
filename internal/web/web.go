@@ -125,6 +125,10 @@ var funcs = template.FuncMap{"hasPrefix": strings.HasPrefix,
 	"initials":    initials,
 	"agentColour": agentColour,
 	"stageText":   stageTextOf,
+	// The floor's waiting banner: text as one cut line, and a list
+	// joined for the options line.
+	"cut":  cutOneLine,
+	"join": strings.Join,
 }
 
 // card is what the card template is given: a story and its workspace, and

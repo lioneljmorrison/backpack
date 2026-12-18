@@ -19,6 +19,11 @@
 document.addEventListener("DOMContentLoaded", () => {
   const floor = document.querySelector(".floor");
   const head = document.querySelector(".floor-head");
+  // The waiting banner above the desks: the stories that wait on an open
+  // question. A re-read of the floor keeps it current — the waiting list
+  // rides in the page's own JSON script tag — so a question asked or
+  // answered in another tab raises or clears it without a reload.
+  const waitBanner = document.querySelector(".waiting-banner");
   if (!floor || !head || !window.EventSource) return;
 
   // The company feed: the one address that carries every agent, whatever
@@ -1082,6 +1087,89 @@ document.addEventListener("DOMContentLoaded", () => {
   // read is in flight and the counts may lag a moment.
   const REFETCH_AFTER = 1000;
   let refetchTimer = null;
+  // cutLine is text as one line, cut to n characters with an ellipsis, as
+  // the server's cut does: runs of whitespace collapse to one space, and
+  // a longer text keeps its first n characters and a "…".
+  function cutLine(s, n) {
+    const one = String(s == null ? "" : s).split(/\s+/).filter((w) => w !== "").join(" ");
+    const chars = Array.from(one);
+    return chars.length <= n ? one : chars.slice(0, n).join("") + "…";
+  }
+
+  // waitingCountEl is the banner's first line: the count in display type
+  // and how many stories wait.
+  function waitingCountEl(n) {
+    const p = el("p", "waiting-count");
+    p.appendChild(el("strong", "", String(n)));
+    p.appendChild(document.createTextNode(n === 1 ? " story waiting on you" : " stories waiting on you"));
+    return p;
+  }
+
+  // waitingItemEl is one waiting story: the story by id and title, the
+  // agent that asked, the question kept shut until opened — its summary
+  // one cut line, its text never injected raw, always textContent — its
+  // options, and the way to answer it on the desk.
+  function waitingItemEl(it) {
+    const ws = it.ws || "";
+    const art = el("article", "waiting-item");
+    const wsLink = el("a", "ws", it.ws_name || ws);
+    wsLink.setAttribute("href", "/w/" + ws);
+    art.appendChild(wsLink);
+    art.appendChild(document.createTextNode(" · "));
+    const storyLink = el("a", "story", (it.story_id || "") + " " + (it.story_title || ""));
+    storyLink.setAttribute("href", "/w/" + ws + "/stories/" + (it.story_id || ""));
+    art.appendChild(storyLink);
+    const asked = el("span", "asked-by");
+    asked.appendChild(document.createTextNode("asked by "));
+    asked.appendChild(el("span", "asker", it.asked_by || ""));
+    art.appendChild(asked);
+    const det = el("details", "waiting-question");
+    det.appendChild(el("summary", "", cutLine(it.text, 160)));
+    det.appendChild(el("p", "text", it.text == null ? "" : String(it.text)));
+    const opts = Array.isArray(it.options) ? it.options : [];
+    if (opts.length > 0) det.appendChild(el("p", "options", opts.join(" / ")));
+    art.appendChild(det);
+    const answer = el("a", "answer", "Answer it");
+    answer.setAttribute("href", "/desk#q-" + (it.question_id || ""));
+    art.appendChild(answer);
+    return art;
+  }
+
+  // renderWaiting shows the banner whole: the count, the first waiting
+  // story — the oldest ask, as the server ordered them — and the way to
+  // the desk. Nothing waiting hides it and empties it.
+  function renderWaiting(items) {
+    if (!waitBanner) return;
+    if (!items || items.length === 0) {
+      waitBanner.hidden = true;
+      waitBanner.replaceChildren();
+      return;
+    }
+    const deskLink = el("a", "waiting-desk", "Open your desk");
+    deskLink.setAttribute("href", "/desk");
+    waitBanner.hidden = false;
+    waitBanner.replaceChildren(waitingCountEl(items.length), waitingItemEl(items[0]), deskLink);
+  }
+
+  // renderWaitingFrom keeps the banner in step with a re-read floor page.
+  // The waiting list rides in the page's own JSON script tag; a single
+  // item arrives as one object, not an array. A page without the tag, or
+  // with a payload that does not parse, keeps the banner it has — only an
+  // explicit null, nothing waits, hides it, so a page the floor cannot
+  // read never hides a story that waits.
+  function renderWaitingFrom(html) {
+    if (!waitBanner) return;
+    const m = html.match(/<script type="application\/json" id="waiting-data">([\s\S]*?)<\/script>/);
+    if (!m) return;
+    let data;
+    try {
+      data = JSON.parse(m[1]);
+    } catch (e) {
+      return; // an unreadable payload keeps the banner it has
+    }
+    renderWaiting(data === null ? [] : Array.isArray(data) ? data : [data]);
+  }
+
   let refetching = false;
 
   function scheduleRefetch() {
@@ -1109,6 +1197,7 @@ document.addEventListener("DOMContentLoaded", () => {
         };
         pick("n-flight");
         pick("n-wait");
+        renderWaitingFrom(html);
       })
       .catch(() => {}) // the page keeps the counts it has
       .finally(() => { refetching = false; });

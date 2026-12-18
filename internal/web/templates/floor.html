@@ -41,6 +41,24 @@
     <button type="submit">Ask</button>
   </form>
 </section>
+<section class="waiting-banner"{{if not .Waiting}} hidden{{end}}>
+  <p class="waiting-count"><strong>{{len .Waiting}}</strong> {{if eq (len .Waiting) 1}}story{{else}}stories{{end}} waiting on you</p>
+  {{with .Waiting}}{{with index . 0}}
+  <article class="waiting-item">
+    <a class="ws" href="/w/{{.WS}}">{{.WSName}}</a> ·
+    <a class="story" href="/w/{{.WS}}/stories/{{.StoryID}}">{{.StoryID}} {{.StoryTitle}}</a>
+    <span class="asked-by">asked by <span class="asker">{{.AskedBy}}</span></span>
+    <details class="waiting-question">
+      <summary>{{cut .Text 160}}</summary>
+      <p class="text">{{.Text}}</p>
+      {{with .Options}}<p class="options">{{join . " / "}}</p>{{end}}
+    </details>
+    <a class="answer" href="/desk#q-{{.QuestionID}}">Answer it</a>
+  </article>
+  {{end}}{{end}}
+  <a class="waiting-desk" href="/desk">Open your desk</a>
+  <script type="application/json" id="waiting-data">{{.WaitingJSON}}</script>
+</section>
 <div class="floor">
   {{with .Desks}}
   {{range $d := .}}

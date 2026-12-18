@@ -1,7 +1,9 @@
 package web
 
 import (
+	"encoding/json"
 	"errors"
+	"html/template"
 	"net/http"
 	"regexp"
 	"slices"
@@ -168,7 +170,12 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 		}
 		dsk = append(dsk, d)
 	}
-	counts, err := s.floorCounts(dsk, all)
+	counts, waiting, err := s.floorCounts(dsk, all)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	waitingJSON, err := waitingListJSON(waiting)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -198,7 +205,11 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "floor", page{
 		Title:    "The floor",
 		NavFloor: true,
-		Data:     floorData{Desks: dsk, Head: counts, Feed: feed, Chat: chat, ChatWaiting: s.chatWaiting(chat)},
+		Data: floorData{
+			Desks: dsk, Head: counts, Feed: feed, Chat: chat,
+			ChatWaiting: s.chatWaiting(chat), Waiting: waiting,
+			WaitingJSON: waitingJSON,
+		},
 	})
 }
 
@@ -215,6 +226,58 @@ type floorData struct {
 	// ChatWaiting is the panel's honest waiting note: a message waits and
 	// no program that can answer the chat is connected. Empty otherwise.
 	ChatWaiting string
+	// Waiting is every story across the workspaces that waits on an open
+	// question, oldest ask first; the banner above the desks shows the
+	// count and the first. WaitingJSON is the same list for the live
+	// re-read, as JSON safe to place in the page's script tag.
+	Waiting     []waitingItem
+	WaitingJSON template.JS
+}
+
+// waitingItem is one story that waits on you on the floor: the story by id
+// and title, the workspace it waits in, the agent that asked, and the
+// question with its options.
+type waitingItem struct {
+	WS         string   `json:"ws"`
+	WSName     string   `json:"ws_name"`
+	StoryID    string   `json:"story_id"`
+	StoryTitle string   `json:"story_title"`
+	AskedBy    string   `json:"asked_by"`
+	QuestionID string   `json:"question_id"`
+	Text       string   `json:"text"`
+	Options    []string `json:"options"`
+
+	// askedAt is when the question was asked, for the order alone. The
+	// board keeps it as a string; the floor sorts by it, never shows it.
+	askedAt time.Time
+}
+
+// waitingListJSON is the waiting list as JSON for the floor's live
+// re-read: null when nothing waits. Go's json.Marshal already escapes <, >
+// and & to \u003c and friends; the replace is belt-and-braces so a stored
+// "<" can never close the payload's own script tag.
+func waitingListJSON(list []waitingItem) (template.JS, error) {
+	if list == nil {
+		return "null", nil
+	}
+	b, err := json.Marshal(list)
+	if err != nil {
+		return "", err
+	}
+	return template.JS(strings.ReplaceAll(string(b), "<", "\\u003c")), nil
+}
+
+// cutOneLine is text as one line, cut to n characters with an ellipsis:
+// runs of whitespace collapse to a single space, and a longer text keeps
+// its first n characters and a "…".
+func cutOneLine(s string, n int) string {
+	fields := strings.Fields(s)
+	one := strings.Join(fields, " ")
+	runes := []rune(one)
+	if len(runes) <= n {
+		return one
+	}
+	return string(runes[:n]) + "…"
 }
 
 // chatWaitingNote is what the panel says while a message waits and no
@@ -271,14 +334,17 @@ type headerCounts struct {
 // floorCounts reads the header's counts from the board: at work from the
 // desks as they stand, the rest from every workspace the page can read. A
 // workspace whose reads refuse — one being joined into another — is left
-// out of every count, and never fails the page.
-func (s *site) floorCounts(desks []desk, all []board.Workspace) (headerCounts, error) {
+// out of every count, and never fails the page. It returns the counts and
+// the waiting list — the stories that wait on an open question — built
+// from the same reads, oldest ask first.
+func (s *site) floorCounts(desks []desk, all []board.Workspace) (headerCounts, []waitingItem, error) {
 	c := headerCounts{}
 	for _, d := range desks {
 		if d.Dot == "live" {
 			c.AtWork++
 		}
 	}
+	var waiting []waitingItem
 	inPhase := map[int]bool{}
 	for _, ws := range all {
 		w, err := s.board.Where(ws.Slug)
@@ -287,10 +353,23 @@ func (s *site) floorCounts(desks []desk, all []board.Workspace) (headerCounts, e
 			continue
 		}
 		if err != nil {
-			return c, err
+			return c, nil, err
 		}
 		c.InFlight += len(w.InProgress) + len(w.InReview)
 		c.Waiting += len(w.Questions)
+		for _, st := range w.Questions {
+			waiting = append(waiting, waitingItem{
+				WS:         ws.Slug,
+				WSName:     ws.Name,
+				StoryID:    st.ID,
+				StoryTitle: st.Title,
+				AskedBy:    st.Question.AskedBy,
+				QuestionID: st.Question.ID,
+				Text:       st.Question.Text,
+				Options:    st.Question.Options,
+				askedAt:    waitOf(st.Question.AskedAt),
+			})
+		}
 		for _, st := range w.Proposed {
 			if st.Phase > 0 {
 				inPhase[st.Phase] = true
@@ -301,7 +380,22 @@ func (s *site) floorCounts(desks []desk, all []board.Workspace) (headerCounts, e
 		}
 	}
 	c.Waiting += len(inPhase)
-	return c, nil
+	// The banner shows the first: the oldest ask, the desk's own order —
+	// oldest first, ties by workspace then story id, so the first never
+	// depends on the order the board read the workspaces in.
+	slices.SortStableFunc(waiting, func(a, b waitingItem) int {
+		if !a.askedAt.Equal(b.askedAt) {
+			if a.askedAt.Before(b.askedAt) {
+				return -1
+			}
+			return 1
+		}
+		if a.WS != b.WS {
+			return strings.Compare(a.WS, b.WS)
+		}
+		return strings.Compare(a.StoryID, b.StoryID)
+	})
+	return c, waiting, nil
 }
 
 // dotState is the desk's dot and its last-heard words: the dot is green
