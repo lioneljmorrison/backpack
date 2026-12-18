@@ -54,6 +54,20 @@ El.prototype.remove = function () {
 El.prototype.insertBefore = function (n, o) { const i = this.children.indexOf(o); this.children.splice(i < 0 ? 0 : i, 0, n); parent(n, this); return n; };
 El.prototype.addEventListener = function (t, fn) { (this._ls ||= {})[t] ||= []; this._ls[t].push(fn); };
 Object.defineProperty(El.prototype, "firstChild", { get() { return this.children[0] || null; } });
+// classList reads and writes the element's classes, as the browser's does:
+// the stand-in keeps them in className, the string the script and the page
+// both carry.
+Object.defineProperty(El.prototype, "classList", {
+  get() {
+    const self = this;
+    const parts = () => (self.className || "").split(/\s+/).filter((c) => c !== "");
+    return {
+      contains: (c) => parts().includes(c),
+      add(c) { if (!parts().includes(c)) self.className = (self.className ? self.className + " " : "") + c; },
+      remove(c) { self.className = parts().filter((x) => x !== c).join(" "); },
+    };
+  },
+});
 El.prototype.querySelector = function (sel) { return find(this, sel.replace(/^\./, "")); };
 // fire calls the listeners of one stand-in element, as a browser event would.
 function fire(el, type, ev) {
@@ -110,17 +124,53 @@ const waitBanner = new El("section");
 waitBanner.className = "waiting-banner";
 waitBanner.hidden = true;
 
+// The body stand-in: the page's own classes, as layout.html renders them.
+const body = new El("body");
+body.className = "hq";
+
+// The chat side panel's stand-ins, as a fresh floor page renders them: the
+// panel shut, the toggle at the page's edge with its badge hidden over
+// nothing unread, the list shut with the empty note in its place.
+const chatToggle = new El("button");
+chatToggle.className = "chat-toggle";
+const chatBadge = new El("span");
+chatBadge.className = "chat-badge";
+chatBadge.textContent = "0";
+chatBadge.hidden = true;
+chatToggle.appendChild(chatBadge);
+const chatList = new El("ol");
+chatList.className = "chat-list";
+chatList.hidden = true;
+const chatEmpty = new El("p");
+chatEmpty.className = "chat-empty muted";
+chatEmpty.textContent = "Nothing asked yet.";
+chatEmpty.hidden = false;
+const chatClose = new El("button");
+chatClose.className = "chat-close";
+const chatPanel = new El("aside");
+chatPanel.className = "chat-panel";
+chatPanel.appendChild(chatClose);
+chatPanel.appendChild(chatList);
+chatPanel.appendChild(chatEmpty);
+
 const listeners = {};
 // The panels the scenario sets up, as the floor page renders them.
 const sections = [];
 const document = {
   addEventListener(name, fn) { (listeners[name] ||= []).push(fn); },
+  body,
   querySelector(sel) {
     if (sel === ".floor") return floor;
     if (sel === ".floor-head") return head;
     if (sel === ".feed-list") return feedList;
     if (sel === ".feed-empty") return feedEmpty;
     if (sel === ".waiting-banner") return waitBanner;
+    if (sel === "[data-chat-toggle]") return chatToggle;
+    if (sel === "[data-chat-badge]") return chatBadge;
+    if (sel === "[data-chat-panel]") return chatPanel;
+    if (sel === "[data-chat-close]") return chatClose;
+    if (sel === "[data-chat-list]") return chatList;
+    if (sel === ".chat-empty") return chatEmpty;
     const m = /^section\.shoulder\[data-agent="([^"]+)"\]$/.exec(sel);
     if (m) return sections.find((s) => s.attrs["data-agent"] === m[1]) || null;
     return null;
@@ -150,9 +200,16 @@ const releasePages = () => { const fn = pendingPages.shift(); if (fn) fn(); };
 let holdFetch = false;
 let releaseFetch = null;
 const fetches = [];
+// The localStorage stand-in: seeded from the harness's fourth argument —
+// what a reload would find in the store — and written by the script.
+const store = process.argv[4] ? JSON.parse(process.argv[4]) : {};
+const localStorage = {
+  getItem: (k) => (k in store ? store[k] : null),
+  setItem: (k, v) => { store[k] = String(v); },
+};
 const ctx = {
   document,
-  window: { EventSource: FakeEventSource },
+  window: { EventSource: FakeEventSource, localStorage },
   EventSource: FakeEventSource,
   setInterval: (fn) => { tickFn = fn; return 1; },
   setTimeout: (fn, ms) => setTimeout(fn, ms),
@@ -1020,11 +1077,154 @@ async function bannerScenario() {
   check(textOf(waitBanner).includes("…"), "a malformed payload changed the banner: " + textOf(waitBanner));
 }
 
+// chatMessage is one kept message as the feed's event carries it.
+const chatMessage = (seq, text) => ({ seq, actor: "prog", text, at: iso(fakeNow) });
+// chatPage is the floor page's conversation payload as the server renders
+// it: the JSON in its script tag, the tag the panel's open re-read takes
+// the conversation from. payload is the tag's content verbatim.
+const chatPage = (payload) =>
+  '<script type="application/json" id="chat-data">' + payload + "</script>";
+// chatRows are the messages the chat panel's list holds.
+const chatRows = () => chatList.children.filter((c) => c.tagName === "li");
+// CHAT_OPEN_KEY is the store's key for whether the panel was open.
+const CHAT_OPEN_KEY = "backpack.floor.chat.open";
+
+// chatPanelScenario checks the chat side panel: the toggle opens it over
+// the desks and the close button, Escape or the toggle shuts it again, the
+// conversation is read again on the open so the panel is never stale,
+// messages keep arriving while it is shut with the badge counting what
+// came in, the state is stored, and a slide interrupted mid-way settles
+// cleanly. It waits, like the header scenario: the open's re-read of the
+// page is a promise.
+async function chatPanelScenario() {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // A fresh floor starts with the panel shut, the page unmarked and the
+  // badge hidden over nothing unread.
+  check(!chatPanel.classList.contains("open"), "a fresh floor starts with the chat panel open");
+  check(body.className === "hq", "a fresh floor's body does not carry the page's own classes: " + body.className);
+  check(chatBadge.hidden === true, "a fresh floor shows the chat badge over nothing unread");
+
+  // The toggle opens the panel: it carries the open class, the page is
+  // marked (the sheet and the scroll lock live in the styles), the state is
+  // stored, the list scrolls to the latest message, and the conversation
+  // is read again from the page.
+  fetchHtml = chatPage(JSON.stringify([chatMessage(1, "Hello"), chatMessage(2, "There")]));
+  chatList.scrollHeight = 400;
+  chatList.clientHeight = 200;
+  chatList.scrollTop = 0;
+  fire(chatToggle, "click", {});
+  check(chatPanel.classList.contains("open"), "the toggle did not open the chat panel");
+  check(body.classList.contains("chat-open"), "opening the chat panel left the page unmarked");
+  check(chatList.scrollTop === 400, "opening the chat panel did not scroll to the latest message");
+  check(chatBadge.hidden === true, "opening the chat panel raised the badge");
+  check(store[CHAT_OPEN_KEY] === "open", "opening the chat panel did not store the state: " + JSON.stringify(store));
+  await sleep(20);
+  check(fetches.includes("/"), "opening the chat panel did not re-read the page: " + JSON.stringify(fetches));
+  check(chatRows().length === 2, "opening the chat panel did not take the conversation: " + chatRows().length + " rows");
+  check(chatList.hidden === false && chatEmpty.hidden === true, "the conversation did not take the empty note's place");
+
+  // Messages keep arriving while the panel is open: the list grows inside
+  // it, the view stays at the bottom, and the badge is untouched.
+  chatList.scrollHeight = 600;
+  chatList.scrollTop = 400;
+  emit("chat-message", chatMessage(3, "More"));
+  check(chatRows().length === 3, "a message while open did not join the list: " + chatRows().length + " rows");
+  check(chatList.scrollTop === 600, "a message while open left the view off the bottom: " + chatList.scrollTop);
+  check(chatBadge.hidden === true, "a message while open raised the badge");
+  emit("chat-message", chatMessage(3, "More"));
+  check(chatRows().length === 3, "a repeated message while open doubled its row");
+
+  // While the panel is shut the messages keep arriving, and the badge
+  // counts what came in: once per message, not per answer line.
+  fire(chatClose, "click", {});
+  check(!chatPanel.classList.contains("open"), "the close button did not shut the chat panel");
+  check(!body.classList.contains("chat-open"), "shutting the chat panel left the page marked");
+  check(store[CHAT_OPEN_KEY] === "closed", "shutting the chat panel did not store the state: " + JSON.stringify(store));
+  emit("chat-message", chatMessage(4, "While shut"));
+  emit("chat-message", chatMessage(4, "While shut"));
+  emit("chat-line", { seq: 4, lines: [{ seq: 90, agent_id: "prog", text: "Answered." }] });
+  check(chatBadge.hidden === false, "a message while shut did not raise the badge");
+  check(chatBadge.textContent === "1", "the badge reads " + chatBadge.textContent + ", want 1");
+
+  // The toggle reopens it: the badge is cleared and the panel is whole.
+  fire(chatToggle, "click", {});
+  check(chatPanel.classList.contains("open"), "the toggle did not reopen the chat panel");
+  check(chatBadge.hidden === true, "reopening the chat panel left the badge up");
+  check(chatRows().length === 4, "reopening the chat panel lost messages: " + chatRows().length + " rows");
+
+  // A slide interrupted: shut mid-open and reopened, it settles cleanly —
+  // no half-open state — and closing again settles shut.
+  fire(chatClose, "click", {});
+  fire(chatToggle, "click", {});
+  fire(chatToggle, "click", {});
+  fire(chatToggle, "click", {});
+  check(chatPanel.classList.contains("open"), "a slide interrupted mid-open left the panel shut");
+  check(body.classList.contains("chat-open"), "a slide interrupted mid-open left the page unmarked");
+  check(store[CHAT_OPEN_KEY] === "open", "a slide interrupted mid-open stored the wrong state: " + JSON.stringify(store));
+  fire(chatToggle, "click", {});
+  check(!chatPanel.classList.contains("open"), "a settled close left the panel open");
+  check(!body.classList.contains("chat-open"), "a settled close left the page marked");
+  check(store[CHAT_OPEN_KEY] === "closed", "a settled close stored the wrong state: " + JSON.stringify(store));
+
+  // Escape shuts the open panel; on the shut panel it leaves the page
+  // alone.
+  fire(chatToggle, "click", {});
+  for (const fn of listeners["keydown"] || []) fn({ key: "Escape" });
+  check(!chatPanel.classList.contains("open"), "Escape did not shut the chat panel");
+  check(!body.classList.contains("chat-open"), "Escape left the page marked");
+  for (const fn of listeners["keydown"] || []) fn({ key: "Escape" });
+  check(!chatPanel.classList.contains("open"), "Escape on the shut panel opened it");
+
+  // The waiting banner and the chat toggle both stand: a re-read raises
+  // the banner above the desks while the toggle stays at the page's edge,
+  // neither hiding the other.
+  fetchHtml = waitingPage(JSON.stringify(waitingItems({})).replace(/</g, "\\u003c"));
+  emit("change", { workspace: "demo", kind: "story", id: "S-1" });
+  await sleep(1100);
+  check(waitBanner.hidden === false, "the chat panel hid the waiting banner");
+  check(chatToggle.className === "chat-toggle", "the waiting banner moved the chat toggle: " + chatToggle.className);
+  check(chatBadge.hidden === true, "the waiting banner raised the chat badge");
+}
+
+// chatReloadScenario checks the reload with the panel open: the store says
+// it was open, so the page restores it and reads the conversation again —
+// the panel is never stale — and messages that arrive while it is restored
+// open still join it. It waits, like the header scenario: the load's
+// re-read of the page is a promise.
+async function chatReloadScenario() {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // The restore and its re-read run at load, before the scenario; the page
+  // markup is set here, before the re-read lands.
+  fetchHtml = chatPage(JSON.stringify([chatMessage(1, "Hello"), chatMessage(2, "There")]));
+  await sleep(20);
+  check(chatPanel.classList.contains("open"), "a reload with the panel open did not restore it");
+  check(body.classList.contains("chat-open"), "a reload with the panel open left the page unmarked");
+  check(fetches.length === 1 && fetches[0] === "/", "the restored panel did not re-read the page once: " + JSON.stringify(fetches));
+  check(chatRows().length === 2, "the restored panel did not take the conversation: " + chatRows().length + " rows");
+  check(chatBadge.hidden === true, "the restored panel raised the badge");
+
+  // A message arriving while the restored panel is open joins it at the
+  // bottom, and the opening message rebuilds it whole without doubling.
+  chatList.scrollHeight = 300;
+  chatList.clientHeight = 100;
+  chatList.scrollTop = 200;
+  emit("chat-message", chatMessage(3, "More"));
+  check(chatRows().length === 3, "a message while the restored panel is open did not join the list: " + chatRows().length + " rows");
+  check(chatList.scrollTop === 300, "a message while the restored panel is open left the view off the bottom: " + chatList.scrollTop);
+  emit("chat", [chatMessage(1, "Hello"), chatMessage(2, "There"), chatMessage(3, "More")]);
+  check(chatRows().length === 3, "the opening message doubled a row on the restored panel: " + chatRows().length + " rows");
+}
+
 const finish = () => console.log(fails.join("\n"));
 if (scenario === "header") {
   headerScenario().then(finish);
 } else if (scenario === "banner") {
   bannerScenario().then(finish);
+} else if (scenario === "chatpanel") {
+  chatPanelScenario().then(finish);
+} else if (scenario === "chatreload") {
+  chatReloadScenario().then(finish);
 } else if (scenario === "panel") {
   panelScenario().then(finish);
 } else if (scenario === "live") {
@@ -1278,10 +1478,13 @@ if (scenario === "header") {
   check(false, "unknown scenario " + scenario);
 }
 
-if (scenario !== "header" && scenario !== "banner" && scenario !== "panel" && scenario !== "live" && scenario !== "follow") finish();
+if (scenario !== "header" && scenario !== "banner" && scenario !== "chatpanel" && scenario !== "chatreload" && scenario !== "panel" && scenario !== "live" && scenario !== "follow") finish();
 `
 
-func runFloorHarness(t *testing.T, scenario string) {
+// runFloorHarness runs the floor's script through the harness under the
+// scenario. The optional seed is the JSON the localStorage stand-in starts
+// with: what a reload would find in the store.
+func runFloorHarness(t *testing.T, scenario string, seed ...string) {
 	t.Helper()
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -1292,7 +1495,9 @@ func runFloorHarness(t *testing.T, scenario string) {
 	if err := os.WriteFile(harness, []byte(floorHarness), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command(node, harness, filepath.Join("static", "floor.js"), scenario).CombinedOutput()
+	args := []string{harness, filepath.Join("static", "floor.js"), scenario}
+	args = append(args, seed...)
+	out, err := exec.Command(node, args...).CombinedOutput()
 	if err != nil {
 		t.Fatalf("harness failed: %v\n%s", err, out)
 	}
@@ -1404,4 +1609,25 @@ func TestTheFloorScriptKeepsEveryAlarmAnAgentHolds(t *testing.T) {
 // markup is ignored or shown as text.
 func TestTheFloorScriptKeepsTheFeedBand(t *testing.T) {
 	runFloorHarness(t, "notables")
+}
+
+// The floor's script keeps the company chat in a side panel: the toggle at
+// the page's edge opens it over the desks, scrolls it to the latest
+// message and reads the conversation again so the panel is never stale;
+// the close button, Escape and the toggle shut it again; messages keep
+// arriving while it is shut with the badge counting what came in, once per
+// message and not per answer line; a slide interrupted mid-way settles
+// cleanly; the open state is stored across reloads; and the waiting banner
+// stands above the desks with the toggle clear of it.
+func TestTheFloorScriptOpensTheChatSidePanel(t *testing.T) {
+	runFloorHarness(t, "chatpanel")
+}
+
+// The floor's script restores the chat panel on a reload that found it
+// open: the page re-reads the conversation on the restore so the panel is
+// never stale, and messages that arrive while it is restored open still
+// join it — and the opening message rebuilds it whole, without doubling a
+// row.
+func TestTheFloorScriptRestoresTheOpenChatPanel(t *testing.T) {
+	runFloorHarness(t, "chatreload", `{"backpack.floor.chat.open":"open"}`)
 }

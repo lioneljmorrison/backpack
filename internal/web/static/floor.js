@@ -11,7 +11,11 @@
 // its top, the band holding the fifty newest. And the company
 // conversation: the opening message rebuilds the panel whole, each kept
 // message is appended as it arrives, and each accepted batch of answer
-// lines is appended under its message as it arrives.
+// lines is appended under its message as it arrives. The conversation
+// sits in a side panel the toggle at the page's edge opens over the
+// desks: the badge counts what arrives while it is shut, the page is
+// re-read on the open so the panel is never stale, and the open state is
+// remembered across reloads.
 // The header keeps the pulse — the lines per minute over the last
 // minute — and the counts. The dot is worked out from the heartbeat time and
 // turns amber two minutes after the last line, so the desks are re-read
@@ -1063,8 +1067,17 @@ document.addEventListener("DOMContentLoaded", () => {
     if (seenChats.has(m.seq)) return;
     seenChats.add(m.seq);
     if (!chatList) return;
+    // A message that arrives while the panel is open joins the list at
+    // the bottom when the view was there. While the panel is shut the
+    // badge counts it, once per message — answer lines never count.
+    const wasBottom = chatOpen() && atBottom(chatList);
     chatList.appendChild(chatItem(m));
     refreshChatEmpty();
+    if (wasBottom) chatList.scrollTop = chatList.scrollHeight;
+    if (!chatOpen()) {
+      chatUnread++;
+      renderChatBadge();
+    }
   });
   source.addEventListener("chat-line", (e) => {
     let m;
@@ -1079,6 +1092,142 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!li) return; // the message is not on the panel: a reconnect rebuilds it
     addChatLines(li, m.lines);
   });
+
+  // The chat side panel: the toggle at the page's edge opens it over the
+  // desks; the badge counts the messages that arrive while it is shut;
+  // Escape and the close button shut it again; the open state is kept in
+  // the store across reloads. The panel overlays the desks — it never
+  // pushes them — and on a narrow screen it is a full-width sheet.
+  const chatToggle = document.querySelector("[data-chat-toggle]");
+  const chatPanel = document.querySelector("[data-chat-panel]");
+  const chatClose = document.querySelector("[data-chat-close]");
+  const chatBadge = document.querySelector("[data-chat-badge]");
+  const CHAT_OPEN_KEY = "backpack.floor.chat.open";
+  // The store may be refused: a page that cannot keep the state simply
+  // never remembers it.
+  let chatStore = null;
+  try {
+    chatStore = window.localStorage;
+  } catch {
+    chatStore = null;
+  }
+  let chatUnread = 0;
+
+  // chatOpen tells whether the panel carries the open class.
+  function chatOpen() {
+    return !!chatPanel && chatPanel.classList.contains("open");
+  }
+
+  // renderChatBadge shows how many messages arrived while the panel was
+  // shut, and hides it over nothing unread.
+  function renderChatBadge() {
+    if (!chatBadge) return;
+    chatBadge.textContent = String(chatUnread);
+    chatBadge.hidden = chatUnread === 0;
+  }
+
+  // rememberChat keeps whether the panel was open, for the next reload.
+  function rememberChat(open) {
+    if (!chatStore) return;
+    try {
+      chatStore.setItem(CHAT_OPEN_KEY, open ? "open" : "closed");
+    } catch {
+      // the state simply is not remembered
+    }
+  }
+
+  // rememberedChat is what the store says, null when nothing is kept.
+  function rememberedChat() {
+    if (!chatStore) return null;
+    try {
+      return chatStore.getItem(CHAT_OPEN_KEY);
+    } catch {
+      return null;
+    }
+  }
+
+  // openChat slides the panel in over the desks: the page is marked so
+  // the sheet and the scroll lock live in the styles, the unread count
+  // clears, the list scrolls to the latest message, the state is kept,
+  // and the conversation is read again so the panel is never stale.
+  function openChat() {
+    if (!chatPanel) return;
+    chatPanel.classList.add("open");
+    if (document.body) document.body.classList.add("chat-open");
+    chatUnread = 0;
+    renderChatBadge();
+    if (chatList) chatList.scrollTop = chatList.scrollHeight;
+    rememberChat(true);
+    refetchChat();
+  }
+
+  // closeChat slides the panel out and keeps the state shut. A slide
+  // interrupted mid-way settles here: the classes and the stored state
+  // follow the last call, never the slide.
+  function closeChat() {
+    if (!chatPanel) return;
+    chatPanel.classList.remove("open");
+    if (document.body) document.body.classList.remove("chat-open");
+    rememberChat(false);
+  }
+
+  // mergeChat takes the conversation the page carries: messages the panel
+  // has not seen join it, by their sequence numbers, so a message already
+  // on the panel — one that arrived live while the read was in flight —
+  // is not doubled. The panel appends, never replaces: a message that
+  // arrives between the read starting and landing is kept, not lost.
+  function mergeChat(list) {
+    if (!chatList) return;
+    let added = false;
+    for (const m of list) {
+      if (!m || typeof m !== "object" || typeof m.seq !== "number") continue;
+      if (seenChats.has(m.seq)) continue;
+      seenChats.add(m.seq);
+      chatList.appendChild(chatItem(m));
+      added = true;
+    }
+    if (!added) return;
+    refreshChatEmpty();
+    if (chatOpen()) chatList.scrollTop = chatList.scrollHeight;
+  }
+
+  // refetchChat reads the conversation again from the page: the JSON in
+  // its own script tag carries it. A read that fails, or a page without
+  // the tag or with a payload that does not parse, keeps the conversation
+  // the panel has.
+  function refetchChat() {
+    if (!chatList) return;
+    fetch("/")
+      .then((res) => (res.ok ? res.text() : ""))
+      .then((html) => {
+        if (!html) return;
+        const m = html.match(/<script type="application\/json" id="chat-data">([\s\S]*?)<\/script>/);
+        if (!m) return;
+        let list;
+        try {
+          list = JSON.parse(m[1]);
+        } catch {
+          return; // an unreadable payload keeps the conversation it has
+        }
+        if (Array.isArray(list)) mergeChat(list);
+      })
+      .catch(() => {}); // the panel keeps the conversation it has
+  }
+
+  if (chatToggle && chatPanel) {
+    chatToggle.addEventListener("click", () => {
+      if (chatOpen()) closeChat();
+      else openChat();
+    });
+    if (chatClose) chatClose.addEventListener("click", () => closeChat());
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && chatOpen()) closeChat();
+    });
+    // A reload that found the panel open restores it: the open re-reads
+    // the conversation, so the panel is never stale.
+    if (rememberedChat() === "open") openChat();
+  }
+
   // The counts that need the board — stories in flight and what waits for
   // the owner — are read again from the page itself on a change: the markup
   // the server renders carries their numbers. A burst of changes collapses

@@ -202,13 +202,18 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 	if chatErr != nil {
 		chat = nil
 	}
+	chatJSON, err := chatListJSON(chat)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	s.render(w, r, http.StatusOK, "floor", page{
 		Title:    "The floor",
 		NavFloor: true,
 		Data: floorData{
 			Desks: dsk, Head: counts, Feed: feed, Chat: chat,
 			ChatWaiting: s.chatWaiting(chat), Waiting: waiting,
-			WaitingJSON: waitingJSON,
+			WaitingJSON: waitingJSON, ChatJSON: chatJSON,
 		},
 	})
 }
@@ -221,8 +226,10 @@ type floorData struct {
 	// the workspaces, newest first, as the tracker words them.
 	Feed []feedRow
 	// Chat is the company-wide conversation, oldest first, as the panel
-	// shows it.
-	Chat []board.ChatEntry
+	// shows it. ChatJSON is the same conversation for the panel's open
+	// re-read, as JSON safe to place in the page's script tag.
+	Chat     []board.ChatEntry
+	ChatJSON template.JS
 	// ChatWaiting is the panel's honest waiting note: a message waits and
 	// no program that can answer the chat is connected. Empty otherwise.
 	ChatWaiting string
@@ -257,6 +264,20 @@ type waitingItem struct {
 // and & to \u003c and friends; the replace is belt-and-braces so a stored
 // "<" can never close the payload's own script tag.
 func waitingListJSON(list []waitingItem) (template.JS, error) {
+	if list == nil {
+		return "null", nil
+	}
+	b, err := json.Marshal(list)
+	if err != nil {
+		return "", err
+	}
+	return template.JS(strings.ReplaceAll(string(b), "<", "\\u003c")), nil
+}
+
+// chatListJSON is the conversation as JSON for the panel's open re-read:
+// null when nothing is kept. The escaping is waitingListJSON's, for the
+// same reason: a stored "<" can never close the payload's own script tag.
+func chatListJSON(list []board.ChatEntry) (template.JS, error) {
 	if list == nil {
 		return "null", nil
 	}

@@ -23,8 +23,12 @@
   </ol>
   <p class="feed-empty muted"{{if .Feed}} hidden{{end}}>Nothing notable yet.</p>
 </div>
-<section class="chat-band" aria-label="Ask the company">
-  <h2 class="feed-heading muted">Ask the company</h2>
+<button class="chat-toggle" data-chat-toggle aria-label="Ask the company">Ask<span class="chat-badge" data-chat-badge hidden>0</span></button>
+<aside class="chat-panel" data-chat-panel aria-label="Ask the company">
+  <div class="chat-panel-head">
+    <h2 class="feed-heading muted">Ask the company</h2>
+    <button class="chat-close" data-chat-close aria-label="Close the chat">×</button>
+  </div>
   <ol class="chat-list" data-chat-list{{if not .Chat}} hidden{{end}}>
     {{range .Chat}}
     <li class="chat-item" data-seq="{{.Seq}}">
@@ -40,7 +44,8 @@
     <input type="text" name="text" maxlength="4000" placeholder="Ask the company" aria-label="Ask the company">
     <button type="submit">Ask</button>
   </form>
-</section>
+  <script type="application/json" id="chat-data">{{.ChatJSON}}</script>
+</aside>
 <section class="waiting-banner"{{if not .Waiting}} hidden{{end}}>
   <p class="waiting-count"><strong>{{len .Waiting}}</strong> {{if eq (len .Waiting) 1}}story{{else}}stories{{end}} waiting on you</p>
   {{with .Waiting}}{{with index . 0}}
