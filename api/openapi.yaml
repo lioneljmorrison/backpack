@@ -1583,7 +1583,7 @@ paths:
               required: [text, options]
               additionalProperties: false
               properties:
-                text: { type: string, maxLength: 1000, description: "The question; plain text" }
+                text: { type: string, maxLength: 1000, description: "The question; plain words. A whole text that is a serialised JSON object or array is refused with 400 (the rule cannot be a schema pattern, since it depends on parsing)" }
                 options:
                   type: array
                   minItems: 2
