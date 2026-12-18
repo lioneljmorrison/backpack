@@ -488,7 +488,10 @@ program's, used to stop the story with nothing to say who was needed. Now
 whoever is building it **asks**: `POST .../stories/{id}/question {text,
 options}` (HTTP only; the MCP shows the question in `get_story` and "where are
 we" but has no tool to ask or answer). Two to eight options, each one line of
-at most 60 characters, all different; the text at most 1000. It is allowed on
+at most 60 characters, all different; the text at most 1000, in plain words —
+a whole text that is a serialised JSON object or array is refused at ask time
+(with a 400), so no program can store a malformed blob as a question; question
+text stored before this stays as history. It is allowed on
 a story in the Backlog or In progress, and a story a program holds can be
 asked on only by that program (as with review). In one query the story goes
 On hold with the question as the reason (`held_from` says where it was), its

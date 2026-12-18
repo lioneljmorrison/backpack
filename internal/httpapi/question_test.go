@@ -57,6 +57,7 @@ func TestAnsweringInFreeTextAndTheRefusalsOverHTTP(t *testing.T) {
 		{"POST", "/v1/workspaces/demo/stories/S-1/answer", `{"text": "x"}`, 409}, // nothing asked
 		{"POST", "/v1/workspaces/demo/stories/S-1/question", `{"text": "Q?", "options": ["A"]}`, 400},
 		{"POST", "/v1/workspaces/demo/stories/S-1/question", `{"text": "Q?", "options": ["A", "B"], "colour": 1}`, 400},
+		{"POST", "/v1/workspaces/demo/stories/S-1/question", `{"text": "{\"text\":\"Q?\"}", "options": ["A", "B"]}`, 400}, // a serialised payload
 		{"POST", "/v1/workspaces/demo/stories/S-9/question", `{"text": "Q?", "options": ["A", "B"]}`, 404},
 		{"POST", "/v1/workspaces/demo/stories/S-9/answer", `{"text": "x"}`, 404},
 		{"POST", "/v1/workspaces/demo/stories/S-1/question", `{"text": "Q?", "options": ["A", "B"]}`, 200},

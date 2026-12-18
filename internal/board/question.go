@@ -3,6 +3,7 @@ package board
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -84,11 +85,23 @@ type Answer struct {
 	Via      string `json:"-"`
 }
 
+// looksLikePayload reports whether text is wholly a serialised JSON object or
+// array, rather than a question in plain words. Prose that merely contains
+// braces mid-text, or starts with a double quote, is not a payload.
+func looksLikePayload(text string) bool {
+	if !strings.HasPrefix(text, "{") && !strings.HasPrefix(text, "[") {
+		return false
+	}
+	return json.Valid([]byte(text))
+}
+
 func (q NewQuestion) check() (NewQuestion, error) {
 	q.Text = strings.TrimSpace(q.Text)
 	switch {
 	case q.Text == "":
 		return q, refuse(Invalid, "the question text is required")
+	case looksLikePayload(q.Text):
+		return q, refuse(Invalid, "ask the question in plain words, not a serialised payload")
 	case utf8.RuneCountInString(q.Text) > questionMax:
 		return q, refuse(Invalid, "the question is at most %d characters", questionMax)
 	case len(q.Options) < minOptions || len(q.Options) > maxOptions:

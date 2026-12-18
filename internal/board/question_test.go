@@ -1,6 +1,7 @@
 package board_test
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -146,6 +147,75 @@ func TestAQuestionNeedsTwoToEightShortOptionsAndPlainText(t *testing.T) {
 	}
 	// The limits themselves are allowed.
 	ask(t, b, actor, s.ID, board.NewQuestion{Text: strings.Repeat("x", 1000), Options: slices.Concat(opts(7), []string{strings.Repeat("é", 60)})})
+}
+
+// payloadMsg returns the refusal's message so a test can pin which diagnostic
+// won, or check that the payload was not echoed back.
+func payloadMsg(t *testing.T, err error) string {
+	t.Helper()
+	var be *board.Error
+	if !errors.As(err, &be) {
+		t.Fatalf("error = %v, want a board error", err)
+	}
+	return be.Msg
+}
+
+func TestAQuestionIsNotASerialisedPayload(t *testing.T) {
+	b := newWorkspace(t)
+	s := addStory(t, b, board.NewStory{Title: "A"})
+	before := readLog(t, b, s.ID)
+	opts := []string{"Yes", "No"}
+	cases := map[string]string{
+		"an object envelope":   `{"text":"Which scheduler?"}`,
+		"an array":             `["Queue", "Cron"]`,
+		"a padded envelope":    "\n  {\"text\":\"Which scheduler?\"}  \n",
+		"an empty inner text":  `{"text":""}`,
+		"an oversized payload": `{"text":"` + strings.Repeat("x", 1001) + `"}`,
+	}
+	for name, text := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := b.AskQuestion("demo", actor, s.ID, board.NewQuestion{Text: text, Options: opts})
+			wantKind(t, err, board.Invalid)
+			// Every one of these is refused as a payload: even the oversized
+			// one is caught by the shape rule, not by the size rule.
+			if msg := payloadMsg(t, err); strings.Contains(msg, "at most") {
+				t.Fatalf("refused by the size rule, not the payload rule: %q", msg)
+			}
+		})
+	}
+
+	// A refusal leaves no trace: still in the backlog, the log unchanged, and
+	// a repeated bad ask fails the same way.
+	wantStatus(t, b, s.ID, board.Backlog)
+	if len(readLog(t, b, s.ID)) != len(before) {
+		t.Fatal("a refused question wrote a log entry")
+	}
+	_, err := b.AskQuestion("demo", actor, s.ID, board.NewQuestion{Text: `{"text":"Which scheduler?"}`, Options: opts})
+	wantKind(t, err, board.Invalid)
+	if len(readLog(t, b, s.ID)) != len(before) {
+		t.Fatal("a repeated refused question wrote a log entry")
+	}
+
+	// The refusal never echoes the payload back.
+	_, err = b.AskQuestion("demo", actor, s.ID, board.NewQuestion{Text: `{"secret":"leakcheck-9f3"}`, Options: opts})
+	wantKind(t, err, board.Invalid)
+	if msg := payloadMsg(t, err); strings.Contains(msg, "leakcheck-9f3") {
+		t.Fatalf("the refusal leaked the payload: %q", msg)
+	}
+
+	// Prose is plain words: braces mid-text pass, and a question that starts
+	// with a double quote (a JSON-string lookalike) is asked and stored. Each
+	// on a fresh story, since asking one puts that story on hold.
+	for _, text := range []string{
+		`Which of {"a":1} {"b":2} do you prefer?`,
+		`"Queue" or "Cron"?`,
+	} {
+		story := addStory(t, b, board.NewStory{Title: "A"})
+		got := ask(t, b, actor, story.ID, board.NewQuestion{Text: text, Options: opts})
+		if got.Question == nil || got.Question.Text != text {
+			t.Fatalf("prose %q not stored: %+v", text, got.Question)
+		}
+	}
 }
 
 func TestAnsweringByOptionLogsTheDecisionAndReturnsTheStoryToTheBacklogMarked(t *testing.T) {
