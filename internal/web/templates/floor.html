@@ -64,6 +64,7 @@
   <a class="waiting-desk" href="/desk">Open your desk</a>
   <script type="application/json" id="waiting-data">{{.WaitingJSON}}</script>
 </section>
+<script type="application/json" id="desks-data">{{.DesksJSON}}</script>
 <div class="floor">
   {{with .Desks}}
   {{range $d := .}}

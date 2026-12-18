@@ -3,8 +3,10 @@ package web
 import (
 	"encoding/json"
 	"fmt"
+	"html/template"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/lioneljmorrison/backpack/internal/board"
@@ -121,8 +123,9 @@ func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 	for i := range states {
 		opening[i] = feedOf(carried(states[i], slugs))
 	}
-	data, _ := json.Marshal(opening)
-	fmt.Fprintf(w, "event: agents\ndata: %s\n\n", data)
+	openingData, _ := agentListJSON(opening)
+	fmt.Fprintf(w, "event: agents\ndata: %s\n\n", openingData)
+	var data []byte
 	// The opening carries the whole conversation with the answer lines kept
 	// for each message, read as it stands: a page that reconnects rebuilds
 	// its panel from this. A read that fails leaves the panel as the page
@@ -233,6 +236,35 @@ type feedAgent struct {
 	// line carries the same check or cross — and empty otherwise.
 	Steps    []step `json:"steps,omitempty"`
 	LineKind string `json:"line_kind,omitempty"`
+}
+
+// deskFeedAgent is a floor desk as the feed's agent updates carry it: the
+// state whole, with the names and the derived bar beside it. The conditions
+// mirror the desk's own derivation — a desk holding no story, or one whose
+// story has merged, carries no steps and no line mark, exactly as the
+// feed's carry does — so the page's desks block and the feed's events are
+// one shape, and a desk rebuilt from either matches the other.
+func deskFeedAgent(d desk) feedAgent {
+	f := feedAgent{AgentState: d.AgentState, WorkspaceName: d.WorkspaceName, StoryTitle: d.StoryTitle, Merged: d.Merged}
+	if d.AgentState.Story != "" && !d.Merged {
+		f.Steps = d.Steps
+		f.LineKind = d.LineMark
+	}
+	return f
+}
+
+// agentListJSON is the agent list as JSON in the feed's own shape, for a
+// floor page to embed in its desks block: one builder serves the page's
+// block and the feed's opening, so the two cannot drift. Go's json.Marshal
+// already escapes <, > and & to \u003c and friends; the replace is
+// belt-and-braces, waitingListJSON's, so a stored "<" can never close the
+// payload's own script tag.
+func agentListJSON(list []feedAgent) (template.JS, error) {
+	b, err := json.Marshal(list)
+	if err != nil {
+		return "", err
+	}
+	return template.JS(strings.ReplaceAll(string(b), "<", "\\u003c")), nil
 }
 
 // carried is the agent's state as this connection may show it. An agent

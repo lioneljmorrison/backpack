@@ -1229,8 +1229,9 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // The counts that need the board — stories in flight and what waits for
-  // the owner — are read again from the page itself on a change: the markup
-  // the server renders carries their numbers. A burst of changes collapses
+  // the owner — and the desks' truth are read again from the page itself on
+  // a change: the markup the server renders carries their numbers, and the
+  // desks ride in the page's JSON script tag. A burst of changes collapses
   // into one read: the read waits a moment after the last change, and a
   // change that lands while a read is in flight waits for it, so at most one
   // read is in flight and the counts may lag a moment.
@@ -1300,6 +1301,51 @@ document.addEventListener("DOMContentLoaded", () => {
     waitBanner.replaceChildren(waitingCountEl(items.length), waitingItemEl(items[0]), deskLink);
   }
 
+  // applyDesksFrom keeps the desks in step with a re-read floor page: the
+  // desks' truth rides in the page's own JSON script tag, in the same shape
+  // the feed's agent updates carry, so one builder serves both. It touches
+  // the desks only. An unchanged desk keeps its element — rebuilding would
+  // flicker its hover — a changed one redraws, an absent agent's desk goes
+  // (its open panel stands and keeps working), and an empty roster shows its
+  // note again. The alarms, the feed, the chat, the waiting banner and an
+  // open panel are none of its business, and the pulse is not fed: a
+  // snapshot is not a line arriving. A page without the tag, or with a
+  // payload that does not parse or is not a list, keeps the desks it has.
+  function applyDesksFrom(html) {
+    const m = html.match(/<script type="application\/json" id="desks-data">([\s\S]*?)<\/script>/);
+    if (!m) return;
+    let list;
+    try {
+      list = JSON.parse(m[1]);
+    } catch (e) {
+      return; // an unreadable payload keeps the desks it has
+    }
+    if (!Array.isArray(list)) return;
+    const seen = new Set();
+    for (const st of list) {
+      if (!st || typeof st.agent_id !== "string" || !st.agent_id) continue;
+      seen.add(st.agent_id);
+      const prev = states.get(st.agent_id);
+      if (prev && JSON.stringify(prev) === JSON.stringify(st)) continue; // unchanged, left alone
+      states.set(st.agent_id, st);
+      redesk(st);
+    }
+    for (const id of Array.from(desks.keys())) {
+      if (seen.has(id)) continue;
+      const art = desks.get(id);
+      if (art) art.remove();
+      desks.delete(id);
+      states.delete(id);
+    }
+    const note = floor.children.find((c) => (c.className || "").split(/\s+/).includes("empty-floor"));
+    if (desks.size === 0) {
+      if (!note) floor.appendChild(el("p", "muted empty-floor", "No agents yet."));
+    } else if (note) {
+      note.remove();
+    }
+    refreshAtWork();
+  }
+
   // renderWaitingFrom keeps the banner in step with a re-read floor page.
   // The waiting list rides in the page's own JSON script tag; a single
   // item arrives as one object, not an array. A page without the tag, or
@@ -1347,6 +1393,7 @@ document.addEventListener("DOMContentLoaded", () => {
         pick("n-flight");
         pick("n-wait");
         renderWaitingFrom(html);
+        applyDesksFrom(html);
       })
       .catch(() => {}) // the page keeps the counts it has
       .finally(() => { refetching = false; });

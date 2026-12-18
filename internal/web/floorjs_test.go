@@ -411,6 +411,153 @@ async function headerScenario() {
   check(fetches.length === 4, "the trailing read did not follow the landed one: " + fetches.length + " reads");
 }
 
+// desksPage is the floor page's desks payload as the server renders it: the
+// desk truth in its script tag, the block the change-triggered re-read takes
+// the desks from — the agents in the same shape the feed's agent updates
+// carry. payload is the tag's content verbatim.
+const desksPage = (payload) =>
+  '<script type="application/json" id="desks-data">' + payload + "</script>";
+
+// rereadScenario checks the change-triggered re-read carrying the desks:
+// the one read after a board change applies the desks' truth beside the
+// counts — a changed desk redraws, an unchanged one is left alone (its
+// hover and open state would flicker), an absent agent's desk goes, a new
+// one arrives, and an empty roster shows its note — without touching the
+// alarms, the feed, the chat, the waiting banner or the open panel, and
+// without feeding the pulse. A burst collapses into one read with exactly
+// one trailing read, and a malformed, missing or non-list block leaves the
+// desks as they are. It waits, like the header scenario: the re-read is a
+// promise.
+async function rereadScenario() {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const countsHtml = '<span class="stat"><strong class="n-flight">6</strong> stories in flight</span>' +
+    '<span class="stat"><strong class="n-wait">2</strong> waiting for you</span>';
+  const nt = (o) => Object.assign({ workspace: "demo", workspace_name: "Demo", story: "S-1",
+    story_title: "Watched", text: "moved to review", at: iso(fakeNow), id: "L-1" }, o);
+  const a2 = () => state({ agent_id: "a2", name: "Bob", role: "reviewer", workspace: "demo" });
+  const a4 = () => state({ agent_id: "a4", name: "Dee", role: "agent", workspace: "demo",
+    story: "S-4", story_title: "Fourth", stage: "plan", try: 1, at: iso(fakeNow) });
+
+  // Three desks stand on the opening message.
+  emit("agents", [a1({}), a2(), a4()]);
+  check(desks().length === 3, "the opening built " + desks().length + " desks, want 3");
+  const d1 = deskOf("a1"), d2 = deskOf("a2"), d4 = deskOf("a4");
+  // The pulse as it stands: the check below is that a snapshot leaves it be.
+  const pulseBefore = pulseLine.attrs["points"];
+
+  // Things a re-read must leave alone: an alarm on a desk and in the
+  // header's count, a feed row, a chat message, and a waiting banner a
+  // previous re-read showed.
+  emit("alarm", { kind: "silent", actor: "prog", agent_id: "a4", workspace: "demo", story: "S-4",
+    since: iso(fakeNow - 120000), text: "no line for 2 minutes" });
+  emit("notable", nt({}));
+  emit("chat-message", chatMessage(1, "Hello"));
+  fetchHtml = waitingPage(JSON.stringify(waitingItems({})).replace(/</g, "\\u003c"));
+  emit("change", { workspace: "demo", kind: "story", id: "S-1" });
+  await sleep(1100);
+  check(waitBanner.hidden === false, "the banner did not show the waiting story");
+  check(nAlarm.textContent === "1" && feedList.children.length === 1 && chatRows().length === 1,
+    "the setup disturbed the alarm, the feed or the chat");
+
+  // The vanished agent's panel is open: the snapshot takes its desk away
+  // and the panel must stand, open and working.
+  const sec4 = shoulder("a4", "demo", "S-4", ["first", "second"]);
+  fire(d4, "click", { target: d4.querySelector(".heard") });
+  check(sec4.hidden === false, "clicking a4's desk did not open its panel");
+
+  // The re-read carries the desks in the one read that also refreshes the
+  // counts: a changed desk redraws with its new line and story, the
+  // unchanged desk is the same element, the absent agent's desk goes and
+  // the new one arrives. The pulse stays flat throughout: a snapshot never
+  // feeds it, even when an agent carries lines.
+  fetchHtml = countsHtml + desksPage(JSON.stringify([
+    a1({ story: "S-2", story_title: "Second", stage: "check", try: 3, text: "Wrote the tests" }),
+    a2(),
+    state({ agent_id: "a3", name: "Cid", role: "agent", workspace: "demo", workspace_name: "Demo",
+      story: "S-3", story_title: "Third", stage: "plan", try: 1, at: iso(fakeNow), lines: 9 }),
+  ]).replace(/</g, "\\u003c"));
+  const readsBefore = fetches.length;
+  emit("change", { workspace: "demo", kind: "story", id: "S-2" });
+  await sleep(1100);
+  check(fetches.length === readsBefore + 1 && fetches[fetches.length - 1] === "/",
+    "the change did not re-read the page once: " + JSON.stringify(fetches));
+  check(nFlight.textContent === "6" && nWait.textContent === "2",
+    "the re-read left " + nFlight.textContent + "/" + nWait.textContent + ", want 6/2");
+  const u1 = deskOf("a1");
+  check(u1 !== null && u1 !== d1, "the changed desk was not redrawn");
+  check(u1 && textOf(u1).includes("Wrote the tests") && textOf(u1).includes("S-2 Second"),
+    "the redrawn desk lacks the new line or story: " + (u1 && textOf(u1)));
+  check(deskOf("a2") === d2, "the unchanged desk was redrawn, flickering its hover");
+  check(!deskOf("a4") && desks().length === 3,
+    "the absent agent's desk stayed: " + desks().length + " desks");
+  check(deskOf("a3") !== undefined, "the new agent got no desk");
+  check(pulseLine.attrs["points"] === pulseBefore,
+    "the snapshot fed the pulse: " + pulseLine.attrs["points"]);
+  check(sec4.hidden === false, "the vanished agent's desk removal closed its open panel");
+  const src4 = lineSource();
+  check(src4 !== null && src4.url === "/w/demo/stories/S-4/lines",
+    "the vanished agent's panel lost its lines feed");
+  fireLine("line", { agent_id: "a4", kind: "step", text: "third", at: iso(fakeNow) });
+  const area4 = sec4.querySelector(".shoulder-lines");
+  check(area4 && area4.children.length === 3,
+    "the vanished agent's panel stopped working: " + (area4 && area4.children.length) + " lines");
+  // The alarm, the feed, the chat and the banner all stand through it.
+  check(nAlarm.textContent === "1", "the re-read took the alarm's count: " + nAlarm.textContent);
+  check(feedList.children.length === 1, "the re-read took the feed: " + feedList.children.length + " rows");
+  check(chatRows().length === 1, "the re-read took the chat: " + chatRows().length + " rows");
+  check(waitBanner.hidden === false && textOf(waitBanner).includes("Which way?"),
+    "the re-read took the waiting banner");
+
+  // A burst of changes is one read trailing the last — the desks ride the
+  // same read — and a change during the read waits for exactly one trailing
+  // read once it lands.
+  const readsBurst = fetches.length;
+  holdFetch = true;
+  fetchHtml = countsHtml + desksPage(JSON.stringify([a1({})]).replace(/</g, "\\u003c"));
+  emit("change", { workspace: "demo", kind: "story", id: "S-3" });
+  emit("change", { workspace: "demo", kind: "story", id: "S-2" });
+  await sleep(1100);
+  check(fetches.length === readsBurst + 1, "the burst read more than once: " + (fetches.length - readsBurst) + " reads");
+  emit("change", { workspace: "demo", kind: "story", id: "S-1" });
+  check(fetches.length === readsBurst + 1, "a change during the read fetched at once: " + fetches.length + " reads");
+  holdFetch = false;
+  releaseFetch();
+  await sleep(20);
+  check(desks().length === 1 && deskOf("a1") !== undefined && !deskOf("a3"),
+    "the landed read did not take the desks: " + desks().length + " desks");
+  check(nAt.textContent === "1", "the landed read left " + nAt.textContent + " at work, want 1");
+  await sleep(1100);
+  check(fetches.length === readsBurst + 2, "the trailing read did not follow the landed one: " + (fetches.length - readsBurst) + " reads");
+
+  // An empty roster shows the note again, and the at-work count empties
+  // with it.
+  fetchHtml = countsHtml + desksPage("[]");
+  emit("change", { workspace: "demo", kind: "story", id: "S-1" });
+  await sleep(1100);
+  check(desks().length === 0, "the empty roster left " + desks().length + " desks");
+  check(floor.children.some((c) => (c.className || "").split(/\s+/).includes("empty-floor")),
+    "the empty roster shows no note");
+  check(nAt.textContent === "0", "the empty roster left " + nAt.textContent + " at work");
+
+  // A malformed block, a missing one, one that is not a list or null
+  // leaves the desks as they are — no rebuild, no crash.
+  emit("agents", [a1({}), a2()]);
+  const keep1 = deskOf("a1"), keep2 = deskOf("a2");
+  const badBlocks = [
+    desksPage("{not json"),
+    "",
+    desksPage('{"agent_id":"a1"}'),
+    desksPage("null"),
+  ];
+  for (const block of badBlocks) {
+    fetchHtml = countsHtml + block;
+    emit("change", { workspace: "demo", kind: "story", id: "S-1" });
+    await sleep(1100);
+    check(deskOf("a1") === keep1 && deskOf("a2") === keep2,
+      "a bad block rebuilt or dropped the desks: " + block.slice(0, 60));
+  }
+}
+
 // panelScenario checks the over-the-shoulder panel: a click on the desk
 // opens it and lifts the desk, a click on the desk's links still navigates,
 // a rebuild keeps the choice, and scrolling the panel's lines up to the top
@@ -1219,6 +1366,8 @@ async function chatReloadScenario() {
 const finish = () => console.log(fails.join("\n"));
 if (scenario === "header") {
   headerScenario().then(finish);
+} else if (scenario === "reread") {
+  rereadScenario().then(finish);
 } else if (scenario === "banner") {
   bannerScenario().then(finish);
 } else if (scenario === "chatpanel") {
@@ -1478,7 +1627,7 @@ if (scenario === "header") {
   check(false, "unknown scenario " + scenario);
 }
 
-if (scenario !== "header" && scenario !== "banner" && scenario !== "chatpanel" && scenario !== "chatreload" && scenario !== "panel" && scenario !== "live" && scenario !== "follow") finish();
+if (scenario !== "header" && scenario !== "reread" && scenario !== "banner" && scenario !== "chatpanel" && scenario !== "chatreload" && scenario !== "panel" && scenario !== "live" && scenario !== "follow") finish();
 `
 
 // runFloorHarness runs the floor's script through the harness under the
@@ -1542,6 +1691,17 @@ func TestTheFloorScriptTakesTheFreshFirstMessageOnReconnect(t *testing.T) {
 // changes makes one read and at most one read is in flight.
 func TestTheFloorScriptKeepsTheHeaderCurrent(t *testing.T) {
 	runFloorHarness(t, "header")
+}
+
+// The floor's script re-reads the desks on a board change: the change-
+// triggered re-read carries the desks' truth beside the counts — a changed
+// desk redraws, an unchanged one keeps its element, an absent agent's desk
+// goes, an empty roster shows its note — without touching the alarms, the
+// feed, the chat, the waiting banner or an open panel, and without feeding
+// the pulse. A malformed, missing or non-list block leaves the desks as they
+// are.
+func TestTheFloorScriptReReadsTheDesksOnABoardChange(t *testing.T) {
+	runFloorHarness(t, "reread")
 }
 
 // The floor's script keeps the waiting banner current: the change event
