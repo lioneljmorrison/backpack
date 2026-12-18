@@ -227,13 +227,18 @@ A taken story's desk also carries the story's instructions — a nudge, a pause,
 a resume or a reassign — what is sent, and the program's answer, done or
 refused with its reason, updating live; the program holding the story hears
 each one on its jobs stream.
-The floor also carries the company conversation: ask Backpack from its panel
-and every question is kept — who asked, what and when — and shown there live
-to every page watching the company. A program whose staff includes an agent
-that answers chat sees the waiting questions on its jobs feed, and its answer
-lines are kept in the conversation and shown live as they are posted. When no
-program that answers the chat is connected, the panel says plainly that the
-message waits.
+The floor also carries the company conversation: ask Backpack from its side
+panel and every question is kept — who asked, what and when — and shown
+there live to every page watching the company. The toggle at the page's edge
+opens the panel over the desks; its badge counts the messages that arrived
+while it was shut, the conversation is read again on opening so the panel is
+never stale, Escape or the close button shuts it again, and whether it was
+open is remembered across reloads. On a narrow screen it is a full-width
+sheet. A program whose staff includes an agent that answers chat sees the
+waiting questions on its jobs feed, and its answer lines are kept in the
+conversation and shown live as they are posted. When no program that
+answers the chat is connected, the panel says plainly that the message
+waits.
 With Telegram set up, each raised alarm also reaches you in your Telegram chat once —
 the story's title, the agent and what is wrong, the idle alarm naming the program and
 its source in place of a title — and its message is edited to show the
