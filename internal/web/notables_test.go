@@ -141,6 +141,21 @@ func TestTheFloorPageListsTheNotableEvents(t *testing.T) {
 	}
 }
 
+// The floor's first content is the desks — the realtime place — and the
+// feed band sits below them, out of the agents' way.
+func TestTheFloorPutsTheDesksAboveTheFeed(t *testing.T) {
+	h, _, _, _, _ := notablesSite(t)
+	page := get(h, "/", "bp_good").Body.String()
+	desks := strings.Index(page, `<div class="floor">`)
+	band := strings.Index(page, `<div class="feed-band">`)
+	if desks < 0 || band < 0 {
+		t.Fatalf("the page has no desk grid (%d) or feed band (%d)", desks, band)
+	}
+	if band < desks {
+		t.Fatal("the feed band sits above the desks; it belongs below them")
+	}
+}
+
 // A workspace being joined is left out of the list — a tracker refilled
 // from the board reads nothing of it — and the page still answers 200.
 func TestTheFloorPageLeavesOutAWorkspaceBeingJoined(t *testing.T) {
