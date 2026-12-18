@@ -1113,6 +1113,25 @@ back in Telegram, split at its 4,096-character limit (S-116).
   rules. A program that dies mid-answer leaves an honest partial history in the
   conversation, and its claim goes stale and the question is offered again.
 
+**The floor re-reads the desks** (2026-12-17, S-161). A desk used to change
+only when the feed named its agent, so most desk-changing actions — moving a
+story, pausing or nudging, renaming, merging or releasing a branch, removing
+an agent from a roster — updated the header counts (S-133) and left the
+desks stale until reload. The page's re-read on a board change now carries
+the desks' truth too: the server embeds it in the page in exactly the shape
+the feed's agent updates carry, one shape for both paths, so a desk rebuilt
+from a re-read matches one rebuilt from an agent event. The re-read applies
+it to the desks only: a desk the block leaves unchanged is not redrawn, a
+changed one is, an agent no longer on the board loses its desk, and an empty
+roster shows "No agents yet." Nothing else moves — alarms, the waiting
+banner, the feed, the chat panel and an open shoulder panel stay as they
+are — and a malformed or missing block leaves the desks alone. This is
+event-driven, not a clock: every board write that can change a desk
+publishes a change event, a dropped connection ends the stream and the
+reconnect rebuilds the desks whole from the opening. One residual risk is
+accepted: a tab whose connection stalls without closing keeps stale desks
+until it reconnects.
+
 **Out of scope, each needing its own approval:**
 - Moving any existing project onto Backpack. Each move is its own task in that
   project.

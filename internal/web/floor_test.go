@@ -459,6 +459,43 @@ func TestAnEmptyFloorStillHasItsDeskContainer(t *testing.T) {
 	}
 }
 
+// The floor page's desks block is exactly what the feed's opening carries
+// for the same board: one shape for both paths, so a desk rebuilt from a
+// re-read page matches one rebuilt from an agent event. The block is built
+// from the desks the handler already read — the serializer takes them as
+// they stand and has no board to read from, so no extra read can hide in
+// it. The fixture carries no stage line: the stage bar's elapsed time is
+// the one thing the two clocks (the page's own and the feed's now) could
+// disagree on, and without it the parity is exact bytes.
+func TestTheFloorPagesDesksBlockIsExactlyTheFeedAgentStates(t *testing.T) {
+	h, b := floorSite(t)
+	id := heldStoryIn(t, b, "demo", "Watched")
+	// A1 holds the story with a step and a result line — the last line's
+	// kind gives the check mark, and the steps derive from the lines. A2
+	// holds nothing.
+	body := workLine + "\n" + `{"agent_id":"a1","kind":"result","text":"All green"}` + "\n"
+	if err := b.PostWorkLines("demo", "prog", id, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	// The feed's opening, over the same board.
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	lines := watch(t, srv, "/events", "bp_good")
+	ev, feed := nextEvent(t, lines)
+	if ev != "agents" {
+		t.Fatalf("the feed opened with %q, want agents", ev)
+	}
+	// The page, asked over the same board.
+	page := get(h, "/", "bp_good").Body.String()
+	m := regexp.MustCompile(`<script type="application/json" id="desks-data">([\s\S]*?)</script>`).FindStringSubmatch(page)
+	if m == nil {
+		t.Fatalf("the page carries no desks block; body %s", page)
+	}
+	if m[1] != feed {
+		t.Fatalf("the page's desks are not the feed's opening:\npage %s\nfeed %s", m[1], feed)
+	}
+}
+
 // shoulderOf is the HTML of one agent's shoulder panel on the floor.
 func shoulderOf(t *testing.T, page, agent string) string {
 	t.Helper()

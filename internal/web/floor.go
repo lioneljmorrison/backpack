@@ -207,13 +207,25 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	// The desks' truth for the page's change-triggered re-read, in the
+	// feed's own shape: built from the desks the handler already read, so
+	// the re-read never costs a second trip to the board.
+	agents := make([]feedAgent, len(dsk))
+	for i := range dsk {
+		agents[i] = deskFeedAgent(dsk[i])
+	}
+	desksJSON, err := agentListJSON(agents)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	s.render(w, r, http.StatusOK, "floor", page{
 		Title:    "The floor",
 		NavFloor: true,
 		Data: floorData{
 			Desks: dsk, Head: counts, Feed: feed, Chat: chat,
 			ChatWaiting: s.chatWaiting(chat), Waiting: waiting,
-			WaitingJSON: waitingJSON, ChatJSON: chatJSON,
+			WaitingJSON: waitingJSON, ChatJSON: chatJSON, DesksJSON: desksJSON,
 		},
 	})
 }
@@ -239,6 +251,10 @@ type floorData struct {
 	// re-read, as JSON safe to place in the page's script tag.
 	Waiting     []waitingItem
 	WaitingJSON template.JS
+	// DesksJSON is every desk in the feed's agent shape, for the page's
+	// change-triggered re-read: the script lifts it beside the header
+	// counts and applies it to the desks only.
+	DesksJSON template.JS
 }
 
 // waitingItem is one story that waits on you on the floor: the story by id
