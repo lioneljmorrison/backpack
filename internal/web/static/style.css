@@ -442,6 +442,32 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
    events. */
 .feed-band { margin: 0 0 16px; }
 .chat-band { margin: 0 0 16px; }
+
+/* The waiting banner: the stories that wait on you, above the desks.
+   Prominent on purpose — a warm surface, the count in display type, the
+   story by name, the asker, the question kept shut until opened, and the
+   way to answer it. */
+.waiting-banner {
+  margin: 0 0 16px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  border: 1px solid var(--warn);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+}
+.waiting-banner[hidden] { display: none; }
+.waiting-count { margin: 0 0 4px; font-size: 13px; }
+.waiting-count strong { font-family: var(--display); font-size: 17px; font-weight: 600; }
+.waiting-item {
+  display: flex; flex-wrap: wrap; gap: 2px 10px;
+  align-items: baseline; font-size: 13px; min-width: 0;
+}
+.waiting-item a { color: inherit; text-decoration: underline; }
+.waiting-question { flex-basis: 100%; min-width: 0; }
+.waiting-question summary { cursor: pointer; overflow-wrap: anywhere; }
+.waiting-question .text { margin: 6px 0 0; overflow-wrap: anywhere; }
+.waiting-question .options { margin: 4px 0 0; font-weight: 600; }
+.waiting-desk { display: inline-block; margin-top: 6px; font-size: 12px; }
 .chat-list {
   margin: 0; padding: 0; list-style: none;
   display: flex; flex-direction: column; gap: 4px;

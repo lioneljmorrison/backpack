@@ -104,6 +104,12 @@ feedEmpty.className = "feed-empty muted";
 feedEmpty.textContent = "Nothing notable yet.";
 feedEmpty.hidden = false;
 
+// The waiting banner stand-in: as a fresh floor page renders it, hidden
+// with nothing waiting.
+const waitBanner = new El("section");
+waitBanner.className = "waiting-banner";
+waitBanner.hidden = true;
+
 const listeners = {};
 // The panels the scenario sets up, as the floor page renders them.
 const sections = [];
@@ -114,6 +120,7 @@ const document = {
     if (sel === ".floor-head") return head;
     if (sel === ".feed-list") return feedList;
     if (sel === ".feed-empty") return feedEmpty;
+    if (sel === ".waiting-banner") return waitBanner;
     const m = /^section\.shoulder\[data-agent="([^"]+)"\]$/.exec(sel);
     if (m) return sections.find((s) => s.attrs["data-agent"] === m[1]) || null;
     return null;
@@ -946,9 +953,78 @@ async function followScenario() {
   check(lineSource() === null, "a move while the panel is closed opened a lines feed");
 }
 
+// waitingItems is one waiting story as the page's JSON payload carries it.
+const waitingItems = (o) => Object.assign({ ws: "demo", ws_name: "Demo", story_id: "S-1",
+  story_title: "Watched", asked_by: "prog", question_id: "abc123", text: "Which way?",
+  options: ["Left", "Right"] }, o);
+// waitingPage is the floor page's waiting payload as the server renders
+// it: the JSON in its script tag, with the escaping Go's json encoder
+// applies. payload is the tag's content verbatim.
+const waitingPage = (payload) =>
+  '<script type="application/json" id="waiting-data">' + payload + "</script>";
+
+// bannerScenario checks the waiting banner: the change event re-reads the
+// page and the banner takes the waiting list from it — shown, cleared,
+// contained — without a reload. It waits, like the header scenario: the
+// re-read is a promise.
+async function bannerScenario() {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  check(waitBanner.hidden === true, "a fresh floor shows the waiting banner");
+
+  // A story waits: the re-read shows the banner with the count, the story,
+  // the asker, the question, its options and a way to answer it.
+  fetchHtml = waitingPage(JSON.stringify(waitingItems({})).replace(/</g, "\\u003c"));
+  emit("change", { workspace: "demo", kind: "story", id: "S-1" });
+  check(fetches.length === 0, "the change read the page at once: " + fetches.length + " reads so far");
+  await sleep(1100);
+  check(fetches.length === 1 && fetches[0] === "/", "the change did not re-read the page: " + JSON.stringify(fetches));
+  check(waitBanner.hidden === false, "the waiting banner stayed hidden with a story waiting");
+  const t = textOf(waitBanner);
+  check(t.includes("1 story waiting on you"), "the banner's count line reads: " + t);
+  check(t.includes("Which way?"), "the banner lacks the question: " + t);
+  check(t.includes("Left / Right"), "the banner lacks the options: " + t);
+  check(t.includes("S-1 Watched"), "the banner lacks the story: " + t);
+  check(t.includes("prog"), "the banner lacks the asker: " + t);
+  const answer = waitBanner.querySelector(".answer");
+  check(answer && answer.attrs["href"] === "/desk#q-abc123", "the answer link is wrong: " + JSON.stringify(answer));
+
+  // The question answered in another tab: the next re-read clears it.
+  fetchHtml = waitingPage("null");
+  emit("change", { workspace: "demo", kind: "story", id: "S-1" });
+  await sleep(1100);
+  check(waitBanner.hidden === true, "the answered question still shows on the banner");
+  check(textOf(waitBanner) === "", "the cleared banner still carries text: " + textOf(waitBanner));
+
+  // A malformed or huge question stays contained: plain text, cut on one
+  // line. The payload's escaping must never break the page.
+  const awkward = waitingItems({ text: "</script><b>x</b> " + "y".repeat(400) });
+  fetchHtml = waitingPage(JSON.stringify(awkward).replace(/</g, "\\u003c"));
+  emit("change", { workspace: "demo", kind: "story", id: "S-1" });
+  await sleep(1100);
+  check(waitBanner.hidden === false, "the awkward question hid the banner");
+  const at = textOf(waitBanner);
+  check(at.includes("…"), "the huge question is not truncated: " + at);
+  check(at.includes("</script><b>x</b>"), "the question text is not kept as plain text: " + at);
+  // The visible one-liner stays cut: the summary carries the cut line. The
+  // full text waits shut inside the details — the way to expand it — as
+  // plain text, so it is the summary the containment is measured on.
+  const art = waitBanner.children[1];
+  const sum = art.children.find((c) => c.tagName === "details").children[0];
+  check(!sum.textContent.includes("y".repeat(160)), "the truncated question is too long: " + sum.textContent);
+
+  // A payload that does not parse leaves the banner as it was.
+  fetchHtml = '<script type="application/json" id="waiting-data">{not json}</script>';
+  emit("change", { workspace: "demo", kind: "story", id: "S-1" });
+  await sleep(1100);
+  check(waitBanner.hidden === false, "a malformed payload hid the banner");
+  check(textOf(waitBanner).includes("…"), "a malformed payload changed the banner: " + textOf(waitBanner));
+}
+
 const finish = () => console.log(fails.join("\n"));
 if (scenario === "header") {
   headerScenario().then(finish);
+} else if (scenario === "banner") {
+  bannerScenario().then(finish);
 } else if (scenario === "panel") {
   panelScenario().then(finish);
 } else if (scenario === "live") {
@@ -1202,7 +1278,7 @@ if (scenario === "header") {
   check(false, "unknown scenario " + scenario);
 }
 
-if (scenario !== "header" && scenario !== "panel" && scenario !== "live" && scenario !== "follow") finish();
+if (scenario !== "header" && scenario !== "banner" && scenario !== "panel" && scenario !== "live" && scenario !== "follow") finish();
 `
 
 func runFloorHarness(t *testing.T, scenario string) {
@@ -1261,6 +1337,13 @@ func TestTheFloorScriptTakesTheFreshFirstMessageOnReconnect(t *testing.T) {
 // changes makes one read and at most one read is in flight.
 func TestTheFloorScriptKeepsTheHeaderCurrent(t *testing.T) {
 	runFloorHarness(t, "header")
+}
+
+// The floor's script keeps the waiting banner current: the change event
+// re-reads the page and the banner takes the waiting list from it — shown,
+// cleared, and a malformed or huge question contained — without a reload.
+func TestTheFloorScriptKeepsTheWaitingBannerCurrent(t *testing.T) {
+	runFloorHarness(t, "banner")
 }
 
 // Clicking a desk opens its over-the-shoulder panel and lifts the desk, a

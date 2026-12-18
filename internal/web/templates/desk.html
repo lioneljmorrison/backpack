@@ -10,7 +10,7 @@
     {{else}} · <a href="/w/{{.WS}}/phases/{{.Phase}}">Phase {{.Phase}} {{with .Title}} {{.}}{{end}}</a>{{end}}
   </p>
   {{if eq .Kind "question"}}
-  <div class="question open">
+  <div class="question open" id="q-{{.Question.ID}}">
     <p class="text">{{.Question.Text}}</p>
     <p class="muted">Asked by {{.Question.AskedBy}} <time datetime="{{.Question.AskedAt}}">{{when .Question.AskedAt}}</time></p>
     <form method="post" action="/desk/answer" class="choices">
