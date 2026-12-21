@@ -704,7 +704,7 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
 .shoulder-story { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
 .shoulder-story .ws { font-size: 11px; color: var(--accent); }
 .shoulder-story .story { color: var(--story); }
-.shoulder-done, .wl-empty { margin: 0; font-size: 12px; }
+.shoulder-done, .wl-empty, .shoulder-rest, .shoulder-rest-note { margin: 0; font-size: 12px; }
 /* The lines: a sunken area that scrolls inside itself, in mono; each
    line's time muted beside it, and the kinds styled apart — reasoning
    italic and muted, commands prefixed with $, results teal, failures

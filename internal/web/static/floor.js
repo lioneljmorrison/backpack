@@ -425,8 +425,10 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // openShoulder opens the desk's panel and lifts the desk, or closes the
-  // panel again when the desk is the one already open. A desk with no
-  // panel — one that holds no story — does nothing.
+  // panel again when the desk is the one already open. Every desk has a
+  // panel: a resting one shows the agent and its recent lines the page
+  // rendered, reads nothing more and subscribes to nothing — only a desk
+  // holding a story wires earlier-line loading and the lines feed.
   function openShoulder(art) {
     const id = art.getAttribute("data-agent");
     const sec = shoulderFor(id);
@@ -442,9 +444,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const lines = sec.querySelector(".shoulder-lines");
     if (lines) {
       lines.scrollTop = lines.scrollHeight; // open at the newest line
-      wireEarlier(lines, sec);
+      if (sec.getAttribute("data-story")) wireEarlier(lines, sec);
     }
-    openLines(sec);
+    if (sec.getAttribute("data-story")) openLines(sec);
   }
 
   // wireEarlier loads the earlier page when the panel's lines are scrolled
@@ -714,18 +716,71 @@ document.addEventListener("DOMContentLoaded", () => {
   // followPanel keeps the open panel on its agent: when the agent takes
   // another story the panel rebuilds from the new story's first page, and a
   // story that merges while open says it is done, as the page renders it. A
-  // closed panel has nothing to follow, and an update naming no story — the
-  // page cannot read that workspace — keeps the panel as it has.
+  // closed panel has nothing to follow. An update naming no story keeps the
+  // panel as it has — a story-holding one keeps its story — except for a
+  // resting panel's, whose header (dot, chip, last-heard) still follows.
   function followPanel(st) {
     if (!chosen || chosen !== st.agent_id) return;
     const sec = shoulderFor(chosen);
     if (!sec) return;
-    if (!st.story) return;
+    if (!st.story) {
+      if (!sec.getAttribute("data-story")) restHead(sec, st);
+      return;
+    }
     if (st.merged) {
       followMerge(sec, st);
       return;
     }
     if (sec.getAttribute("data-story") === st.story && sec.getAttribute("data-ws") === st.workspace) return;
+    if (!sec.getAttribute("data-story")) {
+      followTake(sec, st);
+      return;
+    }
+    followMove(sec, st);
+  }
+
+  // restHead refreshes a resting panel's header alone — the dot, the chip
+  // and the last-heard — the update names no story and the panel holds
+  // none, so its body is what it was.
+  function restHead(sec, st) {
+    const [dot, heard] = dotFor(st, Date.now());
+    const d = sec.querySelector(".dot");
+    if (d) {
+      d.className = "dot " + dot;
+      d.setAttribute("title", heard);
+    }
+    const chip = sec.querySelector(".chip");
+    if (chip) {
+      chip.className = "chip " + dot;
+      chip.textContent = chipLabel(st, dot);
+    }
+    const h = sec.querySelector(".heard");
+    if (h) h.textContent = heard;
+  }
+
+  // giveShoulderStory gives a resting panel the story the agent has taken:
+  // the story link and the stage, where the page keeps them, before the
+  // controls. It leaves the body to followTake.
+  function giveShoulderStory(sec, st) {
+    if (!sec.querySelector(".shoulder-story")) {
+      const sp = el("p", "shoulder-story");
+      const a = el("a", "ws", st.workspace_name || st.workspace);
+      a.setAttribute("href", "/w/" + st.workspace);
+      sp.appendChild(a);
+      sp.appendChild(document.createTextNode(" · "));
+      const s = el("a", "story", st.story_title ? st.story + " " + st.story_title : st.story);
+      s.setAttribute("href", "/w/" + st.workspace + "/stories/" + st.story);
+      sp.appendChild(s);
+      insertShoulderNode(sec, sp);
+    }
+    if (!sec.querySelector(".stage")) insertShoulderNode(sec, stageOf(st));
+  }
+
+  // followTake upgrades a resting panel in place when the agent takes a
+  // story: the story link and the stage appear, the resting body goes and
+  // the new story's first page and feed take its place, as for any move.
+  function followTake(sec, st) {
+    giveShoulderStory(sec, st);
     followMove(sec, st);
   }
 
@@ -738,10 +793,12 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // clearShoulderBody takes away what stands for the story's lines and
-  // instructions: whichever of the three the page rendered, and the
-  // instructions when one are open.
+  // instructions: whichever of the line areas and done note the page
+  // rendered — including a resting panel's note — and the instructions
+  // when one are open.
   function clearShoulderBody(sec) {
-    for (const cls of [".shoulder-lines", ".wl-empty", ".shoulder-done", ".shoulder-instructions"]) {
+    for (const cls of [".shoulder-lines", ".wl-empty", ".shoulder-done", ".shoulder-instructions",
+      ".shoulder-rest", ".shoulder-rest-note"]) {
       const area = sec.querySelector(cls);
       if (area) area.remove();
     }
@@ -815,8 +872,11 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // followMerge shows a story that merges while its panel is open as the
-  // page renders it: it is done, and nothing is read or subscribed.
+  // page renders it: it is done, and nothing is read or subscribed. A
+  // resting panel that merges the story it took gains the story link and
+  // the stage first, so the done note stands where the page would put it.
   function followMerge(sec, st) {
+    if (!sec.getAttribute("data-story")) giveShoulderStory(sec, st);
     retargetShoulder(sec, st, sec.getAttribute("data-ws"), sec.getAttribute("data-story"));
     clearShoulderBody(sec);
     closeLines();

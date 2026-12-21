@@ -345,6 +345,70 @@ function shoulder(agent, ws, story, texts, meta) {
   return sec;
 }
 
+// restShoulder builds one resting panel as the floor page renders it: the
+// section of a desk that holds no story — empty data-ws and data-story, the
+// header with its dot and chip, the "Not working a story." note, its recent
+// lines oldest at the top (or the "No lines yet." note), and the controls
+// with the last-heard and no forms.
+function restShoulder(agent, texts) {
+  const sec = new El("section");
+  sec.className = "shoulder";
+  sec.setAttribute("data-agent", agent);
+  sec.setAttribute("data-ws", "");
+  sec.setAttribute("data-story", "");
+  sec.hidden = true;
+  const head = new El("header");
+  head.className = "shoulder-head";
+  const av = new El("span");
+  av.className = "avatar";
+  const dot = new El("span");
+  dot.className = "dot never";
+  dot.setAttribute("title", "Not heard from yet");
+  av.appendChild(dot);
+  head.appendChild(av);
+  const chip = new El("span");
+  chip.className = "chip never";
+  chip.textContent = "Resting";
+  head.appendChild(chip);
+  sec.appendChild(head);
+  const rest = new El("p");
+  rest.className = "shoulder-rest muted";
+  rest.textContent = "Not working a story.";
+  sec.appendChild(rest);
+  if (texts.length > 0) {
+    const note = new El("p");
+    note.className = "shoulder-rest-note muted";
+    note.textContent = "Last lines from its open stories:";
+    sec.appendChild(note);
+    const lines = new El("div");
+    lines.className = "shoulder-lines";
+    for (const t of texts) {
+      const p = new El("p");
+      p.className = "wl";
+      const ln = new El("span");
+      ln.className = "wl-line wl-step";
+      ln.textContent = t;
+      p.appendChild(ln);
+      lines.appendChild(p);
+    }
+    sec.appendChild(lines);
+  } else {
+    const empty = new El("p");
+    empty.className = "wl-empty muted";
+    empty.textContent = "No lines yet.";
+    sec.appendChild(empty);
+  }
+  const controls = new El("div");
+  controls.className = "shoulder-controls";
+  const heard = new El("span");
+  heard.className = "heard";
+  heard.textContent = "Not heard from yet";
+  controls.appendChild(heard);
+  sec.appendChild(controls);
+  sections.push(sec);
+  return sec;
+}
+
 // headerScenario checks the header: at work from the desks' dots, the pulse
 // from the lines agent updates carry, and the board's counts read again
 // from the page when the board changes. It is the one scenario that waits:
@@ -563,6 +627,9 @@ async function rereadScenario() {
 // a rebuild keeps the choice, and scrolling the panel's lines up to the top
 // loads the earlier page — one read at a time, ending when a page answers
 // fewer lines than the page size, with markup in a line shown as text.
+// A resting desk's panel opens too: it shows the agent's recent lines the
+// page rendered, reads and subscribes to nothing, upgrades in place when
+// the agent takes a story, and follows header-only updates.
 async function panelScenario() {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const pageReads = () => fetches.filter((u) => u.indexOf("/lines/page") >= 0);
@@ -640,6 +707,77 @@ async function panelScenario() {
   fire(lines2, "scroll");
   await sleep(20);
   check(pageReads().length === 1, "the end of the lines was read again: " + JSON.stringify(pageReads()));
+
+  // A desk that holds no story opens its panel too: the panel shows the
+  // agent and its recent lines as the page rendered them — no story's lines
+  // are read and no lines route is opened, and scrolling the recent lines
+  // reads no earlier page.
+  const snaps = [];
+  for (let i = 0; i < 50; i++) snaps.push("snap " + i);
+  const rest = restShoulder("a3", snaps);
+  emit("agent", state({ agent_id: "a3", name: "Dee", role: "agent" }));
+  const d3 = deskOf("a3");
+  if (!d3) { check(false, "the update built no desk for a3"); return; }
+  fire(d3, "click", { target: d3.querySelector(".heard") });
+  check(rest.hidden === false, "clicking a resting desk did not open its panel");
+  check(lineSource() === null, "opening a resting panel opened a lines feed");
+  const restLines = rest.querySelector(".shoulder-lines");
+  check(restLines !== null, "the resting panel has no line area");
+  restLines.scrollTop = 0;
+  fire(restLines, "scroll");
+  await sleep(20);
+  check(pageReads().length === 1, "scrolling a resting panel's recent lines read a page: " + JSON.stringify(pageReads()));
+
+  // The agent takes a story while its resting panel is open: the panel
+  // upgrades in place — the story link and the stage appear, the resting
+  // body goes, the new story's first page is read oldest first, and the
+  // lines feed opens on the new story.
+  pageJson = JSON.stringify({ lines: [
+    { agent_id: "a3", kind: "step", text: "First on S-3", at: "2026-12-21T10:00:00Z" },
+  ]});
+  emit("agent", state({ agent_id: "a3", name: "Dee", role: "agent", workspace: "demo",
+    workspace_name: "Demo", story: "S-3", story_title: "Third", stage: "build", try: 1, at: iso(fakeNow) }));
+  await sleep(20);
+  check(rest.getAttribute("data-ws") === "demo" && rest.getAttribute("data-story") === "S-3",
+    "the take did not point the resting panel at the story: " + rest.getAttribute("data-ws") + "/" + rest.getAttribute("data-story"));
+  const rStory = rest.querySelector(".story");
+  check(rStory !== null && rStory.getAttribute("href") === "/w/demo/stories/S-3" && rStory.textContent === "S-3 Third",
+    "the take did not give the panel a story link: " + JSON.stringify(rStory && rStory.textContent));
+  check(rest.querySelector(".stage") !== null, "the take did not give the panel a stage");
+  check(rest.querySelector(".shoulder-rest") === null && rest.querySelector(".shoulder-rest-note") === null,
+    "the take left the resting body on the panel");
+  check(pageReads().length === 2 && pageReads()[1] === "/w/demo/stories/S-3/lines/page?offset=0&limit=50",
+    "the take did not read the new story's first page: " + JSON.stringify(pageReads()));
+  const rLines = rest.querySelector(".shoulder-lines");
+  check(rLines !== null && rLines !== restLines && rLines.children.length === 1 &&
+    rLines.children[0].children[1].textContent === "First on S-3",
+    "the take's first page did not land: " + JSON.stringify(rLines && rLines.children.length));
+  check(lineSource() !== null && lineSource().url === "/w/demo/stories/S-3/lines",
+    "the take did not open the new story's lines feed");
+
+  // An update for a resting panel that names no story refreshes its header
+  // only — the dot, the chip and the last-heard — and leaves the body be.
+  const quiet = restShoulder("a4", []);
+  emit("agent", state({ agent_id: "a4", name: "Eve", role: "agent" }));
+  const d4 = deskOf("a4");
+  if (!d4) { check(false, "the update built no desk for a4"); return; }
+  fire(d4, "click", { target: d4.querySelector(".heard") });
+  check(quiet.hidden === false, "clicking the quiet desk did not open its panel");
+  const readsBefore = pageReads().length;
+  emit("agent", state({ agent_id: "a4", name: "Eve", role: "agent", at: iso(fakeNow), lines: 1 }));
+  const qDot = quiet.querySelector(".dot");
+  check(qDot !== null && qDot.className === "dot resting" && qDot.getAttribute("title") === "last heard 0s ago",
+    "the resting header's dot did not follow the update: " + JSON.stringify(qDot && [qDot.className, qDot.getAttribute("title")]));
+  const qChip = quiet.querySelector(".chip");
+  check(qChip !== null && qChip.className === "chip resting" && qChip.textContent === "Resting",
+    "the resting header's chip did not follow the update: " + JSON.stringify(qChip && [qChip.className, qChip.textContent]));
+  const qHeard = quiet.querySelector(".heard");
+  check(qHeard !== null && qHeard.textContent === "last heard 0s ago",
+    "the resting panel's last-heard did not follow the update: " + JSON.stringify(qHeard && qHeard.textContent));
+  check(quiet.querySelector(".shoulder-rest") !== null && quiet.querySelector(".wl-empty") !== null,
+    "the header-only update disturbed the resting body");
+  check(pageReads().length === readsBefore,
+    "the header-only update read a page: " + JSON.stringify(pageReads()));
 }
 
 // liveScenario checks the panel updating live: opening a desk subscribes to
@@ -1715,7 +1853,10 @@ func TestTheFloorScriptKeepsTheWaitingBannerCurrent(t *testing.T) {
 // click on the desk's links still navigates, and a rebuild keeps the choice.
 // Scrolling the panel's lines up to the top loads the earlier page — one
 // read at a time, prepended oldest-first with its markup as text, and ending
-// when a page answers fewer lines than the page size.
+// when a page answers fewer lines than the page size. A resting desk's
+// panel opens too: it shows the recent lines the page rendered, reads and
+// subscribes to nothing, upgrades in place when the agent takes a story, and
+// follows header-only updates.
 func TestTheFloorScriptOpensThePanelAndLoadsEarlierLines(t *testing.T) {
 	runFloorHarness(t, "panel")
 }

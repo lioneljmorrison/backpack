@@ -45,6 +45,13 @@ type desk struct {
 	// the panel shows the newest at the bottom, and earlier lines load when
 	// the panel scrolls up. Nil when the read refuses or there are none.
 	Lines []board.WorkLine
+	// Recent is the agent's newest kept work lines across every workspace's
+	// open stories, oldest first — the snapshot a resting desk (one holding
+	// no story, as after a restart) shows. A resting desk does not know its
+	// workspace (the heartbeat that carries it lives in memory only), so the
+	// read covers all of them. Nil when the read refuses or there are none,
+	// like Lines.
+	Recent []board.WorkLine
 	// Instruction is what the held story carries as instructions: the open
 	// ones and the latest outcome, for the panel to show. It stays empty
 	// when the read refuses or the desk holds no story, like Lines.
@@ -150,6 +157,15 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 			if ls, err := s.board.ReadWorkLinesPage(st.Workspace, st.Story, 0, shoulderLinesPage); err == nil {
 				slices.Reverse(ls)
 				d.Lines = ls
+			}
+		} else if st.Story == "" {
+			// A resting desk shows its recent lines across the open stories
+			// as a snapshot at load time, oldest first like Lines. A read
+			// that refuses leaves it empty; the page never fails because of
+			// a desk's lines.
+			if ls, err := s.board.RecentLinesByAgent(st.Workspace, st.Actor, st.AgentID, shoulderLinesPage); err == nil {
+				slices.Reverse(ls)
+				d.Recent = ls
 			}
 		}
 		d.Steps = stageStepsOf(st, d.Merged, d.Lines, now)

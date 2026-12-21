@@ -275,7 +275,13 @@ story line by line, newest at the bottom, earlier lines loading as the panel
 scrolls up, new lines arriving live as the agent works — the view stays at
 the bottom unless you have scrolled up — and a dropped connection reconnects
 and fills the gap from the board. Take back is offered for a story the agent
-has taken. The projects page is a link away ("Projects" in the header): a
+has taken. Every desk opens, not just one holding a story: a story-less desk
+shows the agent — its name, role, model and state — a "Not working a story."
+note, and, when it has them, its most recent lines across the stories it still
+has open. Those recent lines are a snapshot taken when the page loads, not a
+live stream, and a panel upgraded in the browser when the agent takes a story
+gains the story link and stage but not its control forms until a full reload,
+since the forms are server-rendered only. The projects page is a link away ("Projects" in the header): a
 card per workspace the token may use — its current phase and progress, its
 stories by column as one bar, what is on hold and why, how many questions
 are open — updating live from the company feed. Each workspace has
