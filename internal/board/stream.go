@@ -273,9 +273,9 @@ func (b *Board) ReadWorkLinesPage(ws, id string, offset, limit int) ([]WorkLine,
 // kept on the open stories of ws — or of every workspace, when ws is empty,
 // because a resting desk does not know which workspace its agent kept lines
 // in (the heartbeat that carries it lives in memory only) — newest first.
-// The read keeps the agent's own lines: the ones actor's program wrote AND
-// the ones an agent with the given id wrote — a desk's identity is the
-// {actor, agentID} pair, and the same agent id can belong to two programs.
+// The read keeps the agent's own lines: only the ones actor's program wrote
+// under the given agent id — a desk's identity is the {actor, agentID} pair,
+// and the same agent id can belong to two programs.
 // A story that has completed (merged, released or closed) has nothing to
 // read; a story with no file has no lines; a line that was not written whole
 // is skipped. A named workspace that is unknown is refused (404).
