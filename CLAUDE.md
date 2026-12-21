@@ -70,6 +70,15 @@ actually has, such as a failed or half-finished write, two refusals that both
 apply, malformed or repeated input, or a crash part-way, each with the
 behaviour wanted. There is no standard list. The tests are written from it.
 
+## UI changes need painted evidence
+
+A UI change is not verified until a real browser has painted it. Assert
+computed styles, bounding boxes and screenshots — never attributes or text —
+read every screenshot before reporting, and attach the walkthrough (a
+`## Walkthrough` section with screenshots) to the pull request: CI fails a PR
+touching `internal/web/` without one. The rule in full:
+`docs/ENGINEERING-STANDARD.md` §8.
+
 ## Never guess
 
 If requirements, scope or intent are not settled by the plan, the engineering

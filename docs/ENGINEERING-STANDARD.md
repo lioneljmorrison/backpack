@@ -221,3 +221,30 @@ Backpack itself, once it tracks this repo) and the pull request to continue
 without the chat transcript: objective and acceptance criteria, decisions and
 their why, files and contracts changed, tests run and results, and known
 limitations or follow-ups.
+
+---
+
+## 8. UI changes: painted walkthrough
+
+A browser paints what a person sees. A check that reads only the DOM, the
+attributes or the server output can pass on a page that looks broken: an
+author-set `display` beats the browser's `[hidden] { display: none }` rule, so
+an element can carry `hidden` and still paint every pixel of itself. The page
+is broken when the pixels say so, whatever the markup claims.
+
+- **Assert the painted layer.** For anything a person sees, check computed
+  styles, bounding boxes and screenshots — never attributes, classes or text.
+  "Opens" means painted and visible; "closed" and "hidden" mean zero painted
+  height. A bug fix begins with painted evidence of the defect, as a person
+  would see it, and ends with the same view painted correctly.
+- **Read your own screenshots.** Take them with a real browser (the Playwright
+  scripts under `deploy/`), at desktop and phone widths, and look at every one
+  before reporting. A screenshot nobody read is not evidence.
+- **Every UI pull request carries a walkthrough.** Its description has a
+  `## Walkthrough` section with screenshots attached to the PR showing the
+  change as painted. CI fails a pull request that touches `internal/web/`
+  without one (`.github/workflows/walkthrough.yml`); the browser check itself
+  stays manual (`docs/LIFECYCLE.md`).
+- **The plan states the visual acceptance.** A UI story's plan says what must
+  be seen on screen — which element paints where, what stays hidden — in
+  painted terms, so the walkthrough checks the plan and not the implementation.
