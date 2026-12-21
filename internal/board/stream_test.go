@@ -763,3 +763,160 @@ func TestARefusedBatchAnnouncesNoLines(t *testing.T) {
 		t.Fatal("a refused batch announced its lines")
 	}
 }
+
+// --- S-166: a resting agent's recent lines come from its open stories ---
+
+// recentTexts answers the texts of an agent's recent lines, newest first,
+// failing the test when the read errors.
+func recentTexts(t *testing.T, b *board.Board, agent string, limit int) []string {
+	t.Helper()
+	ls, err := b.RecentLinesByAgent("demo", agent, limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, l := range ls {
+		got = append(got, l.Text)
+	}
+	return got
+}
+
+func TestRecentLinesAreFilteredPerAgentAndNewestFirst(t *testing.T) {
+	b, _, id := streamBoard(t)
+	body := `{"agent_id":"a1","kind":"step","text":"one"}` + "\n" +
+		`{"agent_id":"a2","kind":"step","text":"two"}` + "\n" +
+		`{"agent_id":"a1","kind":"step","text":"three"}` + "\n"
+	if err := b.PostWorkLines("demo", "prog", id, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	if got := recentTexts(t, b, "a1", 10); len(got) != 2 || got[0] != "three" || got[1] != "one" {
+		t.Fatalf("a1 read %v, want its own two lines newest first", got)
+	}
+	if got := recentTexts(t, b, "a2", 10); len(got) != 1 || got[0] != "two" {
+		t.Fatalf("a2 read %v, want only its own line", got)
+	}
+}
+
+func TestRecentLinesComeFromEveryOpenStory(t *testing.T) {
+	b, _, id := streamBoard(t)
+	other := marked(t, b, "Other")
+	if _, err := take(b, "prog", other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.PostWorkLines("demo", "prog", id, []byte(`{"agent_id":"a1","kind":"step","text":"on the first"}`+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.PostWorkLines("demo", "prog", other.ID, []byte(`{"agent_id":"a1","kind":"step","text":"on the second"}`+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	got := recentTexts(t, b, "a1", 10)
+	if len(got) != 2 || got[0] != "on the second" || got[1] != "on the first" {
+		t.Fatalf("read %v, want both stories' lines newest first", got)
+	}
+}
+
+func TestRecentLinesSkipCompletedStories(t *testing.T) {
+	b, _, id := streamBoard(t)
+	done := marked(t, b, "Done")
+	if _, err := take(b, "prog", done.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.PostWorkLines("demo", "prog", id, []byte(`{"agent_id":"a1","kind":"step","text":"still open"}`+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.PostWorkLines("demo", "prog", done.ID, []byte(`{"agent_id":"a1","kind":"step","text":"now done"}`+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.SetStatus("demo", "prog", done.ID, board.StatusChange{To: board.InReview}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.SetStatus("demo", "prog", done.ID, board.StatusChange{To: board.Merged}); err != nil {
+		t.Fatal(err)
+	}
+	if got := recentTexts(t, b, "a1", 10); len(got) != 1 || got[0] != "still open" {
+		t.Fatalf("read %v, want only the open story's line", got)
+	}
+}
+
+func TestRecentLinesHonourTheLimit(t *testing.T) {
+	b, _, id := streamBoard(t)
+	var sb strings.Builder
+	for i := 1; i <= 5; i++ {
+		fmt.Fprintf(&sb, `{"agent_id":"a1","kind":"output","text":"line-%d"}`+"\n", i)
+	}
+	if err := b.PostWorkLines("demo", "prog", id, []byte(sb.String())); err != nil {
+		t.Fatal(err)
+	}
+	if got := recentTexts(t, b, "a1", 2); len(got) != 2 || got[0] != "line-5" || got[1] != "line-4" {
+		t.Fatalf("read %v, want the newest 2", got)
+	}
+	if got := recentTexts(t, b, "a1", 100); len(got) != 5 || got[0] != "line-5" || got[4] != "line-1" {
+		t.Fatalf("read %v, want all 5 newest first", got)
+	}
+	if got := recentTexts(t, b, "a1", 0); len(got) != 0 {
+		t.Fatalf("read %v with a limit of 0, want none", got)
+	}
+}
+
+func TestRecentLinesOfAnAgentWithNoLinesAreEmpty(t *testing.T) {
+	b, _, id := streamBoard(t)
+	if err := b.PostWorkLines("demo", "prog", id, []byte(streamGood+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	// a2 is on the staff but has no lines on any open story.
+	if got := recentTexts(t, b, "a2", 10); len(got) != 0 {
+		t.Fatalf("read %v, want none", got)
+	}
+}
+
+func TestRecentLinesRefuseAnUnknownWorkspace(t *testing.T) {
+	b, _, _ := streamBoard(t)
+	_, err := b.RecentLinesByAgent("nope", "a1", 10)
+	wantKind(t, err, board.NotFound)
+}
+
+func TestRecentLinesFailWithoutAFilesDirectory(t *testing.T) {
+	b := newWorkspace(t) // no files directory
+	if _, err := b.RecentLinesByAgent("demo", "a1", 10); err == nil ||
+		!strings.Contains(err.Error(), "no files directory") {
+		t.Fatalf("err = %v, want the no-files-directory error", err)
+	}
+}
+
+func TestRecentLinesWithNoWorkspaceReadEveryWorkspace(t *testing.T) {
+	b, _, id := streamBoard(t)
+	if err := b.PostWorkLines("demo", "prog", id, []byte(`{"agent_id":"a1","kind":"step","text":"In demo"}`+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	// A second workspace with a story of its own, taken and kept lines on.
+	if _, err := b.CreateWorkspace(actor, board.Workspace{Slug: "other", Name: "Other"}); err != nil {
+		t.Fatal(err)
+	}
+	o, err := b.AddStory("other", actor, board.NewStory{Title: "Theirs"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.UpdateStory("other", actor, o.ID, board.StoryPatch{AutoBuild: yes(true)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.SetStatus("other", "prog", o.ID, board.StatusChange{To: board.InProgress, Take: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.PostWorkLines("other", "prog", o.ID, []byte(`{"agent_id":"a1","kind":"step","text":"In other"}`+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	// No workspace names every one: a resting desk does not know its
+	// agent's workspace — the heartbeat that carries it lives in memory only
+	// — so the read covers every workspace's open stories.
+	ls, err := b.RecentLinesByAgent("", "a1", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, l := range ls {
+		got = append(got, l.Text)
+	}
+	if len(got) != 2 {
+		t.Fatalf("read %v, want the lines from both workspaces", got)
+	}
+}

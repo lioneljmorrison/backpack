@@ -20,13 +20,14 @@ import (
 // directory and "prog" a roster of two agents, like the feed's.
 func floorSite(t *testing.T) (http.Handler, *board.Board) {
 	t.Helper()
-	h, b, _, _ := floorSiteWithDB(t)
+	h, b, _, _, _ := floorSiteWithDB(t)
 	return h, b
 }
 
-// floorSiteWithDB is floorSite with the store behind it, so a test can mark
-// a registry entry the way a join would.
-func floorSiteWithDB(t *testing.T) (http.Handler, *board.Board, *falkordb.FalkorDB, string) {
+// floorSiteWithDB is floorSite with the store behind it and the files
+// directory it was given, so a test can mark a registry entry the way a join
+// would and open a second board over the same place, as a restart would.
+func floorSiteWithDB(t *testing.T) (http.Handler, *board.Board, *falkordb.FalkorDB, string, string) {
 	t.Helper()
 	db, prefix := falkortest.Prefix(t)
 	b, err := board.New(db, prefix+"system", prefix+"ws:")
@@ -37,7 +38,8 @@ func floorSiteWithDB(t *testing.T) (http.Handler, *board.Board, *falkordb.Falkor
 	b.OnChange(hub.Publish)
 	b.OnAgents(hub.PublishAgent)
 	must[board.Workspace](t)(b.CreateWorkspace("tester", board.Workspace{Slug: "demo", Name: "Demo"}))
-	s, err := filestore.New(t.TempDir())
+	dir := t.TempDir()
+	s, err := filestore.New(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +50,7 @@ func floorSiteWithDB(t *testing.T) (http.Handler, *board.Board, *falkordb.Falkor
 	}); err != nil {
 		t.Fatal(err)
 	}
-	return New(known, b, nil, hub, nil, nil, nil, nil), b, db, prefix
+	return New(known, b, nil, hub, nil, nil, nil, nil), b, db, prefix, dir
 }
 
 // getAt fetches path as if the clock read then.
@@ -414,7 +416,7 @@ func TestTheFloorHeaderCountsTheCompany(t *testing.T) {
 // A workspace being joined into another stays listed but refuses reads: its
 // stories are left out of every count, and the page never fails because of it.
 func TestTheFloorHeaderLeavesOutAWorkspaceBeingJoined(t *testing.T) {
-	h, b, db, prefix := floorSiteWithDB(t)
+	h, b, db, prefix, _ := floorSiteWithDB(t)
 	if _, err := b.CreateWorkspace("tester", board.Workspace{Slug: "demo-api", Name: "Demo API"}); err != nil {
 		t.Fatal(err)
 	}
@@ -628,8 +630,8 @@ func TestTheShoulderPanelOfAMergedStorySaysDone(t *testing.T) {
 }
 
 // A story the agent has taken carries Take back in its panel — the story
-// page's own form to the backlog — and a desk holding no story has no
-// panel at all.
+// page's own form to the backlog. A desk holding no story opens its panel
+// too (S-166): it says so and offers no story controls.
 func TestTheShoulderPanelCarriesTakeBackForATakenStory(t *testing.T) {
 	h, b := floorSite(t)
 	id := heldStoryIn(t, b, "demo", "Watched")
@@ -648,8 +650,70 @@ func TestTheShoulderPanelCarriesTakeBackForATakenStory(t *testing.T) {
 			t.Fatalf("the panel of a taken story lacks %q; panel %s", want, sec)
 		}
 	}
-	if strings.Contains(page, `<section class="shoulder" data-agent="a2"`) {
-		t.Fatalf("a desk holding no story has a panel; body %s", page)
+	rest := shoulderOf(t, page, "a2")
+	if !strings.Contains(rest, "Not working a story.") {
+		t.Fatalf("a desk holding no story does not say so; panel %s", rest)
+	}
+	if strings.Contains(rest, "Take back") {
+		t.Fatalf("a desk holding no story offers Take back; panel %s", rest)
+	}
+}
+
+// A resting desk — an agent holding no story, as after a restart while the
+// story is still open — opens its panel too: "Not working a story.", and,
+// when the agent kept lines on open stories before letting go, those recent
+// lines as a snapshot at load time.
+func TestARestingDeskOpensWithItsRecentLines(t *testing.T) {
+	_, b, db, prefix, dir := floorSiteWithDB(t)
+	id := heldStoryIn(t, b, "demo", "Watched")
+	body := `{"agent_id":"a1","kind":"step","text":"Read the plan"}` + "\n" +
+		`{"agent_id":"a1","kind":"result","text":"All green"}` + "\n"
+	if err := b.PostWorkLines("demo", "prog", id, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	// A restart: a second board over the same graph and files dir. The
+	// heartbeats live in memory only, so the agent now holds no story.
+	b2, err := board.New(db, prefix+"system", prefix+"ws:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s2, err := filestore.New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b2.SetFiles(s2)
+	h2 := New(known, b2, nil, live.New(), nil, nil, nil, nil)
+	page := get(h2, "/", "bp_good").Body.String()
+
+	sec := shoulderOf(t, page, "a1")
+	if !strings.Contains(sec, "Not working a story.") {
+		t.Fatalf("a resting desk does not say so; panel %s", sec)
+	}
+	if !strings.Contains(sec, "Last lines from its open stories:") {
+		t.Fatalf("a resting desk with recent lines does not name them; panel %s", sec)
+	}
+	first := strings.Index(sec, "Read the plan")
+	last := strings.Index(sec, "All green")
+	if first < 0 || last <= first {
+		t.Fatalf("the recent lines are not kept oldest at the top; panel %s", sec)
+	}
+	if strings.Contains(sec, "Take back") || strings.Contains(sec, "shoulder-story") {
+		t.Fatalf("a resting desk still carries story controls; panel %s", sec)
+	}
+	// A resting desk does not know its workspace: the heartbeat that carries
+	// it lives in memory only and the restart emptied it, so the section's
+	// data-ws is empty. Its recent lines still read, across every workspace.
+	if !strings.Contains(page, `<section class="shoulder" data-agent="a1" data-ws="" data-story=""`) {
+		t.Fatalf("a resting desk's panel does not render an empty story; body %s", page)
+	}
+
+	// An agent that never kept a line shows the honest empty state.
+	quiet := shoulderOf(t, page, "a2")
+	if !strings.Contains(quiet, "Not working a story.") || !strings.Contains(quiet, "No lines yet.") {
+		t.Fatalf("a resting desk with no lines anywhere says neither; panel %s", quiet)
+	}
+	if strings.Contains(quiet, "Last lines from its open stories:") {
+		t.Fatalf("a resting desk with no lines names some; panel %s", quiet)
 	}
 }
 

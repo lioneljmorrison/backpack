@@ -1135,6 +1135,32 @@ reconnect rebuilds the desks whole from the opening. One residual risk is
 accepted: a tab whose connection stalls without closing keeps stale desks
 until it reconnects.
 
+**Every desk opens its panel** (2026-12-21, S-166). Every desk on the floor
+opens its panel, not only one holding a story. A story-less desk's panel shows
+the agent — its initials, name, role, model and state dot with its last-heard
+time — a "Not working a story." note, and, when it has them, its most recent
+work lines across the stories it still has open, in the same line markup a
+story panel uses. Those recent lines are gathered by a board read
+(`RecentLinesByAgent`) that walks the workspace's stories that are not complete
+— merged, released or closed stories have nothing to read — keeps only the
+agent's lines, and returns the newest fifty newest first, the same page size a
+story panel uses; a missing or half-written file is skipped silently, and a
+refused read leaves the desk showing nothing, so a desk's lines can never fail
+the floor page. Because a story-less desk does not know which workspace its
+agent kept lines in — the heartbeat that carries it lives in memory only, so a
+restart leaves every desk story-less at once — the read covers every workspace's
+open stories. The recent-lines area is a snapshot taken when the page loads,
+not a live stream. The panel upgrades in place when the agent takes a story: it
+grows the story link and the stage bar and then connects the live line stream,
+reusing the follow machinery; a heartbeat for a still story-less agent refreshes
+only the panel header — the dot, the chip and the last-heard time. The open
+handler skips the earlier-lines paging and the live-stream connection for a desk
+that holds no story, though scrolling the recent lines to the bottom still
+happens. Two limits come with it: a panel upgraded in the browser from story-less
+does not gain the control forms (status, instruction) until a full page reload,
+because the forms are server-rendered only — rebuilding them in JavaScript would
+duplicate the template; and the recent lines are a snapshot, not streamed.
+
 **Out of scope, each needing its own approval:**
 - Moving any existing project onto Backpack. Each move is its own task in that
   project.

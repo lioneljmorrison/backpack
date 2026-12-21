@@ -269,6 +269,63 @@ func (b *Board) ReadWorkLinesPage(ws, id string, offset, limit int) ([]WorkLine,
 	return lines[offset:end], nil
 }
 
+// RecentLinesByAgent answers the newest at most limit work lines an agent has
+// kept on the open stories of ws — or of every workspace, when ws is empty,
+// because a resting desk does not know which workspace its agent kept lines
+// in (the heartbeat that carries it lives in memory only) — newest first.
+// A story that has completed (merged, released or closed) has nothing to
+// read; a story with no file has no lines; a line that was not written whole
+// is skipped. A named workspace that is unknown is refused (404).
+func (b *Board) RecentLinesByAgent(ws, agentID string, limit int) ([]WorkLine, error) {
+	if b.files == nil {
+		return nil, fmt.Errorf("read work lines: no files directory")
+	}
+	if limit <= 0 {
+		return []WorkLine{}, nil
+	}
+	slugs := []string{ws}
+	if ws == "" {
+		all, err := b.entries()
+		if err != nil {
+			return nil, err
+		}
+		slugs = make([]string, 0, len(all))
+		for _, w := range all {
+			slugs = append(slugs, w.Slug)
+		}
+	} else if _, err := b.workspace(ws); err != nil {
+		return nil, err
+	}
+	var lines []WorkLine
+	for _, slug := range slugs {
+		g := b.graph(slug)
+		res, err := g.ROQuery(`MATCH (s:Story) WHERE NOT s.status IN ['merged', 'released', 'closed'] RETURN s.id AS id`, nil, nil)
+		if err != nil {
+			return nil, fmt.Errorf("look up open stories: %w", err)
+		}
+		for res.Next() {
+			data, err := b.files.ReadWorkLines(slug, str(res.Record(), "id"))
+			if err != nil {
+				return nil, err
+			}
+			for _, l := range parseWorkLines(data) {
+				if l.AgentID == agentID {
+					lines = append(lines, l)
+				}
+			}
+		}
+	}
+	// The files keep their lines oldest first; the answer is newest first.
+	// The sort is stable, so lines written in the same second keep their
+	// order within a file before the reverse puts the newest first.
+	slices.SortStableFunc(lines, func(a, b WorkLine) int { return cmp.Compare(a.At, b.At) })
+	slices.Reverse(lines)
+	if limit < len(lines) {
+		lines = lines[:limit]
+	}
+	return lines, nil
+}
+
 // CleanCompletedStreamFiles removes the work-lines files — and the records
 // beside them — of every story that has completed: a delete that failed when
 // the story completed is removed here, at the next start. A workspace that

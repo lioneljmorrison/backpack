@@ -37,7 +37,9 @@ func TestTheShoulderPanelCarriesInstructionControls(t *testing.T) {
 	}
 }
 
-// A desk holding no story has no panel at all, so it carries no controls.
+// A desk holding no story opens a panel too (S-166), but it carries no
+// instruction controls: the nudge, pause, resume and reassign forms are
+// server-rendered only for a story the agent holds.
 func TestTheFloorPanelCarriesNoControlsForAnEmptyDesk(t *testing.T) {
 	h, b := floorSite(t)
 	id := heldStoryIn(t, b, "demo", "Watched")
@@ -45,8 +47,18 @@ func TestTheFloorPanelCarriesNoControlsForAnEmptyDesk(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := get(h, "/", "bp_good").Body.String()
-	if strings.Contains(page, `<section class="shoulder" data-agent="a2"`) {
-		t.Fatalf("a desk holding no story has a panel; body %s", page)
+	// a1 holds the story; a2 is story-less.
+	sec := shoulderOf(t, page, "a2")
+	for _, want := range []string{
+		`action="/w/demo/stories/` + id + `/instruction"`,
+		`name="kind" value="nudge"`,
+		`name="kind" value="pause"`,
+		`name="kind" value="resume"`,
+		`name="kind" value="reassign"`,
+	} {
+		if strings.Contains(sec, want) {
+			t.Fatalf("a desk holding no story carries the control %q; panel %s", want, sec)
+		}
 	}
 }
 
