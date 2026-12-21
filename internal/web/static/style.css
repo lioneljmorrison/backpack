@@ -697,6 +697,10 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
   border: 1px solid var(--line);
   min-width: 0;
 }
+/* The author-set display above beats the browser's [hidden] { display: none },
+   so an open-by-attribute shoulder must be hidden explicitly or every panel
+   paints and stacks down the page. */
+.shoulder[hidden] { display: none; }
 .shoulder-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .shoulder-head .who { display: grid; min-width: 0; }
 .shoulder-head .who-line { font-size: 14px; min-width: 0; overflow-wrap: anywhere; }
