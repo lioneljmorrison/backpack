@@ -4,6 +4,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -291,6 +293,11 @@ function shoulder(agent, ws, story, texts, meta) {
   sa.textContent = meta.storyTitle ? story + " " + meta.storyTitle : story;
   sp.appendChild(sa);
   head.appendChild(sp);
+  const close1 = new El("button");
+  close1.className = "shoulder-close";
+  close1.setAttribute("type", "button");
+  close1.textContent = "Close";
+  head.appendChild(close1);
   sec.appendChild(head);
   const stage = new El("div");
   stage.className = "stage";
@@ -370,6 +377,11 @@ function restShoulder(agent, texts) {
   chip.className = "chip never";
   chip.textContent = "Resting";
   head.appendChild(chip);
+  const close2 = new El("button");
+  close2.className = "shoulder-close";
+  close2.setAttribute("type", "button");
+  close2.textContent = "Close";
+  head.appendChild(close2);
   sec.appendChild(head);
   const rest = new El("p");
   rest.className = "shoulder-rest muted";
@@ -778,6 +790,37 @@ async function panelScenario() {
     "the header-only update disturbed the resting body");
   check(pageReads().length === readsBefore,
     "the header-only update read a page: " + JSON.stringify(pageReads()));
+
+  // The side drawer: its close button shuts the open panel, a click on
+  // anything else leaves it be, and Escape shuts the desk panel first —
+  // the chat panel only when no desk panel is open, and nothing with
+  // neither open.
+  const closeBtn = quiet.querySelector(".shoulder-close");
+  check(closeBtn !== null, "the panel has no close button");
+  // The update above rebuilt the desk, so the desk to check and to click
+  // is the one the floor carries now, not the stand-in from before.
+  const d4now = deskOf("a4");
+  check(d4now !== null, "the quiet desk vanished from the floor");
+  for (const fn of listeners["click"] || []) fn({ target: body });
+  check(quiet.hidden === false, "a click on nothing closed the open panel");
+  for (const fn of listeners["click"] || []) fn({ target: closeBtn });
+  check(quiet.hidden === true, "the close button did not close the open panel");
+  check(d4now && d4now.className === "desk", "the closed desk stays lifted: " + (d4now && d4now.className));
+  // Escape shuts the open desk panel before the chat panel.
+  fire(d4now, "click", { target: d4now.querySelector(".heard") });
+  check(quiet.hidden === false, "clicking the desk did not reopen its panel");
+  fire(chatToggle, "click", {});
+  check(chatPanel.classList.contains("open"), "the chat toggle did not open the chat panel");
+  for (const fn of listeners["keydown"] || []) fn({ key: "Escape" });
+  check(quiet.hidden === true, "Escape did not close the open desk panel");
+  check(chatPanel.classList.contains("open"), "Escape closed the chat panel while a desk panel was open");
+  // With no desk panel open, Escape closes the chat panel as today.
+  for (const fn of listeners["keydown"] || []) fn({ key: "Escape" });
+  check(!chatPanel.classList.contains("open"), "Escape no longer closes the chat panel");
+  // Escape with nothing open does nothing.
+  for (const fn of listeners["keydown"] || []) fn({ key: "Escape" });
+  check(quiet.hidden === true && !chatPanel.classList.contains("open"),
+    "Escape with nothing open changed the page");
 }
 
 // liveScenario checks the panel updating live: opening a desk subscribes to
@@ -1931,4 +1974,57 @@ func TestTheFloorScriptOpensTheChatSidePanel(t *testing.T) {
 // row.
 func TestTheFloorScriptRestoresTheOpenChatPanel(t *testing.T) {
 	runFloorHarness(t, "chatreload", `{"backpack.floor.chat.open":"open"}`)
+}
+
+// The desk panel opens as a side drawer docked to the window's right edge,
+// and a shut panel stays shut: a shut .shoulder says display: none plainly
+// (the base rule's display: flex beats the browser's [hidden] rule), the
+// drawer geometry appears only in a rule scoped :not([hidden]) so it can
+// never resurrect a shut panel, and no other .shoulder rule sets position.
+// The close button is a plain type="button" button, never a submit.
+func TestTheShoulderPanelOpensAsASideDrawer(t *testing.T) {
+	css, err := os.ReadFile(filepath.Join("static", "style.css"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(css), ".shoulder[hidden] { display: none; }") {
+		t.Error("style.css no longer hides a shut .shoulder with display: none")
+	}
+	drawer := false
+	for _, block := range strings.Split(string(css), "}") {
+		sel, body, ok := strings.Cut(block, "{")
+		if !ok {
+			continue
+		}
+		sel = strings.TrimSpace(sel)
+		if !strings.Contains(sel, ".shoulder") {
+			continue
+		}
+		if strings.Contains(sel, ":not([hidden])") {
+			if strings.Contains(sel, ".shoulder:not([hidden])") && strings.Contains(body, "position: fixed") {
+				drawer = true
+				for _, want := range []string{"top: 0", "right: 0", "bottom: 0", "width: 360px"} {
+					if !strings.Contains(body, want) {
+						t.Errorf("the drawer rule %q lacks %q", sel, want)
+					}
+				}
+			}
+		} else if strings.Contains(body, "position:") {
+			t.Errorf("the rule %q sets position outside an open scope, so a shut panel could paint as a drawer", sel)
+		}
+	}
+	if !drawer {
+		t.Error("style.css has no .shoulder:not([hidden]) rule fixed to the window's right edge")
+	}
+	tpl, err := os.ReadFile(filepath.Join("templates", "floor.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`<button[^>]*class="shoulder-close"[^>]*>`).FindStringSubmatch(string(tpl))
+	if m == nil {
+		t.Fatal("floor.html's panel head has no shoulder-close button")
+	}
+	if !strings.Contains(m[0], `type="button"`) {
+		t.Errorf("the panel's close button can submit: %s", m[0])
+	}
 }
