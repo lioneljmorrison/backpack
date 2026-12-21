@@ -13,6 +13,7 @@
   <a class="brand" href="/"{{if $.NavFloor}} aria-current="page"{{end}}>Backpack</a>
   <nav aria-label="Home">
     <a href="/workspaces">Projects</a>
+    <a class="activity-link" href="/activity" aria-label="Activity"{{if $.NavActivity}} aria-current="page"{{end}}><svg class="activity-icon" viewBox="0 0 16 16" aria-hidden="true"><polyline points="1,8 4,8 6,3 9,13 11,8 15,8"></polyline></svg></a>
   </nav>
   {{with .WS}}
   <nav aria-label="{{.Name}}">

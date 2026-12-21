@@ -156,32 +156,32 @@ func TestTheFloorBannerShowsNoGhostOfALeavingStory(t *testing.T) {
 	}
 }
 
-// The feed's "asked" line shows the question text readable — escaped, one
-// line, truncated — and only the question: the options live on the banner
-// and the desk card.
-func TestTheFloorFeedLineShowsTheQuestionAsked(t *testing.T) {
+// The activity page's "asked" feed line shows the question text readable —
+// escaped, one line, truncated — and only the question: the options live on
+// the banner and the desk card.
+func TestTheFeedLineShowsTheQuestionAsked(t *testing.T) {
 	h, b, _, _, _ := notablesSite(t)
 	id := heldStoryIn(t, b, "demo", "Watched")
 	askIn(t, b, "demo", id, "Which\nway?", "Left", "Right")
-	band := bandOf(t, get(h, "/", "bp_good").Body.String())
-	if !strings.Contains(band, `class="feed-text">asked: Which way?</span>`) {
-		t.Fatalf("the feed line does not show the question on one line; band %s", band)
+	list := feedListOf(t, get(h, "/activity", "bp_good").Body.String())
+	if !strings.Contains(list, `class="feed-text">asked: Which way?</span>`) {
+		t.Fatalf("the feed line does not show the question on one line; list %s", list)
 	}
-	if strings.Contains(band, "Left") || strings.Contains(band, "Options:") {
-		t.Fatalf("the feed line shows the options; they live on the banner and the desk; band %s", band)
+	if strings.Contains(list, "Left") || strings.Contains(list, "Options:") {
+		t.Fatalf("the feed line shows the options; they live on the banner and the desk; list %s", list)
 	}
 }
 
 // A huge question stays a contained one-liner in the feed too.
-func TestTheFloorFeedLineTruncatesAHugeQuestion(t *testing.T) {
+func TestTheFeedLineTruncatesAHugeQuestion(t *testing.T) {
 	h, b, _, _, _ := notablesSite(t)
 	id := heldStoryIn(t, b, "demo", "Watched")
 	askIn(t, b, "demo", id, strings.Repeat("x", 300), "Yes", "No")
-	band := bandOf(t, get(h, "/", "bp_good").Body.String())
-	if !strings.Contains(band, strings.Repeat("x", 99)+"…") {
-		t.Fatalf("the feed line does not truncate the huge question; band %s", band)
+	list := feedListOf(t, get(h, "/activity", "bp_good").Body.String())
+	if !strings.Contains(list, strings.Repeat("x", 99)+"…") {
+		t.Fatalf("the feed line does not truncate the huge question; list %s", list)
 	}
-	if strings.Contains(band, strings.Repeat("x", 100)) {
-		t.Fatalf("the feed line carries the whole huge question; band %s", band)
+	if strings.Contains(list, strings.Repeat("x", 100)) {
+		t.Fatalf("the feed line carries the whole huge question; list %s", list)
 	}
 }

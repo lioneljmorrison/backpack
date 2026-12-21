@@ -16,10 +16,11 @@ import (
 	"github.com/lioneljmorrison/backpack/internal/live"
 )
 
-// The company feed's band on the floor page, and the feed's notables
-// messages (S-142): the list of notable events newest first, the workspace
-// by name, the story by id and title, the wording the tracker keeps. The
-// board is real; the workspaces, stories and times are invented.
+// The company feed's activity page and the feed's notables messages
+// (S-142): the list of notable events newest first, the workspace by name,
+// the story by id and title, the wording the tracker keeps, and the header
+// link that reaches the page from every signed-in page. The board is real;
+// the workspaces, stories and times are invented.
 
 // notablesSite serves the pages over a board with workspace "demo", holding
 // the hub, the alarms tracker and the notables tracker wired to the board's
@@ -74,43 +75,48 @@ func toReview(t *testing.T, b *board.Board, ws, id string) {
 	}
 }
 
-// bandOf is the feed band's markup, between the list's open and close.
-func bandOf(t *testing.T, page string) string {
+// feedListOf is the activity page's list markup, between the list's open
+// and close.
+func feedListOf(t *testing.T, page string) string {
 	t.Helper()
 	i := strings.Index(page, `class="feed-list"`)
 	if i < 0 {
-		t.Fatalf("the page has no feed band; body %s", page)
+		t.Fatalf("the page has no feed list; body %s", page)
 	}
 	j := strings.Index(page[i:], "</ol>")
 	if j < 0 {
-		t.Fatalf("the feed band never closes; body %s", page)
+		t.Fatalf("the feed list never closes; body %s", page)
 	}
 	return page[i : i+j]
 }
 
-// The floor lists the notable events newest first — the workspace by name
-// linking to it, the story by id and title linking to it, the time, and the
-// wording — through a real board and tracker. A fresh board shows the empty
-// note.
-func TestTheFloorPageListsTheNotableEvents(t *testing.T) {
+// The activity page lists the notable events newest first — the workspace
+// by name linking to it, the story by id and title linking to it, the time,
+// and the wording — through a real board and tracker. A fresh board shows
+// the empty note.
+func TestTheActivityPageListsTheNotableEvents(t *testing.T) {
 	h, b, _, _, _ := notablesSite(t)
 	id := heldStoryIn(t, b, "demo", "Watched")
 	toReview(t, b, "demo", id)
 	if _, err := b.SetStatus("demo", "prog", id, board.StatusChange{To: board.Merged, Commit: "abc1234567"}); err != nil {
 		t.Fatal(err)
 	}
-	page := get(h, "/", "bp_good").Body.String()
-	if !strings.Contains(page, `<h2 class="feed-heading muted">What just happened</h2>`) {
-		t.Fatal("the band has no muted heading; body " + page)
+	w := get(h, "/activity", "bp_good")
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d; body %s", w.Code, w.Body)
 	}
-	band := bandOf(t, page)
-	if n := strings.Count(band, `class="feed-item"`); n != 2 {
-		t.Fatalf("the band lists %d events, want 2; band %s", n, band)
+	page := w.Body.String()
+	if !strings.Contains(page, `<h1>What just happened</h1>`) {
+		t.Fatal("the page has no heading; body " + page)
 	}
-	merged := strings.Index(band, "merged")
-	review := strings.Index(band, "moved to review")
+	list := feedListOf(t, page)
+	if n := strings.Count(list, `class="feed-item"`); n != 2 {
+		t.Fatalf("the page lists %d events, want 2; list %s", n, list)
+	}
+	merged := strings.Index(list, "merged")
+	review := strings.Index(list, "moved to review")
 	if merged < 0 || review < 0 || merged > review {
-		t.Fatalf("the band is not newest first (merged at %d, review at %d)", merged, review)
+		t.Fatalf("the page is not newest first (merged at %d, review at %d)", merged, review)
 	}
 	for _, want := range []string{
 		`<time datetime="`,
@@ -119,46 +125,76 @@ func TestTheFloorPageListsTheNotableEvents(t *testing.T) {
 		`class="feed-text">moved to review</span>`,
 		`class="feed-text">merged`,
 	} {
-		if !strings.Contains(band, want) {
-			t.Fatalf("the band lacks %q; band %s", want, band)
+		if !strings.Contains(list, want) {
+			t.Fatalf("the page lacks %q; list %s", want, list)
 		}
 	}
 	if !strings.Contains(page, `class="feed-empty muted" hidden`) {
-		t.Fatal("the band with events does not hide the empty note; body " + page)
+		t.Fatal("the page with events does not hide the empty note; body " + page)
 	}
 
 	// A fresh board shows the empty note.
 	h2, _, _, _, _ := notablesSite(t)
-	page2 := get(h2, "/", "bp_good").Body.String()
-	if !strings.Contains(page2, `class="feed-list" hidden`) || !strings.Contains(page2, "Nothing notable yet.") {
-		t.Fatalf("a fresh floor shows no empty note; body %s", page2)
+	w2 := get(h2, "/activity", "bp_good")
+	if w2.Code != http.StatusOK {
+		t.Fatalf("status %d; body %s", w2.Code, w2.Body)
 	}
-	if !strings.Contains(page2, `<h2 class="feed-heading muted">What just happened</h2>`) {
-		t.Fatal("a fresh floor's band has no heading; body " + page2)
+	page2 := w2.Body.String()
+	if !strings.Contains(page2, `class="feed-list" hidden`) || !strings.Contains(page2, "Nothing notable yet.") {
+		t.Fatalf("a fresh activity page shows no empty note; body %s", page2)
+	}
+	if !strings.Contains(page2, `<h1>What just happened</h1>`) {
+		t.Fatal("a fresh activity page has no heading; body " + page2)
 	}
 	if strings.Contains(page2, `class="feed-empty muted" hidden`) {
-		t.Fatal("a fresh floor hides the empty note; body " + page2)
+		t.Fatal("a fresh activity page hides the empty note; body " + page2)
 	}
 }
 
-// The floor's first content is the desks — the realtime place — and the
-// feed band sits below them, out of the agents' way.
-func TestTheFloorPutsTheDesksAboveTheFeed(t *testing.T) {
-	h, _, _, _, _ := notablesSite(t)
+// The floor keeps its desks, chat and alarms: the notable-event feed moved
+// off it to the activity page.
+func TestTheFloorCarriesNoFeedBand(t *testing.T) {
+	h, b, _, _, _ := notablesSite(t)
+	id := heldStoryIn(t, b, "demo", "Watched")
+	toReview(t, b, "demo", id)
 	page := get(h, "/", "bp_good").Body.String()
-	desks := strings.Index(page, `<div class="floor">`)
-	band := strings.Index(page, `<div class="feed-band">`)
-	if desks < 0 || band < 0 {
-		t.Fatalf("the page has no desk grid (%d) or feed band (%d)", desks, band)
+	if !strings.Contains(page, `<div class="floor">`) {
+		t.Fatal("the floor has no desk grid; body " + page)
 	}
-	if band < desks {
-		t.Fatal("the feed band sits above the desks; it belongs below them")
+	if strings.Contains(page, `feed-list`) || strings.Contains(page, `feed-band`) ||
+		strings.Contains(page, "What just happened") || strings.Contains(page, "Nothing notable yet.") {
+		t.Fatal("the floor still carries the feed band; it belongs on /activity")
+	}
+}
+
+// Every signed-in page's header links to the activity page beside Projects,
+// the icon named for assistive technology and hidden from it, and the link
+// marked as the current page only on the activity page itself.
+func TestTheHeaderLinksToTheActivityPage(t *testing.T) {
+	h, _, _, _, _ := notablesSite(t)
+	floor := get(h, "/", "bp_good").Body.String()
+	for _, want := range []string{
+		`<nav aria-label="Home">`,
+		`<a href="/workspaces">Projects</a>`,
+		`<a class="activity-link" href="/activity" aria-label="Activity">`,
+		`aria-hidden="true"`,
+	} {
+		if !strings.Contains(floor, want) {
+			t.Fatalf("the floor's header lacks %q; body %s", want, floor)
+		}
+	}
+	if strings.Contains(floor, `aria-label="Activity" aria-current`) {
+		t.Fatal("the floor marks the activity link current; only /activity may")
+	}
+	act := get(h, "/activity", "bp_good").Body.String()
+	if !strings.Contains(act, `<a class="activity-link" href="/activity" aria-label="Activity" aria-current="page">`) {
+		t.Fatal("the activity page does not mark its header link current; body " + act)
 	}
 }
 
 // A workspace being joined is left out of the list — a tracker refilled
 // from the board reads nothing of it — and the page still answers 200.
-func TestTheFloorPageLeavesOutAWorkspaceBeingJoined(t *testing.T) {
+func TestTheActivityPageLeavesOutAWorkspaceBeingJoined(t *testing.T) {
 	_, b, _, db, prefix := notablesSite(t)
 	must[board.Workspace](t)(b.CreateWorkspace("tester", board.Workspace{Slug: "other", Name: "Other"}))
 	demoID := heldStoryIn(t, b, "demo", "Watched")
@@ -173,22 +209,22 @@ func TestTheFloorPageLeavesOutAWorkspaceBeingJoined(t *testing.T) {
 	n := live.NewNotables(b.Workspaces, b.NotableEntries, b.ProgramStaff, hub.PublishNotable)
 	n.Fill()
 	h := New(known, b, nil, hub, nil, nil, n, nil)
-	w := get(h, "/", "bp_good")
+	w := get(h, "/activity", "bp_good")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d; body %s", w.Code, w.Body)
 	}
-	band := bandOf(t, w.Body.String())
-	if !strings.Contains(band, "moved to review") {
-		t.Fatalf("the band lacks the readable workspace's event; band %s", band)
+	list := feedListOf(t, w.Body.String())
+	if !strings.Contains(list, "moved to review") {
+		t.Fatalf("the page lacks the readable workspace's event; list %s", list)
 	}
-	if strings.Contains(band, "Elsewhere") || strings.Contains(band, `href="/w/other"`) {
-		t.Fatalf("the band carries the workspace being joined; band %s", band)
+	if strings.Contains(list, "Elsewhere") || strings.Contains(list, `href="/w/other"`) {
+		t.Fatalf("the page carries the workspace being joined; list %s", list)
 	}
 }
 
 // The page renders at most fifty rows: invented reads answering sixty fill
-// the tracker, and the band lists the newest fifty.
-func TestTheFloorPageRendersAtMostFiftyRows(t *testing.T) {
+// the tracker, and the page lists the newest fifty.
+func TestTheActivityPageRendersAtMostFiftyRows(t *testing.T) {
 	db, prefix := falkortest.Prefix(t)
 	b, err := board.New(db, prefix+"system", prefix+"ws:")
 	if err != nil {
@@ -212,19 +248,19 @@ func TestTheFloorPageRendersAtMostFiftyRows(t *testing.T) {
 		hub.PublishNotable)
 	n.Fill()
 	h := New(known, b, nil, hub, nil, nil, n, nil)
-	w := get(h, "/", "bp_good")
+	w := get(h, "/activity", "bp_good")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d", w.Code)
 	}
-	band := bandOf(t, w.Body.String())
-	if got := strings.Count(band, `class="feed-item"`); got != 50 {
-		t.Fatalf("the band lists %d events, want 50", got)
+	list := feedListOf(t, w.Body.String())
+	if got := strings.Count(list, `class="feed-item"`); got != 50 {
+		t.Fatalf("the page lists %d events, want 50", got)
 	}
 	// The newest (9:60, an hour on) is kept; the oldest (9:10) is not.
-	if !strings.Contains(band, `datetime="2026-12-16T10:00:00Z"`) {
+	if !strings.Contains(list, `datetime="2026-12-16T10:00:00Z"`) {
 		t.Fatal("the cap dropped the newest event")
 	}
-	if strings.Contains(band, `datetime="2026-12-16T09:10:00Z"`) {
+	if strings.Contains(list, `datetime="2026-12-16T09:10:00Z"`) {
 		t.Fatal("the cap kept the oldest event")
 	}
 }

@@ -89,20 +89,6 @@
   <p class="muted empty-floor">No agents yet.</p>
   {{end}}
 </div>
-<div class="feed-band">
-  <h2 class="feed-heading muted">What just happened</h2>
-  <ol class="feed-list"{{if not .Feed}} hidden{{end}}>
-    {{range .Feed}}
-    <li class="feed-item">
-      <time datetime="{{.At}}">{{when .At}}</time>
-      <a class="ws" href="/w/{{.Workspace}}">{{.WorkspaceName}}</a>
-      <a class="story" href="/w/{{.Workspace}}/stories/{{.Story}}">{{.Story}}{{with .StoryTitle}} {{.}}{{end}}</a>
-      <span class="feed-text">{{.Text}}</span>
-    </li>
-    {{end}}
-  </ol>
-  <p class="feed-empty muted"{{if .Feed}} hidden{{end}}>Nothing notable yet.</p>
-</div>
 <div class="shoulders">
 {{range $d := .Desks}}
 {{if $d.Story}}

@@ -91,9 +91,9 @@ func TestTheServersHandlerGivesThePagesTheAlarms(t *testing.T) {
 }
 
 // The server's handler gives the pages the notables tracker, built the way
-// serve() builds it: a story moved to review shows on a reloaded floor's
-// feed band, and the company feed opens with the list — the guard against
-// the wiring gap that left a tracker built but never given to the pages.
+// serve() builds it: a story moved to review shows on the reloaded activity
+// page, and the company feed opens with the list — the guard against the
+// wiring gap that left a tracker built but never given to the pages.
 func TestTheServersHandlerGivesThePagesTheNotables(t *testing.T) {
 	db, prefix := falkortest.Prefix(t)
 	b, err := board.New(db, prefix+"system", prefix+"ws:")
@@ -136,14 +136,14 @@ func TestTheServersHandlerGivesThePagesTheNotables(t *testing.T) {
 	}
 
 	h := newAPIHandler(config{}, nil, knownActor, b, nil, hub, nil, (*telegram.Service)(nil), nil, nil, notables)
-	r := httptest.NewRequest("GET", "/", nil)
+	r := httptest.NewRequest("GET", "/activity", nil)
 	// The pages' sign-in cookie, holding the token the lookup accepts.
 	r.AddCookie(&http.Cookie{Name: "backpack_token", Value: "bp_good"})
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	page := w.Body.String()
 	if !strings.Contains(page, `class="feed-text">moved to review</span>`) {
-		t.Fatalf("the reloaded floor shows no notable event; body %s", page)
+		t.Fatalf("the reloaded activity page shows no notable event; body %s", page)
 	}
 
 	// The company feed opens with the list.

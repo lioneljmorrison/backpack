@@ -51,8 +51,8 @@ func WithAlarms(al *live.Alarms) Option { return func(o *options) { o.alarms = a
 func WithIdle(i *live.Idle) Option { return func(o *options) { o.idle = i } }
 
 // WithNotables gives the pages the notables tracker — the company feed's
-// list of notable events, which the floor reads at load and the company
-// feed opens with. Without it the floor's feed band is empty.
+// list of notable events, which the activity page reads at load and the
+// company feed opens with. Without it the activity page's list is empty.
 func WithNotables(n *live.Notables) Option { return func(o *options) { o.notables = n } }
 
 // New returns the API handler. /healthz is the only route open without a

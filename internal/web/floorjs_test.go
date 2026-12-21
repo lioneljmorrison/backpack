@@ -108,16 +108,6 @@ const nFlight = statOf("n-flight");
 const nWait = statOf("n-wait");
 const nAlarm = statOf("n-alarm");
 
-// The feed band stand-in: the list and the empty note, as a fresh floor
-// page renders them.
-const feedList = new El("ol");
-feedList.className = "feed-list";
-feedList.hidden = true;
-const feedEmpty = new El("p");
-feedEmpty.className = "feed-empty muted";
-feedEmpty.textContent = "Nothing notable yet.";
-feedEmpty.hidden = false;
-
 // The waiting banner stand-in: as a fresh floor page renders it, hidden
 // with nothing waiting.
 const waitBanner = new El("section");
@@ -162,8 +152,6 @@ const document = {
   querySelector(sel) {
     if (sel === ".floor") return floor;
     if (sel === ".floor-head") return head;
-    if (sel === ".feed-list") return feedList;
-    if (sel === ".feed-empty") return feedEmpty;
     if (sel === ".waiting-banner") return waitBanner;
     if (sel === "[data-chat-toggle]") return chatToggle;
     if (sel === "[data-chat-badge]") return chatBadge;
@@ -423,7 +411,7 @@ const desksPage = (payload) =>
 // counts — a changed desk redraws, an unchanged one is left alone (its
 // hover and open state would flicker), an absent agent's desk goes, a new
 // one arrives, and an empty roster shows its note — without touching the
-// alarms, the feed, the chat, the waiting banner or the open panel, and
+// alarms, the chat, the waiting banner or the open panel, and
 // without feeding the pulse. A burst collapses into one read with exactly
 // one trailing read, and a malformed, missing or non-list block leaves the
 // desks as they are. It waits, like the header scenario: the re-read is a
@@ -432,8 +420,6 @@ async function rereadScenario() {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const countsHtml = '<span class="stat"><strong class="n-flight">6</strong> stories in flight</span>' +
     '<span class="stat"><strong class="n-wait">2</strong> waiting for you</span>';
-  const nt = (o) => Object.assign({ workspace: "demo", workspace_name: "Demo", story: "S-1",
-    story_title: "Watched", text: "moved to review", at: iso(fakeNow), id: "L-1" }, o);
   const a2 = () => state({ agent_id: "a2", name: "Bob", role: "reviewer", workspace: "demo" });
   const a4 = () => state({ agent_id: "a4", name: "Dee", role: "agent", workspace: "demo",
     story: "S-4", story_title: "Fourth", stage: "plan", try: 1, at: iso(fakeNow) });
@@ -446,18 +432,17 @@ async function rereadScenario() {
   const pulseBefore = pulseLine.attrs["points"];
 
   // Things a re-read must leave alone: an alarm on a desk and in the
-  // header's count, a feed row, a chat message, and a waiting banner a
-  // previous re-read showed.
+  // header's count, a chat message, and a waiting banner a previous
+  // re-read showed.
   emit("alarm", { kind: "silent", actor: "prog", agent_id: "a4", workspace: "demo", story: "S-4",
     since: iso(fakeNow - 120000), text: "no line for 2 minutes" });
-  emit("notable", nt({}));
   emit("chat-message", chatMessage(1, "Hello"));
   fetchHtml = waitingPage(JSON.stringify(waitingItems({})).replace(/</g, "\\u003c"));
   emit("change", { workspace: "demo", kind: "story", id: "S-1" });
   await sleep(1100);
   check(waitBanner.hidden === false, "the banner did not show the waiting story");
-  check(nAlarm.textContent === "1" && feedList.children.length === 1 && chatRows().length === 1,
-    "the setup disturbed the alarm, the feed or the chat");
+  check(nAlarm.textContent === "1" && chatRows().length === 1,
+    "the setup disturbed the alarm or the chat");
 
   // The vanished agent's panel is open: the snapshot takes its desk away
   // and the panel must stand, open and working.
@@ -501,9 +486,8 @@ async function rereadScenario() {
   const area4 = sec4.querySelector(".shoulder-lines");
   check(area4 && area4.children.length === 3,
     "the vanished agent's panel stopped working: " + (area4 && area4.children.length) + " lines");
-  // The alarm, the feed, the chat and the banner all stand through it.
+  // The alarm, the chat and the banner all stand through it.
   check(nAlarm.textContent === "1", "the re-read took the alarm's count: " + nAlarm.textContent);
-  check(feedList.children.length === 1, "the re-read took the feed: " + feedList.children.length + " rows");
   check(chatRows().length === 1, "the re-read took the chat: " + chatRows().length + " rows");
   check(waitBanner.hidden === false && textOf(waitBanner).includes("Which way?"),
     "the re-read took the waiting banner");
@@ -941,93 +925,6 @@ function kindsScenario() {
     "the desk after the reconnect does not show the last alarm in List order: " + alarmText("a1"));
 }
 
-// notablesScenario checks the company feed's band: the opening message
-// rebuilds it whole — a reconnect after a drop leaves no duplicates, and
-// the empty note follows the rows — a single event goes to the top, the
-// band trims to fifty, a repeated event (same workspace and id) is
-// skipped, malformed data and missing fields are ignored, and the event
-// text is built as text only.
-function notablesScenario() {
-  const nt = (o) => Object.assign({ workspace: "demo", workspace_name: "Demo", story: "S-1",
-    story_title: "Watched", text: "moved to review", at: iso(fakeNow), id: "L-1" }, o);
-  const rowText = (i) => {
-    const c = feedList.children[i];
-    if (!c || !c.children) return "(no row " + i + ")";
-    return c.children.map((k) => k.textContent).join(" | ");
-  };
-
-  // A fresh band starts as the page rendered it: empty, the note showing.
-  check(feedList.children.length === 0 && !feedEmpty.hidden && feedList.hidden === true,
-    "the band does not start empty with the note showing");
-
-  // The opening message rebuilds the band whole, newest first, and the
-  // note follows the rows.
-  emit("notables", [nt({ id: "L-2", text: "merged into dev (b6ae87b)" }), nt({ id: "L-1" })]);
-  check(feedList.children.length === 2, "the opening list built " + feedList.children.length + " rows, want 2");
-  check(feedEmpty.hidden === true && feedList.hidden === false, "the rows left the note showing");
-  check(rowText(0).includes("merged into dev (b6ae87b)"), "the opening is not newest first: " + rowText(0));
-
-  // A reconnect's fresh message rebuilds it whole: no row is left behind
-  // or doubled.
-  emit("notables", [nt({ id: "L-2", text: "merged into dev (b6ae87b)" }), nt({ id: "L-1" })]);
-  check(feedList.children.length === 2, "the reconnect left " + feedList.children.length + " rows, want 2");
-
-  // The empty list brings the note back.
-  emit("notables", []);
-  check(feedList.children.length === 0 && !feedEmpty.hidden, "the empty list left rows or hid the note");
-
-  // A single event goes to the top, with its time, its workspace link by
-  // name and its story link by id and title.
-  emit("notable", nt({ id: "L-1", text: "first" }));
-  emit("notable", nt({ id: "L-2", text: "second" }));
-  check(feedList.children.length === 2 && feedEmpty.hidden === true, "the events did not fill the band");
-  check(rowText(0).includes("second") && rowText(1).includes("first"), "the new event is not at the top: " + rowText(0));
-  const row = feedList.children[0] || { children: [], attrs: {} };
-  const kids = row.children;
-  check(kids[0] && kids[0].tagName === "time" && kids[0].attrs && kids[0].attrs["datetime"] === iso(fakeNow),
-    "the row lacks the time: " + JSON.stringify(kids[0] && kids[0].attrs));
-  check(kids[1] && kids[1].tagName === "a" && kids[1].attrs && kids[1].attrs["href"] === "/w/demo" &&
-    kids[1].textContent === "Demo",
-    "the row's workspace link is wrong: " + JSON.stringify(kids[1]));
-  check(kids[2] && kids[2].tagName === "a" && kids[2].attrs &&
-    kids[2].attrs["href"] === "/w/demo/stories/S-1" && kids[2].textContent === "S-1 Watched",
-    "the row's story link is wrong: " + JSON.stringify(kids[2]));
-
-  // A repeated event — the same workspace and id — is skipped; the same
-  // id in another workspace is another event.
-  emit("notable", nt({ id: "L-2", text: "second" }));
-  check(feedList.children.length === 2, "a repeated event doubled the band: " + feedList.children.length);
-  emit("notable", nt({ workspace: "other", workspace_name: "Other", id: "L-2", text: "elsewhere" }));
-  check(feedList.children.length === 3, "another workspace's event was skipped: " + feedList.children.length);
-
-  // The band trims to fifty: the newest fifty, the oldest out.
-  const fifty = [];
-  for (let i = 50; i >= 1; i--) fifty.push(nt({ id: "L-" + i, text: "event " + i }));
-  emit("notables", fifty);
-  check(feedList.children.length === 50 && rowText(0).includes("event 50"),
-    "the list did not rebuild to fifty: " + feedList.children.length + " / " + rowText(0));
-  emit("notable", nt({ id: "L-51", text: "event 51" }));
-  check(feedList.children.length === 50 && rowText(0).includes("event 51"),
-    "the band did not trim to the fifty newest: " + feedList.children.length + " / " + rowText(0));
-  check(!rowText(49).includes("event 1"), "the oldest row survived the trim: " + rowText(49));
-
-  // Malformed data and missing fields are nothing the band acts on.
-  const before = feedList.children.length;
-  emit("notable", "{not json");
-  emit("notable", "null");
-  emit("notable", JSON.stringify({ text: "no id or workspace" }));
-  emit("notables", "{not json");
-  emit("notables", "null");
-  check(feedList.children.length === before, "malformed data disturbed the band: " + feedList.children.length);
-
-  // The event text is built as text only: markup is shown as text.
-  emit("notable", nt({ id: "L-99", text: "<b>bold</b>" }));
-  const top = feedList.children[0] || {};
-  const span = (top.children || [])[3];
-  check(span && span.textContent === "<b>bold</b>" && span.tagName === "span",
-    "the event text is not shown as text: " + JSON.stringify(span && { tag: span.tagName, text: span.textContent }));
-}
-
 // followScenario checks the open panel following its agent: an update
 // naming a different story rebuilds the panel from the new story's first
 // page — oldest first, the lines feed re-subscribed, the story link, the
@@ -1382,8 +1279,6 @@ if (scenario === "header") {
   alarmScenario();
 } else if (scenario === "kinds") {
   kindsScenario();
-} else if (scenario === "notables") {
-  notablesScenario();
 } else if (scenario === "follow") {
   followScenario().then(finish);
 } else if (scenario === "apply") {
@@ -1697,8 +1592,8 @@ func TestTheFloorScriptKeepsTheHeaderCurrent(t *testing.T) {
 // triggered re-read carries the desks' truth beside the counts — a changed
 // desk redraws, an unchanged one keeps its element, an absent agent's desk
 // goes, an empty roster shows its note — without touching the alarms, the
-// feed, the chat, the waiting banner or an open panel, and without feeding
-// the pulse. A malformed, missing or non-list block leaves the desks as they
+// chat, the waiting banner or an open panel, and without feeding the
+// pulse. A malformed, missing or non-list block leaves the desks as they
 // are.
 func TestTheFloorScriptReReadsTheDesksOnABoardChange(t *testing.T) {
 	runFloorHarness(t, "reread")
@@ -1760,15 +1655,6 @@ func TestTheFloorScriptShowsAndClearsTheAlarm(t *testing.T) {
 // server-rendered page shows, the last in List order.
 func TestTheFloorScriptKeepsEveryAlarmAnAgentHolds(t *testing.T) {
 	runFloorHarness(t, "kinds")
-}
-
-// The floor's script keeps the company feed's band: the opening message
-// rebuilds it whole — a reconnect after a drop leaves no duplicates, and
-// the empty note follows the rows — a single event goes to the top, the
-// band trims to fifty, a repeated event is skipped, and malformed data or
-// markup is ignored or shown as text.
-func TestTheFloorScriptKeepsTheFeedBand(t *testing.T) {
-	runFloorHarness(t, "notables")
 }
 
 // The floor's script keeps the company chat in a side panel: the toggle at

@@ -183,18 +183,6 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 	// The idle alarms count too: they are alarms the floor shows, even
 	// though they attach to no desk.
 	counts.Alarms = len(raised) + len(s.idle.List())
-	// The company feed's band: the notable events as the tracker words
-	// them, with the workspace by name for the link — the slug when the
-	// name is not known.
-	listed := s.notables.List()
-	feed := make([]feedRow, 0, len(listed))
-	for _, nt := range listed {
-		name := names[nt.Workspace]
-		if name == "" {
-			name = nt.Workspace
-		}
-		feed = append(feed, feedRow{Notable: nt, WorkspaceName: name})
-	}
 	// The company-wide conversation, as the panel shows it. A read that
 	// refuses leaves the panel empty: the page never fails because of the
 	// chat.
@@ -223,7 +211,7 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 		Title:    "The floor",
 		NavFloor: true,
 		Data: floorData{
-			Desks: dsk, Head: counts, Feed: feed, Chat: chat,
+			Desks: dsk, Head: counts, Chat: chat,
 			ChatWaiting: s.chatWaiting(chat), Waiting: waiting,
 			WaitingJSON: waitingJSON, ChatJSON: chatJSON, DesksJSON: desksJSON,
 		},
@@ -234,9 +222,6 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 type floorData struct {
 	Desks []desk
 	Head  headerCounts
-	// Feed is the company feed's band: the latest notable events across
-	// the workspaces, newest first, as the tracker words them.
-	Feed []feedRow
 	// Chat is the company-wide conversation, oldest first, as the panel
 	// shows it. ChatJSON is the same conversation for the panel's open
 	// re-read, as JSON safe to place in the page's script tag.
@@ -349,8 +334,8 @@ func (s *site) chatWaiting(chat []board.ChatEntry) string {
 	return chatWaitingNote
 }
 
-// feedRow is one notable event on the home page's band, with the workspace
-// by name for its link.
+// feedRow is one notable event on the activity page's list, with the
+// workspace by name for its link.
 type feedRow struct {
 	live.Notable
 	WorkspaceName string
