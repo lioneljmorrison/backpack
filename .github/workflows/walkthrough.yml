@@ -1,0 +1,51 @@
+name: Walkthrough
+
+# A pull request that changes the web UI must carry its evidence as painted:
+# a "## Walkthrough" section in the description with screenshots attached to
+# the PR. The browser check itself stays manual (docs/LIFECYCLE.md); CI only
+# checks that the evidence is there, per docs/ENGINEERING-STANDARD.md section 8.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  walkthrough:
+    runs-on: ubuntu-latest
+    steps:
+      - name: UI changes carry a walkthrough with screenshots
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')
+          if ! printf '%s\n' "$files" | grep -q '^internal/web/'; then
+            echo "ok: no files under internal/web/; walkthrough not required"
+            exit 0
+          fi
+
+          body=$(gh api "repos/$REPO/pulls/$PR" --jq .body)
+
+          # The walkthrough section: from the heading to the next heading.
+          section=$(printf '%s\n' "$body" | awk '
+            tolower($0) ~ /^#+[[:space:]]*walkthrough/ {found=1; next}
+            found && /^#+[[:space:]]/ {found=0}
+            found {print}')
+
+          if [ -z "$section" ]; then
+            echo "::error::This PR changes the web UI (internal/web/) but its description has no '## Walkthrough' section."
+            echo "Add a '## Walkthrough' section showing the change as painted, at desktop and phone widths, and attach the screenshots to the pull request (paste them into the description)."
+            exit 1
+          fi
+
+          if ! printf '%s\n' "$section" | grep -qE '!\[[^]]*\]\((https?://|data:image/)'; then
+            echo "::error::The '## Walkthrough' section has no attached screenshots."
+            echo "Paste at least one screenshot into the pull request description inside the walkthrough section."
+            exit 1
+          fi
+
+          echo "ok: walkthrough section with screenshots present"
