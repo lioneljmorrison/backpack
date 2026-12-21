@@ -163,7 +163,7 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 			// as a snapshot at load time, oldest first like Lines. A read
 			// that refuses leaves it empty; the page never fails because of
 			// a desk's lines.
-			if ls, err := s.board.RecentLinesByAgent(st.Workspace, st.AgentID, shoulderLinesPage); err == nil {
+			if ls, err := s.board.RecentLinesByAgent(st.Workspace, st.Actor, st.AgentID, shoulderLinesPage); err == nil {
 				slices.Reverse(ls)
 				d.Recent = ls
 			}
