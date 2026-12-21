@@ -58,10 +58,20 @@ def main():
         # Over the shoulder: a desk that holds a story opens its panel on a
         # click and is lifted while it is open. An empty board has no panels.
         if page.locator("section.shoulder").count() > 0:
+            # Painted layer, not the attribute: a hidden section must not
+            # paint. An author-set display on .shoulder beats the browser's
+            # [hidden] rule and stacks every panel down the page, while
+            # attribute checks pass on a page that paints them all.
+            painted_hidden = page.evaluate(
+                """() => [...document.querySelectorAll('section.shoulder[hidden]')]
+                        .filter(s => s.getBoundingClientRect().height > 0).length"""
+            )
+            if painted_hidden:
+                fail("%d hidden shoulder sections paint on the floor" % painted_hidden)
             agent = page.get_attribute("section.shoulder", "data-agent")
             desk = ".desk[data-agent='%s']" % agent
             page.click(desk + " .heard")
-            if page.get_attribute("section.shoulder", "hidden") is not None:
+            if not page.locator("section.shoulder[data-agent='%s']" % agent).is_visible():
                 fail("clicking the desk did not open its panel")
             if "selected" not in (page.get_attribute(desk, "class") or ""):
                 fail("the chosen desk is not lifted")
