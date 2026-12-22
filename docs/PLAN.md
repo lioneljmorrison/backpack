@@ -1161,6 +1161,22 @@ does not gain the control forms (status, instruction) until a full page reload,
 because the forms are server-rendered only — rebuilding them in JavaScript would
 duplicate the template; and the recent lines are a snapshot, not streamed.
 
+**The desk panel is a side drawer** (2026-12-21, S-169). Opening a desk used
+to paint its panel in the page flow at the bottom of the page — full-width and
+off-screen on a laptop — and shut it only from the desk toggle. The open panel
+is now a side drawer docked to the window's right edge: full height, 360px
+wide at desktop, the desk grid painting to its left and the page not growing;
+at phone widths it spans the window as a full-width sheet. It sits above the
+chat toggle and below the chat panel, so with both open the chat paints over
+it and each still shuts on its own. The drawer opens and shuts three ways:
+the desk toggle, a close button in its head, and Escape — with a desk panel
+open Escape shuts it first, and the chat panel only when no desk panel is
+open; Escape with nothing open does nothing. The lines fill the drawer and
+scroll inside it, and the drawer itself scrolls on a very short window. Two
+limits come with it: the open drawer covers the Ask toggle exactly as the
+open chat panel does, and it appears at once with no slide — the panel is
+un-hidden by attribute, and a transform-based slide would fight that.
+
 **Out of scope, each needing its own approval:**
 - Moving any existing project onto Backpack. Each move is its own task in that
   project.

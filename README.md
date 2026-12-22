@@ -270,11 +270,14 @@ readable line with the full text one click away, and its options — with
 an "Answer it" link to the question on the desk, and clears when the
 question is answered. The same re-reads that update the counts keep the
 banner current without a reload.
-Clicking a desk opens its panel — over the shoulder: the agent's work on its
-story line by line, newest at the bottom, earlier lines loading as the panel
-scrolls up, new lines arriving live as the agent works — the view stays at
-the bottom unless you have scrolled up — and a dropped connection reconnects
-and fills the gap from the board. Take back is offered for a story the agent
+Clicking a desk opens its panel — a side drawer docked to the window's right
+edge, full height and overlaying the desks (a full-width sheet on phones),
+showing the agent's work on its story line by line, newest at the bottom,
+earlier lines loading as the panel scrolls up, new lines arriving live as the
+agent works — the view stays at the bottom unless you have scrolled up — and
+a dropped connection reconnects and fills the gap from the board. It shuts by
+the desk toggle, its close button, or Escape: Escape shuts the desk panel when
+one is open, and the chat panel only when no desk panel is open. Take back is offered for a story the agent
 has taken. Every desk opens, not just one holding a story: a story-less desk
 shows the agent — its name, role, model and state — a "Not working a story."
 note, and, when it has them, its most recent lines across the stories it still

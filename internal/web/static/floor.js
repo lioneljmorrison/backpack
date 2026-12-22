@@ -424,6 +424,14 @@ document.addEventListener("DOMContentLoaded", () => {
     chosen = null;
   }
 
+  // The panel's close button shuts it: the click is watched on the
+  // document, so the button needs no wiring of its own. The button is a
+  // plain type="button" button in the panel's head — never a submit.
+  document.addEventListener("click", (e) => {
+    const t = e.target;
+    if (t && t.classList && t.classList.contains("shoulder-close")) closeShoulder();
+  });
+
   // openShoulder opens the desk's panel and lifts the desk, or closes the
   // panel again when the desk is the one already open. Every desk has a
   // panel: a resting one shows the agent and its recent lines the page
@@ -1281,7 +1289,11 @@ document.addEventListener("DOMContentLoaded", () => {
     });
     if (chatClose) chatClose.addEventListener("click", () => closeChat());
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && chatOpen()) closeChat();
+      if (e.key !== "Escape") return;
+      // Escape shuts the desk panel when one is open, the chat panel
+      // otherwise, and does nothing with neither open.
+      if (chosen) closeShoulder();
+      else if (chatOpen()) closeChat();
     });
     // A reload that found the panel open restores it: the open re-reads
     // the conversation, so the panel is never stale.
