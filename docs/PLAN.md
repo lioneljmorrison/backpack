@@ -996,9 +996,11 @@ goals edit stays as rendered until the next read. Known limit, the feed's
 own: a workspace created after the page connects is carried after
 reconnecting.
 
-**The company feed: the latest notable events** (2026-12-16, S-142). The home
-page lists the latest notable events across the workspaces in a band between
-the header and the floor. Notable is: a story moved to review ("moved to
+**The company feed: the latest notable events** (2026-12-16, S-142; moved
+off the home page to `/activity`, 2026-12-21). The activity page lists the
+latest notable events across the workspaces; a link in every signed-in
+page's header (an icon named "Activity", beside "Projects") reaches it, and
+the page grows with the list. Notable is: a story moved to review ("moved to
 review"), a story merged into a branch ("merged into <branch> (<short
 commit>)", the way the events read words merges), a question asked of the
 owner ("asked: <question>"), a question answered ("answered: <question> →
@@ -1016,7 +1018,7 @@ list comes back on every read. The same forbidden rule as everywhere else
 applies: a workspace being joined into another, or already joined, is
 skipped and never fails the page. The feed carries it in two messages: the
 whole list on connecting (`notables`) and each new event as it happens
-(`notable`); the page renders the band, updates it live, and rebuilds it
+(`notable`); the page renders the list, updates it live, and rebuilds it
 whole on reconnecting, so a drop leaves no duplicates. Known limits: the
 list is memory-only until a restart — a restart refills it from the board, and a
 refill publishes nothing to anyone; alarms are not in the list; an event

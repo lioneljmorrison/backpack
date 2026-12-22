@@ -55,6 +55,10 @@ h2 { font-size: 1.1rem; margin: 1.5rem 0 0.5rem; }
 .top nav { display: flex; flex-wrap: wrap; gap: 1rem; }
 .top nav a { color: var(--muted); }
 .top nav a[aria-current="page"] { color: var(--text); font-weight: 600; }
+/* The header's activity icon: drawn in the link's colour, so the current-
+   page colour carries to it. */
+.activity-link { display: flex; align-items: center; }
+.activity-icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; }
 .who { margin-left: auto; display: flex; align-items: center; gap: 0.75rem; color: var(--muted); }
 
 main { padding: 1.25rem 1rem 3rem; max-width: 1400px; margin: 0 auto; }
@@ -436,13 +440,6 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
 a.stat { color: var(--muted); }
 a.stat:hover { color: var(--accent); text-decoration: none; }
 
-/* The company feed's band: the latest notable events across the
-   workspaces, newest first, one row per event. It sits below the desks so
-   the agents the floor is for stay at the top; the band scrolls when the
-   list outgrows it, and the empty note takes its place when there are no
-   events. */
-.feed-band { margin: 16px 0 0; }
-
 /* The waiting banner: the stories that wait on you, above the desks.
    Prominent on purpose — a warm surface, the count in display type, the
    story by name, the asker, the question kept shut until opened, and the
@@ -514,12 +511,14 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
 .chat-panel .chat-list { flex: 1; overflow-y: auto; }
 .chat-panel .chat-form { margin-top: 0; }
 .feed-heading { margin: 0 0 6px; font-size: 0.85rem; }
+/* The activity page's list: the latest notable events across the
+   workspaces, newest first, one row per event. The page grows with the
+   list — no scrolling box — the row's text wraps rather than truncates,
+   and the empty note takes the list's place when there are no events. */
 .feed-list {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 170px;
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -528,8 +527,8 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
 .feed-item { display: flex; gap: 10px; align-items: baseline; min-width: 0; font-size: 12px; }
 .feed-item time { flex: none; color: var(--faint); font-size: 11px; }
 .feed-item .ws { flex: none; font-size: 11px; color: var(--accent); }
-.feed-item .story { flex: none; color: var(--story); }
-.feed-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.feed-item .story { min-width: 0; overflow-wrap: anywhere; color: var(--story); }
+.feed-text { min-width: 0; overflow-wrap: anywhere; }
 .feed-empty { margin: 0; font-size: 12px; }
 
 .floor {

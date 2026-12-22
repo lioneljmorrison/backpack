@@ -6,11 +6,9 @@
 // cleared: the alarms an agent holds count in the header and show on its
 // desk in red, and a cleared event takes its own kind's alarm only,
 // leaving the others standing.
-// And it carries the company feed's band: the opening notables message
-// rebuilds the band of notable events whole, and each notable event goes to
-// its top, the band holding the fifty newest. And the company
-// conversation: the opening message rebuilds the panel whole, each kept
-// message is appended as it arrives, and each accepted batch of answer
+// And it carries the company conversation: the opening message rebuilds
+// the panel whole, each kept message is appended as it arrives, and each
+// accepted batch of answer
 // lines is appended under its message as it arrives. The conversation
 // sits in a side panel the toggle at the page's edge opens over the
 // desks: the badge counts what arrives while it is shut, the page is
@@ -947,101 +945,6 @@ document.addEventListener("DOMContentLoaded", () => {
     if (al.cleared) idleAlarms.delete(k);
     else idleAlarms.set(k, al);
     refreshAlarms();
-  });
-  // The company feed's band: the latest notable events across the
-  // workspaces, newest first, one row per event. The opening message
-  // rebuilds the band whole — a reconnect is told of the list again, and no
-  // row is left behind or doubled — and each notable event goes to the top.
-  // The band holds the fifty newest, as the tracker caps its list; an
-  // event's identity is its workspace and its entry, so a repeated event is
-  // skipped. The row is built with textContent, so an event's text is shown
-  // as text, never as markup.
-  const feedList = document.querySelector(".feed-list");
-  const feedEmpty = document.querySelector(".feed-empty");
-  const FEED_CAP = 50;
-  const seenNotables = new Set(); // workspace + entry id: one row per event
-
-  function feedRow(nt) {
-    const li = el("li", "feed-item");
-    const time = el("time", "", whenAt(nt.at));
-    time.setAttribute("datetime", String(nt.at == null ? "" : nt.at));
-    li.appendChild(time);
-    if (nt.workspace) {
-      const a = el("a", "ws", nt.workspace_name || nt.workspace);
-      a.setAttribute("href", "/w/" + nt.workspace);
-      li.appendChild(a);
-    }
-    if (nt.story) {
-      const a = el("a", "story", nt.story + (nt.story_title ? " " + nt.story_title : ""));
-      a.setAttribute("href", "/w/" + nt.workspace + "/stories/" + nt.story);
-      li.appendChild(a);
-    }
-    li.appendChild(el("span", "feed-text", nt.text == null ? "" : String(nt.text)));
-    return li;
-  }
-
-  // refreshFeedEmpty shows the empty note when the band holds no rows and
-  // hides the band with them, as the page renders them.
-  function refreshFeedEmpty() {
-    if (!feedList || !feedEmpty) return;
-    const empty = feedList.children.length === 0;
-    feedList.hidden = empty;
-    feedEmpty.hidden = !empty;
-  }
-
-  // notableKey is one event's identity: its workspace and its entry.
-  function notableKey(nt) {
-    return String(nt.workspace == null ? "" : nt.workspace) + "\u0000" +
-      String(nt.id == null ? "" : nt.id);
-  }
-
-  // trimFeed keeps the fifty newest rows.
-  function trimFeed() {
-    if (feedList.children.length > FEED_CAP) {
-      feedList.replaceChildren(...Array.from(feedList.children).slice(0, FEED_CAP));
-    }
-  }
-
-  // applyNotables takes the opening message — the whole list — as the whole
-  // truth: the band stands on it, and no row on anything before it.
-  function applyNotables(list) {
-    if (!feedList) return;
-    feedList.replaceChildren();
-    seenNotables.clear();
-    for (const nt of list) {
-      if (!nt || typeof nt !== "object" || !nt.workspace || !nt.id) continue;
-      if (seenNotables.has(notableKey(nt))) continue;
-      seenNotables.add(notableKey(nt));
-      feedList.appendChild(feedRow(nt));
-    }
-    trimFeed();
-    refreshFeedEmpty();
-  }
-
-  source.addEventListener("notables", (e) => {
-    let list;
-    try {
-      list = JSON.parse(e.data);
-    } catch {
-      return; // not an event this page understands
-    }
-    if (Array.isArray(list)) applyNotables(list);
-  });
-  source.addEventListener("notable", (e) => {
-    let nt;
-    try {
-      nt = JSON.parse(e.data);
-    } catch {
-      return; // not an event this page understands
-    }
-    if (!nt || typeof nt !== "object" || !nt.workspace || !nt.id) return;
-    const key = notableKey(nt);
-    if (seenNotables.has(key)) return;
-    seenNotables.add(key);
-    if (!feedList) return;
-    feedList.insertBefore(feedRow(nt), feedList.firstChild);
-    trimFeed();
-    refreshFeedEmpty();
   });
   // The company conversation's panel: the company's questions, oldest
   // first. The opening message rebuilds the panel whole — a reconnect is

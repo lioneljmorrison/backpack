@@ -213,9 +213,9 @@ func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 }
 
 // feedNotable is one notable event with the workspace's name beside it: the
-// floor's band shows the workspace by name. A workspace the connection does
-// not know — one created after the page connected — sends no name, and the
-// page falls back to the slug.
+// activity page shows the workspace by name. A workspace the connection
+// does not know — one created after the page connected — sends no name, and
+// the page falls back to the slug.
 type feedNotable struct {
 	live.Notable
 	WorkspaceName string `json:"workspace_name,omitempty"`

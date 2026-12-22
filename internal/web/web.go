@@ -42,7 +42,7 @@ type site struct {
 	// the pages as they are, as alarms does.
 	idle *live.Idle
 	// notables holds the company feed's list of notable events, in memory;
-	// nil keeps the pages' feed band as it is, empty.
+	// nil keeps the activity page's list as it is, empty.
 	notables *live.Notables
 	// programs tracks each program's jobs connections; the floor's chat
 	// panel asks it whether a chat-capable program is connected. Nil keeps
@@ -57,11 +57,12 @@ type page struct {
 	Actor string
 	Error string
 	// WS is the workspace a page is about, and Nav which of its pages.
-	// NavFloor marks the floor as the page the header's "Projects"
-	// link leads away from.
-	WS       *board.Workspace
-	Nav      string
-	NavFloor bool
+	// NavFloor marks the floor and NavActivity the activity page as the
+	// pages the header's "Projects" and activity links lead to.
+	WS          *board.Workspace
+	Nav         string
+	NavFloor    bool
+	NavActivity bool
 	// Live names the kinds of change, such as "story phase", after which
 	// the page fetches itself again; empty, the page doesn't watch.
 	Live string
@@ -84,6 +85,7 @@ func New(lookup auth.LookupFunc, b *board.Board, x *search.Index, hub *live.Hub,
 	signedIn.HandleFunc("GET /desk", s.desk)
 	signedIn.HandleFunc("GET /payroll", s.payroll)
 	signedIn.HandleFunc("GET /workspaces", s.workspaces)
+	signedIn.HandleFunc("GET /activity", s.activity)
 	signedIn.HandleFunc("GET /events", s.companyFeed)
 	signedIn.HandleFunc("POST /sign-out", s.signOut)
 	s.routePages(signedIn)
@@ -99,7 +101,7 @@ func New(lookup auth.LookupFunc, b *board.Board, x *search.Index, hub *live.Hub,
 }
 
 func parse(a *assets) map[string]*template.Template {
-	names := []string{"signin", "floor", "desk", "payroll", "workspaces", "board", "story", "phases", "phase", "releases", "release", "ideas", "search", "newstory"}
+	names := []string{"signin", "floor", "desk", "payroll", "workspaces", "activity", "board", "story", "phases", "phase", "releases", "release", "ideas", "search", "newstory"}
 	pages := make(map[string]*template.Template, len(names))
 	for _, name := range names {
 		pages[name] = template.Must(template.New("").Funcs(funcs).Funcs(template.FuncMap{"static": a.url}).ParseFS(files, "templates/layout.html", "templates/attachments.html", "templates/"+name+".html"))

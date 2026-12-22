@@ -260,10 +260,12 @@ use it, and a bar per window with the share used, the stop and the pace
 shows the reading's age instead of a bar that could mislead. The page
 reloads for the latest readings; they change only when a program sends
 them.
-Below the header a band lists the latest notable events across the
-workspaces — stories moving to review or merged, questions asked and
-answered, program decisions — newest first, updated live. Between the
-header and the desks, a waiting banner appears while any story you can
+A link in the header (an icon named "Activity", beside "Projects") leads
+to `/activity`: the latest notable events across the workspaces — stories
+moving to review or merged, questions asked and answered, program
+decisions — newest first, updated live, and the page grows with the list.
+Between the header and the desks, a waiting banner appears while any story
+you can
 read holds an open question: it counts them, shows the first
 waiting story — its title, the agent that asked, the question in one
 readable line with the full text one click away, and its options — with
