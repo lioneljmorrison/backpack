@@ -584,6 +584,18 @@ values (README); nothing else is configured by hand.
   while Telegram is down, a refusal Telegram would repeat logged and left,
   and an alarm that clears before it was sent is not sent. With Telegram off,
   alarms raise and clear on the page exactly as before.
+- **Paused programs (S-171).** A program that says it cannot work (see "A
+  program says it cannot work") is one message per pause: each problem, its fix
+  and a **Try again** button. The `ProgramPause` node keeps which pause the
+  message is about, its number and the text it shows, and what is due is the
+  difference between that and the pause: not sent yet, sent; reading
+  differently, edited; about a pause that is over, edited to say the program is
+  working again, and then forgotten. So a restart sends nothing twice, a pause
+  that ends before it was sent is never sent, and one that ends while Telegram
+  is down is edited when it is back, however long that takes. The button names
+  the pause, so one from a pause that is over reaches nothing; a second press
+  is told the program is already checking. Problems that do not fit in the
+  message are counted.
 - **The token is a secret.** Telegram's URL contains it and Go's `net/http` puts
   the URL in its errors, so requests are made in one place, which drops the URL
   from every error and cuts the token out of what is left, follows no redirect,
@@ -591,7 +603,7 @@ values (README); nothing else is configured by hand.
   is never logged, shown on a page or put in an answer. Text from outside (an
   update's data, a description from Telegram) is logged quoted.
 
-Known limits: one person, one chat; a question sent twice if Backpack stops
+Known limits: one person, one chat; a question or a pause sent twice if Backpack stops
 between Telegram accepting it and the board recording its message number; a
 reply must be to the question's own message to answer it; an answer in
 Telegram cannot use characters the board does not store (a hint says so); the

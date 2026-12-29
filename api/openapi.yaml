@@ -2221,7 +2221,7 @@ paths:
   /v1/telegram:
     post:
       operationId: telegram_webhook
-      summary: Telegram's webhook, for questions
+      summary: Telegram's webhook, for questions, messages and Try again
       security: []
       description: |
         Where Telegram sends a button press or a message when a question is
@@ -2235,7 +2235,9 @@ paths:
 
         Only an update from the configured user, in their private chat with
         the bot, counts; every other (another user, a group) is answered 2xx and
-        changes nothing. A button press answers its question with that option
+        changes nothing. A press of **Try again** on a paused program's message
+        asks that program to check again, once, and changes nothing when the
+        pause is over. Any other button press answers its question with that option
         and a reply to the question's message answers it in free text, both as
         the actor `telegram`; any other message gets a one-line hint sent back
         to the person. A question that is already answered or no longer

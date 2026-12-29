@@ -23,6 +23,11 @@ type Board interface {
 	SetQuestionMessage(ws, id, question string, message int64) error
 	SetQuestionShownClosed(ws, id, question string) error
 	ChatPost(actor, text string) (*board.ChatEntry, error)
+	Pauses() ([]board.ProgramPause, error)
+	TryAgain(actor, id string) error
+	PauseTold(actor string) (board.ProgramPause, board.PauseMessage, error)
+	PausesToTell() ([]string, error)
+	SetPauseMessage(actor string, m board.PauseMessage) error
 }
 
 // Service sends questions to one person's Telegram chat and takes their
@@ -30,6 +35,7 @@ type Board interface {
 // (AlarmRaised, AlarmCleared). A message from that person that is not an
 // answer becomes a message in the board's conversation (ChatPost), and the
 // conversation's answer to it comes back to them in Telegram (ChatChanged).
+// A program that says it cannot work is one message too (PauseChanged).
 // A nil *Service is Telegram switched off: every method does nothing and the
 // route is 404.
 //
@@ -37,7 +43,8 @@ type Board interface {
 // question that is open and has no message yet is sent; one that is closed,
 // has a message and does not yet show it is edited. So a restart, a retry and
 // a change made anywhere (a page, the API) all lead to the same place. A
-// story is looked at by one goroutine at a time, and a change meanwhile makes
+// program's pause is worked out the same way, in the same queue. A story is
+// looked at by one goroutine at a time, and a change meanwhile makes
 // it look again.
 type Service struct {
 	cfg    Config
@@ -164,19 +171,23 @@ func (s *Service) register() {
 	}
 }
 
-// sweep queues every question the board says Telegram still has to be told
-// about.
+// sweep queues every question and pause the board says Telegram still has to
+// be told about.
 func (s *Service) sweep() {
 	for attempt := 1; ; attempt++ {
 		pending, err := s.board.PendingQuestions()
-		if err == nil {
-			for _, c := range pending {
-				s.enqueue(c)
-			}
+		paused, perr := s.board.PausesToTell()
+		for _, c := range pending {
+			s.enqueue(c)
+		}
+		for _, actor := range paused {
+			s.PauseChanged(actor)
+		}
+		if err = errors.Join(err, perr); err == nil {
 			return
 		}
 		wait := s.backoff(attempt)
-		s.logf("listing the questions to send failed, trying again in %v: %v", wait, err)
+		s.logf("listing what to send failed, trying again in %v: %v", wait, err)
 		if !s.sleep(wait) {
 			return
 		}
@@ -244,9 +255,12 @@ func (s *Service) attempts(k board.Change, reset bool) int {
 	return s.tries[k]
 }
 
-// step does what the board says is due for one story, and answers how long to
+// step does what the board says is due for one story or paused program, and answers how long to
 // wait before looking again (0 for never).
 func (s *Service) step(k board.Change) time.Duration {
+	if k.Kind == kindPause {
+		return s.pauseStep(k)
+	}
 	st, err := s.board.Story(k.Workspace, k.ID)
 	if err != nil {
 		var be *board.Error

@@ -195,7 +195,10 @@ group the bot was added to, change nothing. A question that could not be sent
 (Telegram down) is kept and sent when it is back, or after a restart; it can
 always be answered on the story's page. Alarms ride the same setup: with
 Telegram set up, each alarm raised on the floor also arrives here once, and
-its message is edited to show the alarm cleared. So does chat: a message to
+its message is edited to show the alarm cleared. A program that says it
+cannot work is one message too, with what is wrong, how to fix each problem and
+a **Try again** button; the message is edited as things change and says when
+the program is working again. So does chat: a message to
 the bot that is not a reply becomes a message in the company conversation,
 the bot shows it is typing while the answer is written, and the finished
 answer arrives here. Note that conversation content passes through

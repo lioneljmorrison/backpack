@@ -3,6 +3,8 @@ package board
 import (
 	"encoding/json"
 	"fmt"
+
+	"github.com/FalkorDB/falkordb-go/v2"
 )
 
 // PauseProblem is one thing that keeps a program from working, and what a
@@ -103,15 +105,22 @@ func (b *Board) Pauses() ([]ProgramPause, error) {
 	}
 	out := []ProgramPause{}
 	for res.Next() {
-		r := res.Record()
-		p := ProgramPause{Actor: str(r, "actor"), ID: str(r, "id"), Since: str(r, "since"),
-			TryAsked: str(r, "asked") != "", CheckedAt: str(r, "checked")}
-		if err := json.Unmarshal([]byte(str(r, "problems")), &p.Problems); err != nil {
-			return nil, fmt.Errorf("decode pause of %s: %w", p.Actor, err)
+		p, err := pauseFrom(res.Record(), str(res.Record(), "actor"))
+		if err != nil {
+			return nil, err
 		}
 		out = append(out, p)
 	}
 	return out, nil
+}
+
+func pauseFrom(r *falkordb.Record, actor string) (ProgramPause, error) {
+	p := ProgramPause{Actor: actor, ID: str(r, "id"), Since: str(r, "since"),
+		TryAsked: str(r, "asked") != "", CheckedAt: str(r, "checked")}
+	if err := json.Unmarshal([]byte(str(r, "problems")), &p.Problems); err != nil {
+		return p, fmt.Errorf("decode pause of %s: %w", actor, err)
+	}
+	return p, nil
 }
 
 // TryAgain asks a paused program to check again now. id names the pause the
@@ -151,4 +160,62 @@ func (b *Board) tryAgainAsked(actor string) (bool, error) {
 		return false, fmt.Errorf("look up pause of %s: %w", actor, err)
 	}
 	return res.Next(), nil
+}
+
+// PauseMessage is the Telegram message about a program's pause: which pause
+// it is about, its number and the text it shows. It outlasts the pause, until
+// it has been edited to say the program carries on.
+type PauseMessage struct {
+	Pause string
+	ID    int64
+	Text  string
+}
+
+// PauseTold is actor's pause and the message about it, for deciding what
+// Telegram still has to be told. A program that is not paused has a pause with
+// no id; one with no message has a zero message.
+func (b *Board) PauseTold(actor string) (ProgramPause, PauseMessage, error) {
+	res, err := b.system.ROQuery(`MATCH (p:ProgramPause {actor: $actor})
+		RETURN p.id AS id, p.problems AS problems, p.since AS since, p.try_at AS asked, p.checked_at AS checked,
+			coalesce(p.msg_pause, '') AS msg_pause, coalesce(p.msg_id, 0) AS msg_id, coalesce(p.msg_text, '') AS msg_text`,
+		map[string]any{"actor": actor}, nil)
+	if err != nil {
+		return ProgramPause{}, PauseMessage{}, fmt.Errorf("read pause of %s: %w", actor, err)
+	}
+	if !res.Next() {
+		return ProgramPause{Actor: actor}, PauseMessage{}, nil
+	}
+	r := res.Record()
+	p, err := pauseFrom(r, actor)
+	id, _ := r.Get("msg_id")
+	n, _ := id.(int64)
+	return p, PauseMessage{Pause: str(r, "msg_pause"), ID: n, Text: str(r, "msg_text")}, err
+}
+
+// PausesToTell lists the programs Telegram may still have to be told about:
+// those paused, and those whose message does not yet say they carry on. A
+// restarted Backpack starts from these.
+func (b *Board) PausesToTell() ([]string, error) {
+	res, err := b.system.ROQuery(`MATCH (p:ProgramPause) WHERE p.id <> '' OR coalesce(p.msg_id, 0) <> 0
+		RETURN p.actor AS actor ORDER BY p.actor`, nil, nil)
+	if err != nil {
+		return nil, fmt.Errorf("list pauses to tell: %w", err)
+	}
+	var out []string
+	for res.Next() {
+		out = append(out, str(res.Record(), "actor"))
+	}
+	return out, nil
+}
+
+// SetPauseMessage records the message about actor's pause as it now reads; a
+// zero message forgets it. It announces nothing: the pause did not change.
+func (b *Board) SetPauseMessage(actor string, m PauseMessage) error {
+	_, err := b.system.Query(`MATCH (p:ProgramPause {actor: $actor})
+		SET p.msg_pause = $pause, p.msg_id = $id, p.msg_text = $text`,
+		map[string]any{"actor": actor, "pause": m.Pause, "id": m.ID, "text": m.Text}, nil)
+	if err != nil {
+		return fmt.Errorf("record the message about the pause of %s: %w", actor, err)
+	}
+	return nil
 }

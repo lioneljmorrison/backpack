@@ -115,7 +115,7 @@ func (s *Service) theChat(m *message) bool {
 	return m != nil && m.Chat.Type == "private" && m.Chat.ID == s.cfg.UserID
 }
 
-// press answers a button. It says false when the board failed.
+// press answers a button: a question's choice, or a pause's Try again. It says false when the board failed.
 func (s *Service) press(ctx context.Context, cb *callback) bool {
 	if cb.From.ID != s.cfg.UserID || !s.theChat(cb.Message) {
 		return true
@@ -125,6 +125,14 @@ func (s *Service) press(ctx context.Context, cb *callback) bool {
 			s.logf("answering a button press failed: %v", err)
 		}
 		return true
+	}
+	if id, ok := strings.CutPrefix(cb.Data, pausePrefix); ok {
+		text, err := s.pressTryAgain(id)
+		if err != nil {
+			s.logf("asking a program to try again failed: %v", err)
+			return false
+		}
+		return toast(text)
 	}
 	question, index, found := strings.Cut(cb.Data, ":")
 	n, err := strconv.Atoi(index)
