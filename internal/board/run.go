@@ -144,6 +144,12 @@ func WalkRun(lines []WorkLine, complete bool) RunHistory {
 			beat = &Heartbeat{}
 			beats[k] = beat
 		}
+		// A still-working line from an agent whose job has ended, while another
+		// is at work, is the program's beat for the stage that agent opened,
+		// not a new job: a planner's stage holds the checker's job.
+		if l.Kind == "still_running" && beat.Ended && othersAtWork(current, k) {
+			continue
+		}
 		// What the line says of the step is read before any line is passed
 		// over: a stage's closing line may be the one with the new count.
 		job := jobNamed(l)
@@ -231,6 +237,17 @@ func WalkRun(lines []WorkLine, complete bool) RunHistory {
 	}
 	h.Attempts = attemptsShown(rows)
 	return h
+}
+
+// othersAtWork says whether an agent other than k has an open attempt with
+// work of its own.
+func othersAtWork(current map[heartbeatKey]*Attempt, k heartbeatKey) bool {
+	for other, a := range current {
+		if other != k && a.Outcome == AttemptOpen && a.work {
+			return true
+		}
+	}
+	return false
 }
 
 // end puts an end line on the attempt. A later end keeps the first end's time

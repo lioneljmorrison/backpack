@@ -895,7 +895,9 @@ from the story and its kept lines alone, never the heartbeats, so it reads the
 same after a restart. Attempts follow the desks' rule for where a job starts
 and ends. A stage that opens and closes is an attempt, unless other agents'
 work in between was what it did (the plan's stage round the check of the
-tests): then only that work is listed. A go is numbered (second attempt, and
+tests): then only that work is listed. A still-working line from an agent whose job has
+ended, while another agent is at work, is the program's beat for that stage and
+starts no attempt. A go is numbered (second attempt, and
 so on) only when the one before it at the same job, or the same piece, did not
 succeed. When the lines name pieces (S-184), the step they are on has a
 segment for each in place of its one bar, teal when done, blue while worked
