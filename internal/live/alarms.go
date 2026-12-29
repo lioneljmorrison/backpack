@@ -65,8 +65,9 @@ const loopFailText = "same failure 3 times in a row"
 // summaries its overrun alarm reads as trouble. It is not configurable.
 const overrunFactor = 3
 
-// overrunMinSummaries is how many summaries carrying stage times must exist
-// before a stage can overrun: no history yet means no alarm.
+// overrunMinSummaries is how many summaries carrying real stage times — at
+// least one time above zero — must exist before a stage can overrun: no
+// history yet means no alarm.
 const overrunMinSummaries = 5
 
 // Alarm is one agent's alarm, as the floor's desk shows it, the header counts
@@ -157,8 +158,9 @@ type overrunEntry struct {
 // goroutine — the line's callback must never call back into the board. The
 // stage's clock starts at its first line on the story: a retry of the stage
 // does not restart it, and a line within it does not reset it. With no
-// history enough — fewer than five summaries carrying stage times, or none
-// for the stage — the stage runs unarmed and the alarm never raises. The
+// history enough — fewer than five summaries carrying real stage times, or
+// none above zero for the stage — the stage runs unarmed and the alarm never
+// raises. The
 // overrun alarm clears when the stage changes, when the story leaves in
 // progress (a story that has moved on is no longer running a stage), and
 // when the agent's lines move to another story. One agent can hold one alarm
@@ -605,18 +607,28 @@ func (a *Alarms) overrunFire(k alarmKey, e *overrunEntry) {
 }
 
 // overrunLimit answers how long a stage may run before its overrun alarm:
-// three times the median of the stage's lengths over the summaries that
-// carry stage times. ok is false with fewer than overrunMinSummaries such
-// summaries, or none for the stage: no history enough, no alarm.
+// three times the median of the stage's lengths above zero over the summaries
+// that carry real stage times. A stage time of zero or less is no time: it is
+// left out of the median, and a summary counts towards overrunMinSummaries
+// only when at least one of its stages has a time above zero. ok is false with
+// fewer than overrunMinSummaries such summaries, or no time above zero for
+// the stage: no history enough, no alarm.
 func overrunLimit(summaries []map[string]time.Duration, stage string) (time.Duration, bool) {
 	counted := 0
 	var ds []time.Duration
 	for _, m := range summaries {
-		if len(m) == 0 {
-			continue // a summary without stage times is skipped
+		real := false
+		for _, d := range m {
+			if d > 0 {
+				real = true
+				break
+			}
+		}
+		if !real {
+			continue // a summary without real stage times is skipped
 		}
 		counted++
-		if d, ok := m[stage]; ok {
+		if d, ok := m[stage]; ok && d > 0 {
 			ds = append(ds, d)
 		}
 	}
