@@ -893,7 +893,9 @@ running unless it is the newest attempt, has no end, has been heard from in
 the last two minutes, and its program is connected and not paused. Otherwise
 the status line says what is so: nothing heard, contact lost, paused, waiting
 for your answer (with the question's buttons), on hold, checks failed, or the
-pull request waiting. When the size limit has dropped lines the panel says the
+pull request waiting. Failed checks ask nothing of the person while the program
+is connected and not paused, since its job list tells it of them; otherwise the
+panel needs you and says nobody is fixing it. When the size limit has dropped lines the panel says the
 history is incomplete and shows no start time; a story whose lines cannot be
 read says so and the rest of the page loads. A completed story's lines are
 removed, so its page says only that it merged or closed. With no run the floor

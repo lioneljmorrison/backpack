@@ -230,8 +230,19 @@ func buildRun(in runInput) (runView, time.Time) {
 		case open && !silent && in.connected && in.pause == nil:
 			work()
 		case s.ChecksFailed != "":
-			v.Now, v.Detail = "GitHub's checks failed", s.ChecksFailed
-			needs("Needs you")
+			// The program's job list carries the failure to it, so only one
+			// that cannot act on it leaves it to the person.
+			v.Now, v.Detail = "GitHub's checks failed", strings.TrimSuffix(s.ChecksFailed, ".")+". "
+			switch {
+			case !in.connected:
+				v.Detail += in.actor + " is not connected, so nobody is fixing it."
+				needs("Needs you")
+			case in.pause != nil:
+				v.Detail += in.actor + " is paused, so nobody is fixing it."
+				needs("Needs you")
+			default:
+				v.Detail += in.actor + " has been told and can send it back for a fix."
+			}
 		default:
 			v.Now = "In review, waiting to be merged"
 			if s.PRURL != "" {
@@ -284,7 +295,7 @@ func buildRun(in runInput) (runView, time.Time) {
 		case i < at:
 			class = "done"
 		case i == at && idle:
-		case i == at && v.Tone != "calm":
+		case i == at && (v.Tone != "calm" || s.Status == board.InReview && s.ChecksFailed != "" && !working):
 			// Stopped or gone quiet: the step it stopped at, not one running.
 			class = "ask"
 		case i == at:
@@ -527,7 +538,8 @@ func (s *site) runs(open []openWorkspace, now time.Time) (runsView, error) {
 				out.next = next
 			}
 			// A question is counted above and a paused program once.
-			if v.NeedsYou && v.Question == nil && !(st.Status == board.InProgress && paused[st.TakenBy]) {
+			counted := st.Status == board.InProgress && paused[st.TakenBy] || st.Status == board.InReview && paused[st.MovedBy]
+			if v.NeedsYou && v.Question == nil && !counted {
 				others++
 			}
 		}

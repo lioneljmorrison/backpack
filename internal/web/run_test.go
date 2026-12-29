@@ -316,8 +316,9 @@ func TestARunInReviewWaitsForGitHub(t *testing.T) {
 	}
 }
 
-// A failed check run shows in the panel.
-func TestARunWhoseChecksFailedNeedsYou(t *testing.T) {
+// failedChecks is a story in review whose GitHub checks failed.
+func failedChecks(t *testing.T) (runSiteFixture, string) {
+	t.Helper()
 	f := runSite(t)
 	must[board.Branch](t)(f.b.AddBranch("demo", "tester", board.Branch{Name: "dev", Into: "main"}))
 	id := heldStoryIn(t, f.b, "demo", "Export a board")
@@ -333,9 +334,45 @@ func TestARunWhoseChecksFailedNeedsYou(t *testing.T) {
 	if err != nil || len(ids) != 1 {
 		t.Fatal(ids, err)
 	}
-	p := panel(t, f.page(t, "/", id, time.Minute), id)
-	says(t, "the panel", p, "GitHub's checks failed", "unit tests", "Needs you")
-	neverSays(t, "the panel", p, "Nothing needs you", "waiting for GitHub")
+	return f, id
+}
+
+// A connected program is told of failed checks and fixes them itself, so they
+// ask nothing of the person, though the bar does not read as progress.
+func TestFailedChecksTheProgramWasToldOfNeedNobody(t *testing.T) {
+	f, id := failedChecks(t)
+	page := f.page(t, "/", id, time.Minute)
+	p := panel(t, page, id)
+	says(t, "the panel", p, "GitHub's checks failed", "unit tests", "Nothing needs you", "prog has been told and can send it back for a fix.")
+	neverSays(t, "the panel", p, "Needs you", "waiting for GitHub", "nobody is fixing it")
+	says(t, "the heading", page, "1 story running, nothing needs you")
+	barStopped(t, p)
+}
+
+// With the program gone or paused nobody is fixing failed checks.
+func TestFailedChecksNobodyIsFixingNeedYou(t *testing.T) {
+	for name, c := range map[string]struct {
+		stop func(t *testing.T, f runSiteFixture)
+		says string
+	}{
+		"disconnected": {func(_ *testing.T, f runSiteFixture) { f.gone() }, "prog is not connected, so nobody is fixing it."},
+		"paused": {func(t *testing.T, f runSiteFixture) {
+			if err := f.b.SetPause("prog", []board.PauseProblem{{Text: "No disk left", Fix: "Free some space"}}); err != nil {
+				t.Fatal(err)
+			}
+		}, "prog is paused, so nobody is fixing it."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, id := failedChecks(t)
+			c.stop(t, f)
+			page := f.page(t, "/", id, time.Minute)
+			p := panel(t, page, id)
+			says(t, "the panel", p, "GitHub's checks failed", "unit tests", "Needs you", c.says)
+			neverSays(t, "the panel", p, "Nothing needs you", "has been told")
+			says(t, "the heading", page, "1 story running, 1 needs you")
+			barStopped(t, p)
+		})
+	}
 }
 
 // A story taken back leaves the floor, and its page says where it is.
