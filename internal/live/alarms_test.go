@@ -88,7 +88,8 @@ func TestAnAgentSilentOnAnInProgressStoryAlarmsAfterTwoMinutes(t *testing.T) {
 		want := Alarm{
 			Kind: AlarmKindSilent, Actor: "prog", AgentID: "a1",
 			Workspace: "demo", Story: "S-1",
-			Since: "2026-12-15T10:00:00Z", Text: "no line for 2 minutes",
+			Since: "2026-12-15T10:00:00Z",
+			Text:  "The a1 has gone quiet while working on S-1: nothing for over 2 minutes. Nothing for you to do unless it lasts.",
 		}
 		if got := n.raised[0]; got != want {
 			t.Fatalf("raised %+v, want %+v", got, want)

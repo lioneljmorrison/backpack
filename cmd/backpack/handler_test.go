@@ -82,7 +82,7 @@ func TestTheServersHandlerGivesThePagesTheAlarms(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	page := w.Body.String()
-	if !strings.Contains(page, `class="desk-alarm"`) || !strings.Contains(page, "no line for 2 minutes") {
+	if !strings.Contains(page, `class="desk-alarm"`) || !strings.Contains(page, "has gone quiet") {
 		t.Fatalf("the reloaded floor shows no alarm; body %s", page)
 	}
 	if !strings.Contains(page, `<strong class="n-alarm">1</strong>`) {

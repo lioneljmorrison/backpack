@@ -638,37 +638,14 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
 }
 .desk-story .ws { font-size: 11px; color: var(--accent); }
 .desk-story .story { color: var(--story); }
-/* The stage bar: seven segments and where the agent stands on them, a check
-   or a cross over each finished stage — with the stage's time or its
-   failure's reason on hover — and the stage text with the current stage's
-   time under. */
-.stage { display: flex; flex-direction: column; gap: 5px; }
-.segs { display: flex; gap: 3px; padding-top: 12px; }
-.st { flex: 1; height: 4px; border-radius: 2px; background: var(--track); position: relative; }
-.st.done, .st.merged { background: var(--teal); }
-.st.now { background: var(--accent); }
-/* The check or a cross sits over its stage as a glyph in the theme's own
-   green or red; the step's words ride as the segment's title. */
-.segs .mark {
-  position: absolute;
-  left: 50%;
-  top: -12px;
-  transform: translateX(-50%);
-  font-size: 10px;
-  line-height: 1;
-  font-style: normal;
-}
-.segs .mark-ok::before { content: "\2713"; color: var(--good); }
-.segs .mark-bad::before { content: "\2715"; color: var(--bad); }
-.stage-meta { display: flex; gap: 6px; }
-.stage-text { font-size: 11px; color: var(--muted); }
-.elapsed { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* The job on a working desk, with the time on it; a resting desk's last
+   job is a small muted line in its place. */
+.desk-job { margin: 0; display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
+.desk-job .elapsed { flex: none; color: var(--muted); }
+.last-job { margin: 0; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
 /* The latest line, in a sunken box, cut at two lines, with a typing caret
    while the agent works. A result line carries a green check and a failure
    line a red cross, in the theme's own colours. */
-.linebox .mark { font-style: normal; font-size: 11px; margin-right: 4px; }
-.linebox .mark-ok::before { content: "\2713"; color: var(--good); }
-.linebox .mark-bad::before { content: "\2715"; color: var(--bad); }
 .linebox {
   margin: 0;
   background: var(--sunken);
@@ -699,7 +676,7 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
 @keyframes blink { 50% { opacity: 0; } }
 .heard { margin: 0; font-size: 11px; color: var(--faint); }
 /* The alarm on a desk: the agent has gone silent on a story in progress.
-   The alarm family's red, a line under "last heard". */
+   The alarm family's red, a line at the desk's foot. */
 .desk-alarm { margin: 0; font-size: 11px; font-weight: 600; color: var(--red); }
 .legend { margin: 12px 0 0; font-size: 12px; color: var(--faint); }
 

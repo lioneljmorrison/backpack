@@ -173,6 +173,8 @@ type Board struct {
 	// request handlers, read from the live feed and the pages.
 	heartbeatsMu sync.Mutex
 	heartbeats   map[heartbeatKey]Heartbeat
+	// heartbeatSeq counts the kept lines, under heartbeatsMu.
+	heartbeatSeq uint64
 }
 
 // New opens the board and brings every registered workspace's graph up to

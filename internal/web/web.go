@@ -126,7 +126,6 @@ var funcs = template.FuncMap{"hasPrefix": strings.HasPrefix,
 	// their outcomes from the story's recent lines.
 	"initials":    initials,
 	"agentColour": agentColour,
-	"stageText":   stageTextOf,
 	// The floor's waiting banner: text as one cut line, and a list
 	// joined for the options line.
 	"cut":  cutOneLine,

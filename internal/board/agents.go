@@ -34,6 +34,38 @@ type AgentState struct {
 	Text         string `json:"text,omitempty"`
 	At           string `json:"at,omitempty"`
 	Lines        int    `json:"lines,omitempty"`
+	// The agent's job, as its heartbeat keeps it (see Heartbeat). Asked is
+	// true when an open question waits on the story and this agent spoke
+	// last on it: the one that asked, whose desk says it waits although its
+	// job has ended.
+	Ended    bool   `json:"ended,omitempty"`
+	Failed   bool   `json:"failed,omitempty"`
+	Job      string `json:"job,omitempty"`
+	JobStart string `json:"job_start,omitempty"`
+	JobEnd   string `json:"job_end,omitempty"`
+	Asked    bool   `json:"asked,omitempty"`
+}
+
+// carry puts the heartbeat h, and what the story it holds says, on the
+// state. kept is every heartbeat, to tell which agent spoke last.
+func (st *AgentState) carry(h Heartbeat, facts map[string]map[string]storyFacts, kept map[heartbeatKey]Heartbeat) {
+	st.Workspace, st.Story, st.Stage, st.Try = h.Workspace, h.Story, h.Stage, h.Try
+	st.Text, st.At = h.Text, h.At
+	st.Ended, st.Failed, st.Job, st.JobStart, st.JobEnd = h.Ended, h.Failed, h.Job, h.JobStart, h.JobEnd
+	f, ok := facts[h.Workspace][h.Story]
+	if !ok {
+		return
+	}
+	st.StoryStatus, st.QuestionOpen, st.HoldReason = f.status, f.questionOpen, f.holdReason
+	if !f.questionOpen {
+		return
+	}
+	st.Asked = true
+	for _, o := range kept {
+		if o.Actor == h.Actor && o.Workspace == h.Workspace && o.Story == h.Story && o.seq > h.seq {
+			st.Asked = false
+		}
+	}
 }
 
 // OnAgents sets the function told about each agent state: one per agent of
@@ -127,11 +159,7 @@ func (b *Board) AgentStates() ([]AgentState, error) {
 			st := AgentState{Actor: p.Actor, AgentID: a.ID, Name: a.Name, Role: a.Role,
 				Model: a.Model, Colour: a.Colour, AnswersChat: a.AnswersChat}
 			if h, ok := kept[heartbeatKey{p.Actor, a.ID}]; ok {
-				st.Workspace, st.Story, st.Stage, st.Try = h.Workspace, h.Story, h.Stage, h.Try
-				st.Text, st.At = h.Text, h.At
-				if f, ok := facts[h.Workspace][h.Story]; ok {
-					st.StoryStatus, st.QuestionOpen, st.HoldReason = f.status, f.questionOpen, f.holdReason
-				}
+				st.carry(h, facts, kept)
 			}
 			out = append(out, st)
 		}
@@ -183,11 +211,7 @@ func (b *Board) announceHeartbeats(ws, id, actor string, roster []Agent, lines [
 			st.Name, st.Role, st.Model, st.Colour, st.AnswersChat = a.Name, a.Role, a.Model, a.Colour, a.AnswersChat
 		}
 		if h, ok := b.heartbeats[heartbeatKey{actor, aid}]; ok {
-			st.Workspace, st.Story, st.Stage, st.Try = h.Workspace, h.Story, h.Stage, h.Try
-			st.Text, st.At = h.Text, h.At
-			if f, ok := facts[h.Workspace][h.Story]; ok {
-				st.StoryStatus, st.QuestionOpen, st.HoldReason = f.status, f.questionOpen, f.holdReason
-			}
+			st.carry(h, facts, b.heartbeats)
 		}
 		b.onAgents(st)
 	}
@@ -235,11 +259,11 @@ func (b *Board) announceQuestion(ws string, s Story) {
 		if !found {
 			continue
 		}
-		out = append(out, AgentState{Actor: k.actor, AgentID: k.agent,
-			Name: a.Name, Role: a.Role, Model: a.Model, Colour: a.Colour, AnswersChat: a.AnswersChat,
-			Workspace: h.Workspace, Story: h.Story,
-			StoryStatus: s.Status, QuestionOpen: s.Question != nil && s.Question.State == QuestionOpen,
-			HoldReason: s.HoldReason, Stage: h.Stage, Try: h.Try, Text: h.Text, At: h.At})
+		st := AgentState{Actor: k.actor, AgentID: k.agent,
+			Name: a.Name, Role: a.Role, Model: a.Model, Colour: a.Colour, AnswersChat: a.AnswersChat}
+		st.carry(h, map[string]map[string]storyFacts{ws: {s.ID: {status: s.Status,
+			questionOpen: s.Question != nil && s.Question.State == QuestionOpen, holdReason: s.HoldReason}}}, b.heartbeats)
+		out = append(out, st)
 	}
 	slices.SortFunc(out, func(a, b AgentState) int {
 		if c := cmp.Compare(a.Actor, b.Actor); c != 0 {
@@ -279,11 +303,7 @@ func (b *Board) announceStaff(actor string, staff []Agent) {
 		st := AgentState{Actor: actor, AgentID: a.ID, Name: a.Name, Role: a.Role,
 			Model: a.Model, Colour: a.Colour, AnswersChat: a.AnswersChat}
 		if h, ok := kept[heartbeatKey{actor, a.ID}]; ok {
-			st.Workspace, st.Story, st.Stage, st.Try = h.Workspace, h.Story, h.Stage, h.Try
-			st.Text, st.At = h.Text, h.At
-			if f, ok := facts[h.Workspace][h.Story]; ok {
-				st.StoryStatus, st.QuestionOpen, st.HoldReason = f.status, f.questionOpen, f.holdReason
-			}
+			st.carry(h, facts, b.heartbeats)
 		}
 		b.onAgents(st)
 	}

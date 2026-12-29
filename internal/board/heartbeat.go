@@ -21,6 +21,17 @@ type Heartbeat struct {
 	Try       int    `json:"try,omitempty"`
 	Text      string `json:"text"`
 	At        string `json:"at"`
+	// Ended is true while the agent's last line is a result or a failure
+	// (see EndsJob), and Failed when that job's end was a failure. Job is
+	// what the job is, in plain words; JobStart is when it began, empty
+	// when the board cannot know; JobEnd is when it ended.
+	Ended    bool   `json:"ended,omitempty"`
+	Failed   bool   `json:"failed,omitempty"`
+	Job      string `json:"job,omitempty"`
+	JobStart string `json:"job_start,omitempty"`
+	JobEnd   string `json:"job_end,omitempty"`
+	// seq orders the kept lines across agents: the times are to the second.
+	seq uint64
 }
 
 // heartbeatKey is one program's agent: the heartbeat is kept per program and
@@ -51,22 +62,56 @@ func (b *Board) Heartbeats() []Heartbeat {
 // recordHeartbeats keeps every line of a kept batch as its agent's
 // heartbeat, in the batch's order, so an agent's last line of the batch is
 // the one it keeps. A line about a different story starts the stage and try
-// empty; a stage line sets them. The lines are the ones the board kept, with
-// their secrets already cut. The board is never touched: this is all the
-// heartbeat is.
+// empty; a stage line sets them; the job follows each line (see follow). The
+// lines are the ones the board kept, with their secrets already cut. The
+// board is never touched: this is all the heartbeat is.
 func (b *Board) recordHeartbeats(ws, id, actor string, lines []WorkLine, at string) {
 	b.heartbeatsMu.Lock()
 	defer b.heartbeatsMu.Unlock()
 	for _, l := range lines {
 		k := heartbeatKey{actor, l.AgentID}
-		h := b.heartbeats[k]
+		h, heard := b.heartbeats[k]
+		h.follow(id, l, heard, at)
 		h.Actor, h.AgentID, h.Workspace, h.Text, h.At = actor, l.AgentID, ws, l.Text, at
-		if h.Story != id {
-			h.Story, h.Stage, h.Try = id, "", 0
-		}
-		if l.Kind == "stage" {
-			h.Stage, h.Try = l.Stage, l.Try
-		}
+		b.heartbeatSeq++
+		h.seq = b.heartbeatSeq
 		b.heartbeats[k] = h
+	}
+}
+
+// follow moves the heartbeat on by one line about story id, kept at at. A job
+// starts with the first line after an end, with the first line on another
+// story, or with a stage line naming a new stage or try; its start is left
+// empty when none of those can be told, as for the first line heard since a
+// restart. An end after an end changes nothing but that a failure is
+// remembered.
+func (h *Heartbeat) follow(id string, l WorkLine, heard bool, at string) {
+	newStory := h.Story != id
+	newStage := l.Kind == "stage" && (newStory || l.Stage != h.Stage || l.Try != h.Try)
+	ends := EndsJob(l.Kind)
+	if newStory {
+		h.Story, h.Stage, h.Try = id, "", 0
+	}
+	if newStory || (!ends && (h.Ended || newStage)) {
+		h.Ended, h.Failed, h.Job, h.JobStart, h.JobEnd = false, false, "", "", ""
+		if (heard || newStage) && !ends {
+			h.JobStart = at
+		}
+	}
+	if l.Kind == "stage" {
+		h.Stage, h.Try = l.Stage, l.Try
+		h.Job = stageJobs[l.Stage]
+	}
+	if job := jobNamed(l); job != "" {
+		h.Job = job
+	}
+	if h.Job == "" {
+		h.Job = stageJobs[h.Stage]
+	}
+	if ends {
+		if !h.Ended {
+			h.Ended, h.JobEnd = true, at
+		}
+		h.Failed = h.Failed || l.Kind == "failure"
 	}
 }

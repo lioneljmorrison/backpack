@@ -77,7 +77,7 @@
       <span class="avatar">
         {{with agentColour $d.Colour}}<span class="initials" style="--agent: {{.}}">{{initials $d.Name}}</span>
         {{else}}<span class="initials">{{initials $d.Name}}</span>{{end}}
-        <span class="dot {{$d.Dot}}" title="{{$d.LastHeard}}"></span>
+        <span class="dot {{$d.Dot}}" title="{{$d.Chip}}"></span>
       </span>
       <span class="who">
         <strong>{{$d.Name}}</strong>
@@ -86,20 +86,19 @@
       <span class="chip {{$d.Dot}}">{{$d.Chip}}</span>
     </header>
     {{with $d.Model}}<span class="model">{{.}}</span>{{end}}
+    {{if $d.On}}
     <p class="desk-story">
-      {{if and $d.Story (not $d.Merged)}}
       {{with $d.Workspace}}<a class="ws" href="/w/{{.}}">{{$d.WorkspaceName}}</a>
       {{end}}<a class="story" href="/w/{{$d.Workspace}}/stories/{{$d.Story}}">{{$d.Story}} {{$d.StoryTitle}}</a>
-      {{else}}<span class="muted">Resting{{with $d.Workspace}} · {{$d.WorkspaceName}}{{end}}</span>{{end}}
     </p>
-    {{if $d.Story}}
-    <div class="stage">
-      <span class="segs">{{range $d.Steps}}<span class="st{{with .State}} {{.}}{{end}}"{{with .Title}} title="{{.}}"{{end}}>{{with .Outcome}}<i class="mark mark-{{.}}"></i>{{end}}</span>{{end}}</span>
-      <span class="stage-meta">{{with stageText $d.AgentState $d.Try}}<span class="stage-text">{{.}}</span>{{end}}{{range $d.Steps}}{{if .Elapsed}}<span class="elapsed" data-since="{{.Since}}">{{.Elapsed}}</span>{{end}}{{end}}</span>
-    </div>
+    <p class="desk-job"><span class="job">{{$d.Job}}</span>{{if $d.Since}}<span class="elapsed" data-since="{{$d.Since}}">{{$d.Elapsed}}</span>{{end}}</p>
+    <p class="linebox">{{with $d.Text}}<span class="line">{{.}}</span>{{end}}{{if eq $d.Dot "live"}}<span class="caret"></span>{{end}}</p>
+    {{with $d.Quiet}}<p class="heard">{{.}}</p>{{end}}
+    {{else if eq $d.Dot "never"}}
+    <p class="heard">Not heard from yet</p>
+    {{else}}
+    {{with $d.LastJob}}<p class="last-job">{{.}}</p>{{end}}
     {{end}}
-    <p class="linebox">{{with $d.LineMark}}<i class="mark mark-{{.}}"></i>{{end}}{{with $d.Text}}<span class="line">{{.}}</span>{{end}}{{if eq $d.Dot "live"}}<span class="caret"></span>{{end}}</p>
-    <p class="heard">{{$d.LastHeard}}</p>
     {{with $d.Alarm}}<p class="desk-alarm">{{.Text}}</p>{{end}}
   </article>
   {{end}}
@@ -109,12 +108,12 @@
 </div>
 <div class="shoulders">
 {{range $d := .Desks}}
-<section class="shoulder" data-agent="{{$d.AgentID}}" data-ws="{{$d.Workspace}}" data-story="{{$d.Story}}" hidden>
+<section class="shoulder" data-agent="{{$d.AgentID}}" data-ws="{{if $d.On}}{{$d.Workspace}}{{end}}" data-story="{{if $d.On}}{{$d.Story}}{{end}}" hidden>
   <header class="shoulder-head">
     <span class="avatar">
       {{with agentColour $d.Colour}}<span class="initials" style="--agent: {{.}}">{{initials $d.Name}}</span>
       {{else}}<span class="initials">{{initials $d.Name}}</span>{{end}}
-      <span class="dot {{$d.Dot}}" title="{{$d.LastHeard}}"></span>
+      <span class="dot {{$d.Dot}}" title="{{$d.Chip}}"></span>
     </span>
     <span class="who">
       <span class="who-line"><strong>{{$d.Name}}</strong> <span class="muted">· {{$d.Role}}</span></span>
@@ -123,17 +122,12 @@
     <span class="chip {{$d.Dot}}">{{$d.Chip}}</span>
     <button type="button" class="shoulder-close" aria-label="Close the panel">Close</button>
   </header>
-  {{if $d.Story}}
+  {{if $d.On}}
   <p class="shoulder-story">
     {{with $d.Workspace}}<a class="ws" href="/w/{{.}}">{{$d.WorkspaceName}}</a> · {{end}}<a class="story" href="/w/{{$d.Workspace}}/stories/{{$d.Story}}">{{$d.Story}} {{$d.StoryTitle}}</a>
   </p>
-  <div class="stage">
-    <span class="segs">{{range $d.Steps}}<span class="st{{with .State}} {{.}}{{end}}"{{with .Title}} title="{{.}}"{{end}}>{{with .Outcome}}<i class="mark mark-{{.}}"></i>{{end}}</span>{{end}}</span>
-    <span class="stage-meta">{{with stageText $d.AgentState $d.Try}}<span class="stage-text">{{.}}</span>{{end}}{{range $d.Steps}}{{if .Elapsed}}<span class="elapsed" data-since="{{.Since}}">{{.Elapsed}}</span>{{end}}{{end}}</span>
-  </div>
-  {{if $d.Merged}}
-  <p class="shoulder-done">This story is done.</p>
-  {{else if $d.Lines}}
+  <p class="desk-job"><span class="job">{{$d.Job}}</span>{{if $d.Since}}<span class="elapsed" data-since="{{$d.Since}}">{{$d.Elapsed}}</span>{{end}}</p>
+  {{if $d.Lines}}
   <div class="shoulder-lines">
     {{range $l := $d.Lines}}<p class="wl"><span class="wl-at">{{when $l.At}}</span><span class="wl-line wl-{{$l.Kind}}">{{$l.Text}}</span></p>
     {{end}}
@@ -163,27 +157,27 @@
   {{end}}
   {{end}}
   <div class="shoulder-controls">
-    {{if $d.Taken}}
-    <form method="post" action="/w/{{$d.Workspace}}/stories/{{$d.Story}}/status">
+    {{if and $d.On $d.Taken}}
+    <form class="shoulder-form" method="post" action="/w/{{$d.Workspace}}/stories/{{$d.Story}}/status">
       <input type="hidden" name="to" value="backlog">
       <button type="submit">Take back</button>
     </form>
-    <form method="post" action="/w/{{$d.Workspace}}/stories/{{$d.Story}}/instruction">
+    <form class="shoulder-form" method="post" action="/w/{{$d.Workspace}}/stories/{{$d.Story}}/instruction">
       <input type="text" name="text" maxlength="1000" placeholder="Nudge the agent">
       <button type="submit" name="kind" value="nudge">Nudge</button>
     </form>
-    <form method="post" action="/w/{{$d.Workspace}}/stories/{{$d.Story}}/instruction">
+    <form class="shoulder-form" method="post" action="/w/{{$d.Workspace}}/stories/{{$d.Story}}/instruction">
       <button type="submit" name="kind" value="pause">Pause</button>
     </form>
-    <form method="post" action="/w/{{$d.Workspace}}/stories/{{$d.Story}}/instruction">
+    <form class="shoulder-form" method="post" action="/w/{{$d.Workspace}}/stories/{{$d.Story}}/instruction">
       <button type="submit" name="kind" value="resume">Resume</button>
     </form>
-    <form method="post" action="/w/{{$d.Workspace}}/stories/{{$d.Story}}/instruction">
+    <form class="shoulder-form" method="post" action="/w/{{$d.Workspace}}/stories/{{$d.Story}}/instruction">
       <input type="text" name="agent" placeholder="Agent">
       <button type="submit" name="kind" value="reassign">Reassign</button>
     </form>
     {{end}}
-    <span class="heard">{{$d.LastHeard}}</span>
+    <span class="heard">{{if eq $d.Dot "never"}}Not heard from yet{{else}}{{$d.Quiet}}{{end}}</span>
   </div>
 </section>
 {{end}}

@@ -335,6 +335,8 @@ func serve(cfg config) error {
 		hub.PublishAlarm(al)
 		tg.AlarmCleared(al)
 	}, live.SilentAfter, b.CompletedStageTimes)
+	// The silence alarm names the agent and its job as the floor does.
+	alarms.Describe(b.AgentJob)
 	// An alarm when free capacity sits idle: a source that is open and free
 	// while no agent holds a story, with work waiting to be built somewhere,
 	// for 5 minutes raises an alarm per source. It rides the same callbacks

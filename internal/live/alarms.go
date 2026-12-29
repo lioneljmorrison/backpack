@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -38,8 +39,20 @@ const AlarmKindOverrun = "overrun"
 // tracker, and keys on the source rather than an agent.
 const AlarmKindIdle = "idle"
 
-// silentText is what the alarm says on the desk.
-const silentText = "no line for 2 minutes"
+// silentText is what the alarm says, on the desk and in Telegram: who has
+// gone quiet, doing what, for how long, and whether to act. It names the
+// floor's two minutes (SilentAfter) as "over": the alarm is worded once, as it
+// is raised, while the desk goes on counting.
+func silentText(name, job, story string) string {
+	if !strings.HasPrefix(name, "The ") {
+		name = "The " + name
+	}
+	if job == "" {
+		job = "working on " + story
+	}
+	return name + " has gone quiet while " + job +
+		": nothing for over 2 minutes. Nothing for you to do unless it lasts."
+}
 
 // loopThreshold is how many tries at one stage, or how many of the same
 // failure in a row, raise the loop alarm. It is not configurable.
@@ -162,8 +175,14 @@ type Alarms struct {
 	// stageTimes answers the stage times of the workspace's recent completed
 	// stories' summaries, newest first; a read that fails is no history.
 	stageTimes func(ws string) ([]map[string]time.Duration, error)
+	// describe answers an agent's display name and the job it is on, for
+	// the alarm's words; see Describe.
+	describe func(actor, agent string) (name, job string)
 
-	mu          sync.Mutex
+	mu sync.Mutex
+	// ended holds the agents whose last line ended their job: no alarm of
+	// silence or of overrun stands on them.
+	ended       map[alarmKey]bool
 	timers      map[alarmKey]*alarmEntry
 	stageTimers map[alarmKey]*overrunEntry
 	alarms      map[raisedKey]Alarm
@@ -183,13 +202,21 @@ func NewAlarms(inProgress, inFlight func(ws, id string) bool, raise, clear func(
 	return &Alarms{inProgress: inProgress, inFlight: inFlight, raise: raise, clear: clear, after: after,
 		stageTimes: stageTimes,
 		timers:     map[alarmKey]*alarmEntry{}, stageTimers: map[alarmKey]*overrunEntry{},
-		alarms: map[raisedKey]Alarm{}, loops: map[alarmKey]*loopState{}}
+		alarms: map[raisedKey]Alarm{}, loops: map[alarmKey]*loopState{}, ended: map[alarmKey]bool{}}
 }
 
+// Describe sets how the tracker learns an agent's display name and the job it
+// is on, in plain words, for the silence alarm; an empty answer leaves the
+// agent's id and its story to speak. Set it before lines arrive. It is called
+// off the lines' callback, so it may read the board.
+func (a *Alarms) Describe(f func(actor, agent string) (name, job string)) { a.describe = f }
+
 // Lines tells the tracker about one accepted batch of work lines: every
-// agent the batch touched has its raised alarm cleared and its silence timer
-// reset — the silence begins at the agent's last line of the batch — and
-// each line is then run through the agent's loop count and its running
+// agent the batch touched has its raised silence alarm cleared, and the
+// agent's last line of the batch decides what follows. A line that ends the
+// job (board.EndsJob) stops the silence timer and clears a raised overrun
+// alarm: a finished agent is free, not silent. Any other restarts the timer,
+// the silence beginning at that line. Each line is then run through the agent's loop count and its running
 // stage's overrun clock. A line always names the story it is kept for, so an
 // agent with no story never alarms. The board is not read here: the line's
 // callback must never call back into the board, so a stage that starts has
@@ -199,13 +226,13 @@ func (a *Alarms) Lines(ws, id string, lines []board.WorkLine) {
 		return
 	}
 	order := []alarmKey{}
-	last := map[alarmKey]string{} // the agent's last line of the batch, in the batch's order
+	last := map[alarmKey]board.WorkLine{} // the agent's last line of the batch, in the batch's order
 	for _, l := range lines {
 		k := alarmKey{l.Actor, l.AgentID}
 		if _, ok := last[k]; !ok {
 			order = append(order, k)
 		}
-		last[k] = l.At
+		last[k] = l
 	}
 	for _, k := range order {
 		a.touch(k, ws, id, last[k])
@@ -313,30 +340,44 @@ func (a *Alarms) Close() {
 	}
 }
 
-// touch clears k's raised silence alarm, if any, and rears its silence
-// timer: the alarm clears because a line arrived, and the timer starts the
-// fresh two minutes at this line. A loop alarm is not the silence's to
-// clear: it clears on a stage change or the story moving on.
-func (a *Alarms) touch(k alarmKey, ws, story, since string) {
+// touch clears k's raised silence alarm, if any, because a line arrived, and
+// rears or stops its silence timer by that line: a line that ends the job
+// stops it and clears a raised overrun alarm, any other starts the fresh two
+// minutes. A loop alarm is not the silence's to clear: it clears on a stage
+// change or the story moving on, and a failure that ends a job still counts
+// towards it.
+func (a *Alarms) touch(k alarmKey, ws, story string, l board.WorkLine) {
 	a.mu.Lock()
 	if a.closed {
 		a.mu.Unlock()
 		return
 	}
-	sk := raisedKey{AlarmKindSilent, k.actor, k.agent, ""}
+	ends := board.EndsJob(l.Kind)
+	kinds := []string{AlarmKindSilent}
+	if ends {
+		kinds = append(kinds, AlarmKindOverrun)
+		a.ended[k] = true
+	} else {
+		delete(a.ended, k)
+	}
 	var cleared []Alarm
-	if al, ok := a.alarms[sk]; ok {
-		delete(a.alarms, sk)
-		al.Cleared = true
-		cleared = append(cleared, al)
+	for _, kind := range kinds {
+		rk := raisedKey{kind, k.actor, k.agent, ""}
+		if al, ok := a.alarms[rk]; ok {
+			delete(a.alarms, rk)
+			al.Cleared = true
+			cleared = append(cleared, al)
+		}
 	}
 	if e, ok := a.timers[k]; ok {
 		e.t.Stop()
 		delete(a.timers, k)
 	}
-	e := &alarmEntry{ws: ws, story: story, since: since}
-	e.t = time.AfterFunc(a.after, func() { a.fire(k, e) })
-	a.timers[k] = e
+	if !ends {
+		e := &alarmEntry{ws: ws, story: story, since: l.At}
+		e.t = time.AfterFunc(a.after, func() { a.fire(k, e) })
+		a.timers[k] = e
+	}
 	a.mu.Unlock()
 	for _, al := range cleared {
 		a.clear(al)
@@ -345,30 +386,37 @@ func (a *Alarms) touch(k alarmKey, ws, story, since string) {
 
 // fire raises k's alarm, if e is still k's timer and the story is still in
 // progress: one that was stopped as it fired, or replaced by a fresh line,
-// is stale and does nothing. The board is read without the lock.
+// is stale and does nothing. The board is read without the lock, and e stays
+// on record while it is, so a line that arrives meanwhile — a fresh one, or
+// the job's end — is seen afterwards.
 func (a *Alarms) fire(k alarmKey, e *alarmEntry) {
+	a.mu.Lock()
+	stale := a.closed || a.timers[k] != e
+	a.mu.Unlock()
+	if stale {
+		return
+	}
+
+	standing := a.inProgress(e.ws, e.story)
+	var name, job string
+	if standing && a.describe != nil {
+		name, job = a.describe(k.actor, k.agent)
+	}
+	if name == "" {
+		name = k.agent
+	}
 	a.mu.Lock()
 	if a.closed || a.timers[k] != e {
 		a.mu.Unlock()
-		return
+		return // a line arrived meanwhile: it speaks
 	}
 	delete(a.timers, k)
-	a.mu.Unlock()
-
-	if !a.inProgress(e.ws, e.story) {
+	if !standing {
+		a.mu.Unlock()
 		return // the story moved on: the silence is no longer an alarm
 	}
-	a.mu.Lock()
-	if a.closed {
-		a.mu.Unlock()
-		return
-	}
-	if _, running := a.timers[k]; running {
-		a.mu.Unlock()
-		return // a line arrived meanwhile: the fresh timer speaks
-	}
 	al := Alarm{Kind: AlarmKindSilent, Actor: k.actor, AgentID: k.agent,
-		Workspace: e.ws, Story: e.story, Since: e.since, Text: silentText}
+		Workspace: e.ws, Story: e.story, Since: e.since, Text: silentText(name, job, e.story)}
 	a.alarms[raisedKey{AlarmKindSilent, k.actor, k.agent, ""}] = al
 	a.mu.Unlock()
 	a.raise(al)
@@ -544,9 +592,9 @@ func (a *Alarms) overrunFire(k alarmKey, e *overrunEntry) {
 		return // the story moved on: the stage is no longer running
 	}
 	a.mu.Lock()
-	if a.closed || a.stageTimers[k] != e {
+	if a.closed || a.stageTimers[k] != e || a.ended[k] {
 		a.mu.Unlock()
-		return // a fresh stage arrived meanwhile: its own clock speaks
+		return // a fresh stage arrived, or the job ended: the agent is free
 	}
 	al := Alarm{Kind: AlarmKindOverrun, Actor: k.actor, AgentID: k.agent,
 		Workspace: e.ws, Story: e.story, Since: e.since,

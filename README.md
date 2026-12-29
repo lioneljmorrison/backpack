@@ -215,7 +215,10 @@ Telegram's servers.
 Open Backpack's address in a browser (`http://127.0.0.1:8780` locally) and
 paste a token from `make token ACTOR=<your name>`. The browser keeps it until
 you sign out or the token is revoked. The home page is the floor: a desk for
-every agent, showing the story it is on, its stage and its latest line.
+every agent. A desk shows a story only while the agent is working on it: the
+job in plain words, the time on it and its latest line. When the job ends (its
+last line is a result or a failure) the agent rests, keeping one line about
+what it did last, so with nothing running the whole floor is at rest.
 Every page shares one look — the HQ look: a near-black page, desk cards
 and one blue accent — whatever the system's light or dark setting is. The
 fonts are Inter, Space Grotesk and JetBrains Mono where installed, with a
@@ -223,8 +226,9 @@ system stack behind them, so a page renders the same on a machine that
 never reaches the internet. The desks update live from the company feed: a line
 lands on its desk without a reload, a change on the board re-reads the floor
 and refreshes the desks along with the header counts, and the dot turns amber
-two minutes after an agent's last line. An alarm shows when an agent goes silent on a story in
-progress: its desk carries it in red, the header counts it, and it clears
+two minutes into a running job's silence. An alarm shows when an agent goes
+silent part-way through a job on a story in progress: it names the agent and
+the job, its desk carries it in red, the header counts it, and it clears
 itself when a line arrives or the story moves on. Another shows when an
 agent loops — a third try at one stage, or the same failure three times in
 a row — and clears when the stage changes or the story moves on. A third shows when a stage
