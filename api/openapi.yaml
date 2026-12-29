@@ -2145,7 +2145,10 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "503":
-          description: Search is unavailable; the board itself is unaffected
+          description: >-
+            Search is unavailable, or the workspace's index is being rebuilt
+            and the search is worth trying again shortly; `error` says which.
+            The board itself is unaffected.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }

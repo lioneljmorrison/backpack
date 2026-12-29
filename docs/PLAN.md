@@ -1560,7 +1560,9 @@ un-hidden by attribute, and a transform-based slide would fight that.
   what is broken: at once after a failure, then when a save or a search shows
   Typesense answering, or after a wait that grows from 30 seconds to 10
   minutes. The wait exists only while something is broken, so nothing polls.
-  A repair that took long is given a longer pause before the next. An item or
+  Ten seconds always pass between two tries; while a whole index is still
+  broken, a try that took long is followed by a longer pause, never over 10
+  minutes, so a rebuild that keeps failing leaves room for other work. An item or
   workspace the board refuses (joined away, not there) is dropped. A restart
   rebuilds everything, so nothing is written down.
 - **Rebuilt at every start and on demand** (`backpack reindex`). A rebuild

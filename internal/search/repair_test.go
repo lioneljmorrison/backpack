@@ -254,3 +254,69 @@ func TestSearchDuringARebuildSaysItIsBeingRebuilt(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAnItemMissedDuringALongPassIsRepairedSoonAfterIt(t *testing.T) {
+	quiet(t, &bytes.Buffer{})
+	b, _, ts := newTarget(t)
+	workspace(t, b, "demo")
+	workspace(t, b, "early") // rebuilt before "late", which is held
+	workspace(t, b, "late")
+	addStory(t, b, "late", board.NewStory{Title: "Water plants"})
+	u, err := url.Parse(ts.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := httputil.NewSingleHostReverseProxy(u)
+	held, release, missed := make(chan struct{}, 10), make(chan struct{}), make(chan struct{}, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "late/documents/import"):
+			held <- struct{}{}
+			<-release
+		case strings.HasSuffix(r.URL.Path, "early/documents"):
+			select {
+			case missed <- struct{}{}: // the first one only
+				http.Error(w, "busy", http.StatusServiceUnavailable)
+				return
+			default:
+			}
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	x := search.New(srv.URL, ts.key, ts.prefix, b)
+	b.OnChange(x.Report)
+	run, stop := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { defer close(done); x.Run(run, brisk) }()
+	defer func() { stop(); <-done }()
+
+	wait(t, held, "the held import")
+	addStory(t, b, "early", board.NewStory{Title: "Print barcodes"})
+	time.Sleep(1500 * time.Millisecond)
+	close(release)
+	began := time.Now()
+	eventually(t, "the missed story is searchable", func() bool { return finds(x, "early", "barcodes", "Print barcodes") })
+	if took := time.Since(began); took > 2*time.Second {
+		t.Fatalf("the repair came %v after the pass, as if it had been the slow part", took)
+	}
+}
+
+func TestARepairOfOneItemStandsAsideForARebuild(t *testing.T) {
+	b, x, g := gated(t)
+	quiet(t, &bytes.Buffer{})
+	b.OnChange(nil)
+	addStory(t, b, "demo", board.NewStory{Title: "Print barcodes"})
+	done := rebuilding(t, x, g)
+	if err := x.RepairOne(ctx, board.Change{Workspace: "demo", Kind: board.KindStory, ID: "S-2"}); err != nil {
+		t.Fatal(err)
+	}
+	if n := x.Waiting("demo"); n != 1 {
+		t.Fatalf("%d changes wait for the rebuild, want the repaired one", n)
+	}
+	g.release <- struct{}{}
+	if err := wait(t, done, "the rebuild"); err != nil {
+		t.Fatal(err)
+	}
+	wantIDs(t, x, "demo", "barcodes", "S-2")
+}

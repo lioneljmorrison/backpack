@@ -17,8 +17,9 @@ type Limits struct {
 	// workspace.
 	Warm, Rebuild time.Duration
 	// Pause is the least time between a repair that left something broken and
-	// the next, whatever happens meanwhile. A repair that took long is given
-	// more, so a rebuild that keeps failing cannot run back to back.
+	// the next, whatever happens meanwhile. When a whole index is still broken
+	// a repair that took long is given more, up to Longest, so a rebuild that
+	// keeps failing cannot run back to back.
 	Pause time.Duration
 	// First is how long that next repair waits when nothing says Typesense
 	// answers again. Each one after waits twice as long, up to Longest.
@@ -59,8 +60,12 @@ func (x *Index) Run(ctx context.Context, l Limits) {
 			}
 			continue
 		}
+		pause := l.Pause
+		if x.wholeDamaged() {
+			pause = min(l.Pause+4*time.Since(began), l.Longest)
+		}
 		select {
-		case <-time.After(l.Pause + 4*time.Since(began)):
+		case <-time.After(pause):
 		case <-ctx.Done():
 			continue
 		}
@@ -101,7 +106,7 @@ func (x *Index) repair(ctx context.Context, l Limits) {
 			continue
 		}
 		for i, c := range d.changes {
-			if err := x.replay(ctx, c, x.Sync); errors.Is(err, ErrUnavailable) {
+			if err := x.repairOne(ctx, c); errors.Is(err, ErrUnavailable) {
 				for _, rest := range d.changes[i+1:] {
 					x.mark(rest, err)
 				}
@@ -110,6 +115,10 @@ func (x *Index) repair(ctx context.Context, l Limits) {
 		}
 	}
 }
+
+// repairOne updates one item's entry. It goes through Sync, which stands aside
+// for a rebuild of the workspace.
+func (x *Index) repairOne(ctx context.Context, c board.Change) error { return x.replay(ctx, c, x.Sync) }
 
 // repairAll loads the search model and rebuilds every workspace. Those that
 // fail are marked one by one, so only a failure to begin leaves everything
@@ -190,6 +199,21 @@ func (x *Index) damaged() bool {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	return x.anyBroken()
+}
+
+// wholeDamaged says whether a whole index is broken, not just items in one.
+func (x *Index) wholeDamaged() bool {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.all {
+		return true
+	}
+	for _, d := range x.broken {
+		if d.whole {
+			return true
+		}
+	}
+	return false
 }
 
 func (x *Index) allBroken() bool {
