@@ -96,7 +96,8 @@ change still saves, and Backpack repairs search by itself once Typesense
 answers again: a missed item is updated on its own, and a workspace is rebuilt
 only when its index is missing or its rebuild failed. `make reindex` is there
 for doubt; it is safe at any time, as the running service does the work. A
-join rebuilds the new workspace's index itself and drops the old ones.
+join asks the running service to rebuild the new workspace's index, and does
+it itself only when none runs, before dropping the old ones.
 
 Backpack keeps attachments (images and markdown files on a story, idea or
 phase) in its own Docker volume, `backpack-files`, mounted at `/data/files`

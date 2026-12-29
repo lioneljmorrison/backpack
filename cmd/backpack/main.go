@@ -183,19 +183,29 @@ func join(cfg config, args []string, out, errOut io.Writer) int {
 }
 
 // reindexJoined makes the new workspace searchable and drops the sources'
-// indexes, and answers the line the join prints about it. The board change
-// has stood by now, so a search failure never fails the join: it answers the
-// reindex hint instead. Only the sources' own collections are dropped, and
-// only after the new one was built.
+// indexes, and answers the line the join prints about it. A running service
+// rebuilds the new workspace's index so its searches and repairs never collide
+// with the join; only when no service runs does the join rebuild in this
+// process. The board change has stood by now, so a search failure never fails
+// the join: it answers the reindex hint instead. Only the sources' own
+// collections are dropped, and only after the new one was built.
 func reindexJoined(cfg config, b *board.Board, plan board.JoinPlan, errOut io.Writer) string {
 	const hint = "search: run make reindex\n"
 	x := search.New(cfg.TypesenseURL, cfg.TypesenseKey, cfg.CollectionPrefix, b)
-	ctx, cancel := context.WithTimeout(context.Background(), rebuildTimeout)
-	defer cancel()
-	if err := x.Rebuild(ctx, plan.Request.Into); err != nil {
+	_, err := askService(cfg, plan.Request.Into)
+	if errors.Is(err, errNoService) {
+		ctx, cancel := context.WithTimeout(context.Background(), rebuildTimeout)
+		err = x.Rebuild(ctx, plan.Request.Into)
+		cancel()
+	}
+	if err != nil {
 		fmt.Fprintf(errOut, "backpack: search was not rebuilt: %v\n", err)
 		return hint
 	}
+	// The service has its own limit for the rebuild, so the drops get a fresh
+	// one that starts only after the rebuild has ended.
+	ctx, cancel := context.WithTimeout(context.Background(), rebuildTimeout)
+	defer cancel()
 	var dropped []string
 	for _, s := range plan.Sources {
 		if err := x.Drop(ctx, s.Slug); err != nil {
