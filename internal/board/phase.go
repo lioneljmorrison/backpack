@@ -315,7 +315,7 @@ func phases(g *falkordb.Graph, n int) ([]Phase, error) {
 			UpdatedBy: str(r, "updated_by"), UpdatedAt: str(r, "updated_at"), Goals: []Goal{},
 			StoriesTotal: num(r, "total"), StoriesComplete: num(r, "done"),
 			Closed: str(r, "closed_at") != "", ClosedBy: str(r, "closed_by"), ClosedAt: str(r, "closed_at"),
-			Attachments: attachmentRefs(maps(r, "attachments"))}
+			Attachments: attachmentRefs(recordMaps(r, "attachments"))}
 		if str(r, "approved_at") != "" {
 			p.Approval = &Approval{By: str(r, "approved_by"), At: str(r, "approved_at"),
 				Limit: num(r, "follow_up_limit"), FollowUps: num(r, "follow_ups")}

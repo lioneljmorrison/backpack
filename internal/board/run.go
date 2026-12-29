@@ -39,6 +39,14 @@ type Attempt struct {
 	// work is true once it has a line of its own beyond the opening of a stage
 	// and its closing.
 	work bool
+	// stageFailed marks the failure added for a stage whose work other agents
+	// did: its Start and End are the failure's own moment, while the summary
+	// times it from stageStart.
+	stageFailed bool
+	// stageStart is the time of this agent's latest stage line, for the
+	// summary's time on the failure stageFailed marks. It is empty when no
+	// stage line of this agent was kept.
+	stageStart string
 }
 
 // RunHistory is a story's run as its kept lines tell it.
@@ -126,8 +134,12 @@ func WalkRun(lines []WorkLine, complete bool) RunHistory {
 	var rows []*Attempt
 	beats := map[heartbeatKey]*Heartbeat{}
 	current := map[heartbeatKey]*Attempt{}
+	stageAt := map[heartbeatKey]string{} // each agent's latest stage line
 	for _, l := range lines {
 		k := heartbeatKey{l.Actor, l.AgentID}
+		if l.Kind == "stage" {
+			stageAt[k] = l.At
+		}
 		beat, heard := beats[k]
 		if !heard {
 			beat = &Heartbeat{}
@@ -171,7 +183,8 @@ func WalkRun(lines []WorkLine, complete bool) RunHistory {
 				return r.Outcome == AttemptFailed || r.Outcome == AttemptStopped
 			}) {
 				rows = append(rows, &Attempt{Actor: l.Actor, AgentID: l.AgentID, Job: stageJobs[beat.Stage],
-					Start: l.At, End: l.At, Outcome: AttemptFailed, Reason: l.Text, work: true})
+					Start: l.At, End: l.At, Outcome: AttemptFailed, Reason: l.Text, work: true,
+					stageFailed: true, stageStart: stageAt[k]})
 			}
 			continue
 		}

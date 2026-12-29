@@ -145,27 +145,27 @@ func (b *Board) Context(ws, id string) (StoryContext, error) {
 	}
 	r := res.Record()
 	c := StoryContext{ID: str(r, "id"), Title: str(r, "title"), Status: str(r, "status"),
-		DependsOn: links(maps(r, "deps")), DependedOnBy: links(maps(r, "users")),
+		DependsOn: links(recordMaps(r, "deps")), DependedOnBy: links(recordMaps(r, "users")),
 		Found: []ContextStory{}, Bugs: []ContextBug{}}
 	if n := num(r, "number"); n != 0 {
 		c.Phase = &ContextPhase{Number: n, Title: str(r, "phase_title"), Goals: []ContextGoal{}}
-		for _, m := range maps(r, "goals") {
+		for _, m := range recordMaps(r, "goals") {
 			c.Phase.Goals = append(c.Phase.Goals, ContextGoal{ID: field(m, "id"), Text: field(m, "text"), Met: m["met"] == true})
 		}
 		slices.SortFunc(c.Phase.Goals, func(a, b ContextGoal) int { return seq(a.ID) - seq(b.ID) })
 	}
-	if ms := maps(r, "ideas"); len(ms) > 0 {
+	if ms := recordMaps(r, "ideas"); len(ms) > 0 {
 		slices.SortFunc(ms, func(a, b map[string]any) int { return seq(field(a, "id")) - seq(field(b, "id")) })
 		c.Idea = &ContextIdea{ID: field(ms[0], "id"), Title: field(ms[0], "title")}
 	}
-	if ms := maps(r, "foundIn"); len(ms) > 0 {
+	if ms := recordMaps(r, "foundIn"); len(ms) > 0 {
 		c.FoundIn = &ContextStory{ID: field(ms[0], "id"), Title: field(ms[0], "title"), Status: field(ms[0], "status")}
 	}
-	for _, m := range maps(r, "found") {
+	for _, m := range recordMaps(r, "found") {
 		c.Found = append(c.Found, ContextStory{ID: field(m, "id"), Title: field(m, "title"), Status: field(m, "status")})
 	}
 	slices.SortFunc(c.Found, func(a, b ContextStory) int { return seq(a.ID) - seq(b.ID) })
-	for _, m := range maps(r, "bugs") {
+	for _, m := range recordMaps(r, "bugs") {
 		c.Bugs = append(c.Bugs, ContextBug{ID: field(m, "id"), Title: field(m, "title"), Status: field(m, "status"), FoundIn: field(m, "found_in")})
 	}
 	// Read apart from the neighbourhood: the query above is long enough.
@@ -183,8 +183,8 @@ func (b *Board) Context(ws, id string) (StoryContext, error) {
 	return c, nil
 }
 
-// maps reads a column holding a list of maps.
-func maps(r *falkordb.Record, key string) []map[string]any {
+// recordMaps reads a column holding a list of maps.
+func recordMaps(r *falkordb.Record, key string) []map[string]any {
 	v, _ := r.Get(key)
 	list, _ := v.([]any)
 	out := make([]map[string]any, 0, len(list))
