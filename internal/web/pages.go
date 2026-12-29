@@ -197,6 +197,10 @@ type storyData struct {
 	Titles map[string]string
 	// Phases are the workspace's phases, for the phase picker.
 	Phases []board.Phase
+	// Run is the story's run panel, nil when it has none, and Watch whether
+	// the page listens for it to change.
+	Run   *runView
+	Watch bool
 }
 
 func (s *site) storyPage(w http.ResponseWriter, r *http.Request) {
@@ -236,6 +240,11 @@ func (s *site) storyPage(w http.ResponseWriter, r *http.Request) {
 	for _, st := range all {
 		d.Titles[st.ID] = st.Title
 	}
+	if d.Run, _, err = s.storyRun(*ws, d.Story, worked(d.Log), deskNow(r)); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	d.Watch = d.Story.Status == board.InProgress || d.Story.Status == board.InReview || d.Story.Status == board.OnHold
 	s.render(w, r, http.StatusOK, "story", page{Title: d.Story.ID + " " + d.Story.Title, WS: ws, Nav: "board", Live: "story branch", Data: d})
 }
 

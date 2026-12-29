@@ -82,7 +82,7 @@ func TestAFinishedAgentLetsGoAndRests(t *testing.T) {
 	for _, after := range []time.Duration{0, time.Hour} {
 		p := page(after)
 		desk := deskOf(t, p, "a1")
-		wantIn(t, "the resting desk", desk, `class="dot resting"`, `class="chip resting"`, ">Resting<")
+		wantIn(t, "the resting desk", desk, `class="dot resting"`, `class="chip resting"`, ">Free<")
 		if !regexp.MustCompile(`<p class="last-job">Last: built ` + id + `, 0 s, at \d\d:\d\d</p>`).MatchString(desk) {
 			t.Fatalf("the desk does not say what it did last; desk %s", desk)
 		}
@@ -99,7 +99,7 @@ func TestAFinishedAgentLetsGoAndRests(t *testing.T) {
 func TestAFailedJobSaysWhereTheReasonIs(t *testing.T) {
 	page, _, id := postedAt(t, buildStage, `{"agent_id":"a1","kind":"failure","text":"The job was interrupted"}`)
 	desk := deskOf(t, page(time.Second), "a1")
-	wantIn(t, "the failed desk", desk, "Last: failed while building the change on "+id, "The reason is on the story", ">Resting<")
+	wantIn(t, "the failed desk", desk, "Last: failed while building the change on "+id, "The reason is on the story", ">Free<")
 }
 
 // The planner's second end leaves it at rest while the checker works.
@@ -110,7 +110,7 @@ func TestThePlannerRestsWhileTheCheckerWorks(t *testing.T) {
 		`{"agent_id":"a2","kind":"step","text":"claude is running the check_tests job on some-model"}`,
 		`{"agent_id":"a1","kind":"result","text":"Planning the story, try 1 finished"}`)
 	p := page(time.Second)
-	wantIn(t, "the planner", deskOf(t, p, "a1"), ">Resting<", "Last: planned "+id)
+	wantIn(t, "the planner", deskOf(t, p, "a1"), ">Free<", "Last: planned "+id)
 	wantIn(t, "the checker", deskOf(t, p, "a2"), ">Working<", `<span class="job">Checking the tests</span>`)
 	wantIn(t, "the header", p, `<strong class="n-at">1</strong>`)
 }
@@ -127,7 +127,7 @@ func TestOnlyTheAskersDeskWaitsForTheAnswer(t *testing.T) {
 	p := page(time.Hour)
 	wantIn(t, "the asker", deskOf(t, p, "a1"), `class="dot silent"`, ">Waiting for your answer<", id+" Watched")
 	wantNotIn(t, "the asker", deskOf(t, p, "a1"), "Nothing heard", "data-since")
-	wantIn(t, "the other", deskOf(t, p, "a2"), ">Resting<")
+	wantIn(t, "the other", deskOf(t, p, "a2"), ">Free<")
 }
 
 // A story that goes back to the backlog has no job running on it: nothing
@@ -138,6 +138,6 @@ func TestADeskWhoseStoryWentBackRests(t *testing.T) {
 		t.Fatal(err)
 	}
 	desk := deskOf(t, page(time.Hour), "a1")
-	wantIn(t, "the desk", desk, ">Resting<")
+	wantIn(t, "the desk", desk, ">Free<")
 	wantNotIn(t, "the desk", desk, "Watched", "Last:")
 }

@@ -33,6 +33,20 @@ type Programs struct {
 	conns  map[key]int
 	timers map[key]*entry
 	closed bool
+	// change is told of a program whose connections in a workspace opened
+	// or all closed.
+	change func(program string)
+}
+
+// OnChange sets the function told when a program connects to a workspace or
+// its last connection there closes. It is called without the tracker's lock,
+// so it may ask Connected. Set it before the tracker is shared.
+func (p *Programs) OnChange(f func(program string)) { p.change = f }
+
+func (p *Programs) changed(program string) {
+	if p.change != nil {
+		p.change(program)
+	}
 }
 
 // NewPrograms returns a tracker that calls giveBack for a program that has
@@ -49,17 +63,26 @@ func NewPrograms(giveBack func(ws, program string) error, after time.Duration) *
 func (p *Programs) Connect(ws, program string) (done func()) {
 	k := key{ws, program}
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	p.conns[k]++
+	first := p.conns[k] == 1
 	p.cancel(k)
+	p.mu.Unlock()
+	if first {
+		p.changed(program)
+	}
 	var once sync.Once
 	return func() {
 		once.Do(func() {
 			p.mu.Lock()
-			defer p.mu.Unlock()
-			if p.conns[k]--; p.conns[k] <= 0 {
+			p.conns[k]--
+			gone := p.conns[k] <= 0
+			if gone {
 				delete(p.conns, k)
 				p.arm(k)
+			}
+			p.mu.Unlock()
+			if gone {
+				p.changed(program)
 			}
 		})
 	}

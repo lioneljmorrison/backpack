@@ -80,6 +80,8 @@ func writeLinesJSON(w http.ResponseWriter, status int, v any) {
 // the hub and reconnects to catch up from there. The stream ends when the
 // page goes away, its token is revoked, or it is dropped; a story that
 // completes simply hears no more lines, none being accepted for it.
+// The story's page asks with ?run=1: it is also sent its run panel as the
+// server renders it (run), and no lines.
 func (s *site) storyLines(w http.ResponseWriter, r *http.Request) {
 	ws, err := s.workspace(r.PathValue("ws"))
 	if err != nil {
@@ -113,6 +115,23 @@ func (s *site) storyLines(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	rc.Flush()
 
+	panel := &pusher{}
+	var pauses <-chan string
+	sendRun := func() {
+		if data := panel.data(); data != nil {
+			fmt.Fprintf(w, "event: run\ndata: %s\n\n", data)
+		}
+	}
+	watching := r.URL.Query().Has("run")
+	if watching {
+		ch, stopPauses := s.live.SubscribePauses()
+		defer stopPauses()
+		pauses = ch
+		panel.render = func(now time.Time) ([]byte, time.Time, error) { return s.storyPush(*ws, id, now) }
+		sendRun()
+		rc.Flush()
+	}
+
 	ping := time.NewTicker(pingEvery)
 	defer ping.Stop()
 	for {
@@ -123,6 +142,10 @@ func (s *site) storyLines(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return // dropped or shut down: the page reconnects
 			}
+			if watching {
+				panel.changed()
+				continue
+			}
 			for _, l := range batch {
 				data, _ := json.Marshal(l)
 				fmt.Fprintf(w, "event: line\ndata: %s\n\n", data)
@@ -131,7 +154,10 @@ func (s *site) storyLines(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return // dropped or shut down: the page reconnects
 			}
-			if c.Kind != board.KindStory || c.ID != id {
+			if c.Kind == board.KindStory && c.ID == id {
+				panel.changed()
+			}
+			if watching || c.Kind != board.KindStory || c.ID != id {
 				continue // not this story's change
 			}
 			v, err := s.board.InstructionView(ws.Slug, id)
@@ -144,6 +170,16 @@ func (s *site) storyLines(w http.ResponseWriter, r *http.Request) {
 			}
 			lastView = string(data)
 			fmt.Fprintf(w, "event: instruction\ndata: %s\n\n", data)
+		case _, ok := <-pauses:
+			if !ok {
+				return // dropped: the page reconnects
+			}
+			panel.changed()
+		case <-panel.due:
+			sendRun()
+		case <-panel.quiet:
+			panel.quiet = nil
+			sendRun()
 		case <-ping.C:
 			if _, ok, err := s.lookup(tok.Value); err != nil || !ok {
 				return

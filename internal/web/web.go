@@ -104,7 +104,7 @@ func parse(a *assets) map[string]*template.Template {
 	names := []string{"signin", "floor", "desk", "payroll", "workspaces", "activity", "board", "story", "phases", "phase", "releases", "release", "ideas", "search", "newstory"}
 	pages := make(map[string]*template.Template, len(names))
 	for _, name := range names {
-		pages[name] = template.Must(template.New("").Funcs(funcs).Funcs(template.FuncMap{"static": a.url}).ParseFS(files, "templates/layout.html", "templates/attachments.html", "templates/"+name+".html"))
+		pages[name] = template.Must(template.New("").Funcs(funcs).Funcs(template.FuncMap{"static": a.url}).ParseFS(files, "templates/layout.html", "templates/attachments.html", "templates/run.html", "templates/"+name+".html"))
 	}
 	return pages
 }

@@ -21,6 +21,7 @@
   {{with .PRURL}}<a class="tag" href="{{.}}">Pull request</a>{{end}}
   {{with .Release}}<a class="tag" href="/w/{{$ws}}/releases/{{.ID}}">Release {{.Version}}</a>{{end}}
 </div>
+<div class="run-slot"{{if $.Data.Watch}} data-run-stream="/w/{{$ws}}/stories/{{.ID}}/lines?run=1"{{end}}>{{with $.Data.Run}}{{template "run" .}}{{end}}</div>
 <div class="detail">
   {{with .UpstreamChanged}}<p class="text warn-text">Upstream changed: the goal or plan of <a href="/w/{{$ws}}/stories/{{.Story}}"><span class="id">{{.Story}}</span> {{index $titles .Story}}</a> changed <time datetime="{{.At}}">{{when .At}}</time>. Check this story's plan still holds.</p>{{end}}
   {{with .Question}}
@@ -162,3 +163,4 @@
 </form>
 {{end}}
 {{end}}
+{{define "head"}}<script src="{{static "run.js"}}" defer></script>{{end}}

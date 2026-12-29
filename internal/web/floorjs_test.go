@@ -106,7 +106,6 @@ pulseLine.setAttribute("points", "0,23 120,23");
 head.appendChild(pulseLine);
 const statOf = (cls) => { const e = new El("strong"); e.className = cls; e.textContent = "0"; head.appendChild(e); return e; };
 const nAt = statOf("n-at");
-const nFlight = statOf("n-flight");
 const nWait = statOf("n-wait");
 const nAlarm = statOf("n-alarm");
 
@@ -363,7 +362,7 @@ function restShoulder(agent, texts) {
   head.appendChild(av);
   const chip = new El("span");
   chip.className = "chip never";
-  chip.textContent = "Resting";
+  chip.textContent = "Free";
   head.appendChild(chip);
   const close2 = new El("button");
   close2.className = "shoulder-close";
@@ -440,28 +439,26 @@ async function headerScenario() {
   // not at once: the read waits a moment after the change, so a burst
   // collapses into one.
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  fetchHtml = '<span class="stat" data-stat="in-flight"><strong class="n-flight">7</strong> stories in flight</span>' +
-    '<span class="stat" data-stat="waiting"><strong class="n-wait">3</strong> waiting for you</span>';
+  fetchHtml = '<span class="stat" data-stat="waiting"><strong class="n-wait">3</strong> waiting for your approval</span>';
   emit("change", { workspace: "demo", kind: "story", id: "S-1" });
   check(fetches.length === 0, "the change read the page at once: " + fetches.length + " reads so far");
   await sleep(1100);
   check(fetches.length === 1 && fetches[0] === "/", "the change event did not read the page again: " + JSON.stringify(fetches));
-  check(nFlight.textContent === "7", "the change event left " + nFlight.textContent + " in flight, want 7");
   check(nWait.textContent === "3", "the change event left " + nWait.textContent + " waiting, want 3");
 
   // A burst of changes in quick succession is one read, trailing the last.
-  fetchHtml = fetchHtml.replace(">7<", ">8<").replace(">3<", ">4<");
+  fetchHtml = fetchHtml.replace(">3<", ">4<");
   emit("change", { workspace: "demo", kind: "story", id: "S-2" });
   emit("change", { workspace: "demo", kind: "story", id: "S-3" });
   check(fetches.length === 1, "the burst read the page at once: " + fetches.length + " reads so far");
   await sleep(1100);
   check(fetches.length === 2, "a burst of two changes made " + fetches.length + " reads in all, want 2");
-  check(nFlight.textContent === "8" && nWait.textContent === "4", "the burst left " + nFlight.textContent + "/" + nWait.textContent + ", want 8/4");
+  check(nWait.textContent === "4", "the burst left " + nWait.textContent + ", want 4");
 
   // A change that lands while a read is in flight waits for it: at most one
   // read at a time, and a trailing one once it lands.
   holdFetch = true;
-  fetchHtml = fetchHtml.replace(">8<", ">9<").replace(">4<", ">5<");
+  fetchHtml = fetchHtml.replace(">4<", ">5<");
   emit("change", { workspace: "demo", kind: "story", id: "S-4" });
   await sleep(1100);
   check(fetches.length === 3, "the read after the window did not start: " + fetches.length + " reads");
@@ -470,7 +467,7 @@ async function headerScenario() {
   holdFetch = false;
   releaseFetch();
   await sleep(20);
-  check(nFlight.textContent === "9" && nWait.textContent === "5", "the landed read left " + nFlight.textContent + "/" + nWait.textContent + ", want 9/5");
+  check(nWait.textContent === "5", "the landed read left " + nWait.textContent + ", want 5");
   await sleep(1100);
   check(fetches.length === 4, "the trailing read did not follow the landed one: " + fetches.length + " reads");
 }
@@ -494,8 +491,7 @@ const desksPage = (payload) =>
 // promise.
 async function rereadScenario() {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const countsHtml = '<span class="stat"><strong class="n-flight">6</strong> stories in flight</span>' +
-    '<span class="stat"><strong class="n-wait">2</strong> waiting for you</span>';
+  const countsHtml = '<span class="stat"><strong class="n-wait">2</strong> waiting for your approval</span>';
   const a2 = () => state({ agent_id: "a2", name: "Bob", role: "reviewer", workspace: "demo" });
   const a4 = () => state({ agent_id: "a4", name: "Dee", role: "agent", workspace: "demo",
     story: "S-4", story_title: "Fourth", stage: "plan", try: 1, at: iso(fakeNow) });
@@ -542,8 +538,7 @@ async function rereadScenario() {
   await sleep(1100);
   check(fetches.length === readsBefore + 1 && fetches[fetches.length - 1] === "/",
     "the change did not re-read the page once: " + JSON.stringify(fetches));
-  check(nFlight.textContent === "6" && nWait.textContent === "2",
-    "the re-read left " + nFlight.textContent + "/" + nWait.textContent + ", want 6/2");
+  check(nWait.textContent === "2", "the re-read left " + nWait.textContent + ", want 2");
   const u1 = deskOf("a1");
   check(u1 !== null && u1 !== d1, "the changed desk was not redrawn");
   check(u1 && textOf(u1).includes("Wrote the tests") && textOf(u1).includes("S-2 Second"),
@@ -762,10 +757,10 @@ async function panelScenario() {
   const readsBefore = pageReads().length;
   emit("agent", state({ agent_id: "a4", name: "Eve", role: "agent", at: iso(fakeNow), lines: 1 }));
   const qDot = quiet.querySelector(".dot");
-  check(qDot !== null && qDot.className === "dot resting" && qDot.getAttribute("title") === "Resting",
+  check(qDot !== null && qDot.className === "dot resting" && qDot.getAttribute("title") === "Free",
     "the resting header's dot did not follow the update: " + JSON.stringify(qDot && [qDot.className, qDot.getAttribute("title")]));
   const qChip = quiet.querySelector(".chip");
-  check(qChip !== null && qChip.className === "chip resting" && qChip.textContent === "Resting",
+  check(qChip !== null && qChip.className === "chip resting" && qChip.textContent === "Free",
     "the resting header's chip did not follow the update: " + JSON.stringify(qChip && [qChip.className, qChip.textContent]));
   const qHeard = quiet.querySelector(".heard");
   check(qHeard !== null && qHeard.textContent === "",
@@ -1508,7 +1503,7 @@ if (scenario === "header") {
 } else if (scenario === "follow") {
   followScenario().then(finish);
 } else if (scenario === "apply") {
-  check(source.url === "/events", "the script reads the company feed, got " + source.url);
+  check(source.url === "/events?runs=1", "the script reads the company feed, got " + source.url);
   check(typeof tickFn === "function", "the script re-reads the desks on a timer");
 
   // The opening message is every agent's state: it builds the desks.
@@ -1646,7 +1641,7 @@ if (scenario === "header") {
   emit("agent", a1(ended));
   const rests = (when) => {
     const d = deskOf("a1");
-    check((d.querySelector(".dot") || {}).className === "dot resting" && textOf(d.querySelector(".chip")) === "Resting",
+    check((d.querySelector(".dot") || {}).className === "dot resting" && textOf(d.querySelector(".chip")) === "Free",
       when + " the finished desk does not rest: " + textOf(d.querySelector(".chip")));
     check(d.querySelector(".desk-story") === null && d.querySelector(".desk-job") === null &&
       d.querySelector(".linebox") === null && d.querySelector(".heard") === null,
@@ -1674,9 +1669,9 @@ if (scenario === "header") {
     deskOf("a1").querySelector(".desk-story") !== null && deskOf("a1").querySelector(".elapsed") === null &&
     deskOf("a1").querySelector(".heard") === null, "the asker's desk: " + textOf(deskOf("a1")));
   emit("agent", a1(held));
-  check(textOf(deskOf("a1").querySelector(".chip")) === "Resting", "a finished agent that did not ask waits");
+  check(textOf(deskOf("a1").querySelector(".chip")) === "Free", "a finished agent that did not ask waits");
   emit("agent", a1({ story_status: "backlog", at: iso(fakeNow - 600000) }));
-  check(textOf(deskOf("a1").querySelector(".chip")) === "Resting" && deskOf("a1").querySelector(".desk-story") === null,
+  check(textOf(deskOf("a1").querySelector(".chip")) === "Free" && deskOf("a1").querySelector(".desk-story") === null,
     "a desk whose story went back does not rest: " + textOf(deskOf("a1")));
 } else if (scenario === "relaypanel") {
   // The open panel follows the desk: the controls of a taken story, rest
@@ -1698,7 +1693,7 @@ if (scenario === "header") {
     "the finished agent's panel keeps the story");
   check(sec.querySelector(".shoulder-rest") !== null, "the panel does not say it rests");
   check(lineSource() === null, "the finished agent's panel still subscribes");
-  check(textOf(sec.querySelector(".chip")) === "Resting", "the panel's chip does not rest");
+  check(textOf(sec.querySelector(".chip")) === "Free", "the panel's chip does not rest");
   emit("agent", a1({ taken: true, text: "Next task" }));
   check(sec.getAttribute("data-story") === "S-1" && sec.querySelector(".shoulder-story") !== null &&
     sec.querySelector(".shoulder-rest") === null && actions().length === 5,

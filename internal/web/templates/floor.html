@@ -1,11 +1,11 @@
 {{define "content"}}
 {{with .Data}}
-<h1>The floor</h1>
 <div class="floor-head">
+  <h1>The floor</h1>
+  <span class="floor-sentence" data-run-sentence>{{.Runs.Sentence}}</span>
   <svg class="pulse" viewBox="0 0 120 24" preserveAspectRatio="none" aria-hidden="true"><polyline class="pulse-line" points="0,23 120,23"></polyline></svg>
   <span class="stat" data-stat="at-work"><strong class="n-at">{{.Head.AtWork}}</strong> at work</span>
-  <span class="stat" data-stat="in-flight"><strong class="n-flight">{{.Head.InFlight}}</strong> stories in flight</span>
-  <a class="stat" data-stat="waiting" href="/desk"><strong class="n-wait">{{.Head.Waiting}}</strong> waiting for you</a>
+  <a class="stat" data-stat="waiting" href="/desk"><strong class="n-wait">{{.Head.Waiting}}</strong> waiting for your approval</a>
   <span class="stat" data-stat="alarms"><strong class="n-alarm">{{.Head.Alarms}}</strong> alarms</span>
   <a class="stat" href="/payroll">payroll</a>
 </div>
@@ -68,7 +68,9 @@
   <a class="waiting-desk" href="/desk">Open your desk</a>
   <script type="application/json" id="waiting-data">{{.WaitingJSON}}</script>
 </section>
+<div class="runs" data-runs>{{template "runs" .Runs}}</div>
 <script type="application/json" id="desks-data">{{.DesksJSON}}</script>
+<h2 class="agents-heading">Agents</h2>
 <div class="floor">
   {{with .Desks}}
   {{range $d := .}}
@@ -97,6 +99,7 @@
     {{else if eq $d.Dot "never"}}
     <p class="heard">Not heard from yet</p>
     {{else}}
+    <p class="desk-free">Waiting for the next story</p>
     {{with $d.LastJob}}<p class="last-job">{{.}}</p>{{end}}
     {{end}}
     {{with $d.Alarm}}<p class="desk-alarm">{{.Text}}</p>{{end}}
@@ -182,7 +185,8 @@
 </section>
 {{end}}
 </div>
-<p class="legend">Heartbeat: a steady teal pulse is working, amber means silent or waiting for your answer, grey is resting, paused or not heard from yet.</p>
+<p class="legend">Heartbeat: a steady teal pulse is working, amber means silent or waiting for your answer, grey is free, paused or not heard from yet.</p>
 {{end}}
 {{end}}
-{{define "head"}}<script src="{{static "floor.js"}}" defer></script>{{end}}
+{{define "head"}}<script src="{{static "floor.js"}}" defer></script>
+<script src="{{static "run.js"}}" defer></script>{{end}}

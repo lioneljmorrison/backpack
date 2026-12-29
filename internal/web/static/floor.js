@@ -33,7 +33,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // The company feed: the one address that carries every agent, whatever
   // workspace they work in.
-  const FEED = "/events";
+  const FEED = "/events?runs=1";
   // The dot rule as the floor page works it out: amber two minutes after
   // the last line.
   const SILENT_AFTER = 2 * 60 * 1000;
@@ -132,7 +132,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     if (dot === "live") return "Working";
     if (dot === "silent") return "Silent";
-    return "Resting";
+    return "Free";
   }
 
   // colourOk is the agent's own colour only when it is a hex colour, so it
@@ -269,8 +269,9 @@ document.addEventListener("DOMContentLoaded", () => {
       if (quiet) art.appendChild(el("p", "heard", quiet));
     } else if (dot === "never") {
       art.appendChild(el("p", "heard", "Not heard from yet"));
-    } else if (st.last_job) {
-      art.appendChild(el("p", "last-job", String(st.last_job)));
+    } else {
+      art.appendChild(el("p", "desk-free", "Waiting for the next story"));
+      if (st.last_job) art.appendChild(el("p", "last-job", String(st.last_job)));
     }
     // The alarm, when one is raised for this agent — the desk shows one
     // per agent, the kind that sorts last — as a red line at its foot, the
@@ -921,6 +922,21 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   const source = new EventSource(FEED);
+  // The run panels and the sentence above them, rendered by the server: the
+  // page only puts them in place, and counts their times (run.js).
+  const runs = document.querySelector("[data-runs]");
+  const sentence = document.querySelector("[data-run-sentence]");
+  source.addEventListener("runs", (e) => {
+    let v;
+    try {
+      v = JSON.parse(e.data);
+    } catch {
+      return; // not an event this page understands
+    }
+    if (!v || typeof v.html !== "string") return;
+    if (runs) runs.innerHTML = v.html; // the server's template, escaped there
+    if (sentence) sentence.textContent = String(v.sentence || "");
+  });
   source.addEventListener("agents", (e) => {
     let list;
     try {
@@ -1446,7 +1462,6 @@ document.addEventListener("DOMContentLoaded", () => {
           const e = m && head.querySelector("." + cls);
           if (e) e.textContent = m[1];
         };
-        pick("n-flight");
         pick("n-wait");
         renderWaitingFrom(html);
         applyDesksFrom(html);

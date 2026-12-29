@@ -160,7 +160,7 @@ func TestAnAgentWithNoStoryRests(t *testing.T) {
 	if !strings.Contains(desk, `class="dot resting"`) {
 		t.Fatalf("an agent with no story shows no grey dot; desk %s", desk)
 	}
-	if !strings.Contains(desk, "Resting") {
+	if !strings.Contains(desk, ">Free<") {
 		t.Fatalf("the resting desk says nothing; desk %s", desk)
 	}
 }
@@ -205,7 +205,7 @@ func TestAMergedStorysDeskRests(t *testing.T) {
 		}
 	}
 	desk := deskOf(t, get(h, "/", "bp_good").Body.String(), "a1")
-	if !strings.Contains(desk, ">Resting<") || strings.Contains(desk, "Watched") {
+	if !strings.Contains(desk, ">Free<") || strings.Contains(desk, "Watched") {
 		t.Fatalf("a merged story's desk does not let go; desk %s", desk)
 	}
 }
@@ -236,7 +236,7 @@ func TestADeskCarriesAStatusChip(t *testing.T) {
 	}
 	// The agent never heard from rests too: its grey chip says so.
 	resting := deskOf(t, get(h, "/", "bp_good").Body.String(), "a2")
-	if !strings.Contains(resting, `class="chip never"`) || !strings.Contains(resting, ">Resting<") {
+	if !strings.Contains(resting, `class="chip never"`) || !strings.Contains(resting, ">Free<") {
 		t.Fatalf("an agent not heard from shows no resting chip; desk %s", resting)
 	}
 }
@@ -353,10 +353,9 @@ func TestTheFloorPageLoadsItsScript(t *testing.T) {
 	}
 }
 
-// The floor's header counts the company: the agents at work, the stories in
-// flight across the workspaces the page can read, and what waits for the
-// owner — open questions and phases with proposed stories — beside the pulse
-// the agent updates feed.
+// The floor's header counts the company: the agents at work, the runs going
+// with what needs the person now, and apart from that what waits for approval
+// — phases with proposed stories — beside the pulse the agent updates feed.
 func TestTheFloorHeaderCountsTheCompany(t *testing.T) {
 	h, b := floorSite(t)
 	watched := heldStoryIn(t, b, "demo", "Watched")
@@ -379,10 +378,11 @@ func TestTheFloorHeaderCountsTheCompany(t *testing.T) {
 	page := get(h, "/", "bp_good").Body.String()
 	for _, want := range []string{
 		`class="pulse"`,
-		"at work", "stories in flight", "waiting for you",
+		"at work", "waiting for your approval",
+		// "Second" went to review without a line, so only one run is told.
+		"1 story running, 1 needs your answer",
 		`<strong class="n-at">1</strong>`,
-		`<strong class="n-flight">2</strong>`,
-		`<strong class="n-wait">2</strong>`,
+		`<strong class="n-wait">1</strong>`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("the floor header lacks %q; body %s", want, page)
@@ -415,7 +415,7 @@ func TestTheFloorHeaderLeavesOutAWorkspaceBeingJoined(t *testing.T) {
 	page := w.Body.String()
 	for _, want := range []string{
 		`<strong class="n-at">1</strong>`,
-		`<strong class="n-flight">1</strong>`,
+		"1 story running, nothing needs you",
 		`<strong class="n-wait">0</strong>`,
 	} {
 		if !strings.Contains(page, want) {
