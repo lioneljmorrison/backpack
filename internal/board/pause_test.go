@@ -241,3 +241,63 @@ func TestAPauseKeepsNoSecrets(t *testing.T) {
 		t.Errorf("a key was stored: %+v", p)
 	}
 }
+
+// told is the pause of actor and the message about it, as Telegram reads them.
+func told(t *testing.T, b *board.Board, actor string) (board.ProgramPause, board.PauseMessage) {
+	t.Helper()
+	p, m, err := b.PauseTold(actor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p, m
+}
+
+func TestAPauseRemembersItsMessageAfterItEndsUntilTheMessageIsForgotten(t *testing.T) {
+	b := newWorkspace(t)
+	if p, m := told(t, b, "prog"); p.ID != "" || m != (board.PauseMessage{}) {
+		t.Fatalf("a program never paused: %+v %+v", p, m)
+	}
+	setPause(t, b, "prog", noHost)
+	first, m := told(t, b, "prog")
+	if first.ID != onePause(t, b).ID || len(first.Problems) != 1 || m != (board.PauseMessage{}) {
+		t.Fatalf("a pause not told yet: %+v %+v", first, m)
+	}
+	want := board.PauseMessage{Pause: first.ID, ID: 77, Text: "it is paused"}
+	if err := b.SetPauseMessage("prog", want); err != nil {
+		t.Fatal(err)
+	}
+	setPause(t, b, "prog", noHost, noSource)
+	if _, m := told(t, b, "prog"); m != want {
+		t.Fatalf("after a change: %+v", m)
+	}
+	setPause(t, b, "prog")
+	if p, m := told(t, b, "prog"); p.ID != "" || m != want {
+		t.Fatalf("after it ended: %+v %+v", p, m)
+	}
+	setPause(t, b, "prog", noSource)
+	if p, m := told(t, b, "prog"); p.ID == first.ID || m != want {
+		t.Fatalf("after a newer pause: %+v %+v", p, m)
+	}
+	if err := b.SetPauseMessage("prog", board.PauseMessage{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, m := told(t, b, "prog"); m != (board.PauseMessage{}) {
+		t.Fatalf("after it was forgotten: %+v", m)
+	}
+}
+
+func TestProgramsToTellArePausedOrStillHaveAMessage(t *testing.T) {
+	b := newWorkspace(t)
+	setPause(t, b, "paused", noHost)
+	setPause(t, b, "ended-told", noHost)
+	if err := b.SetPauseMessage("ended-told", board.PauseMessage{Pause: "x", ID: 5, Text: "t"}); err != nil {
+		t.Fatal(err)
+	}
+	setPause(t, b, "ended-told")
+	setPause(t, b, "ended-untold", noHost)
+	setPause(t, b, "ended-untold")
+	got, err := b.PausesToTell()
+	if err != nil || strings.Join(got, " ") != "ended-told paused" {
+		t.Fatalf("%q, %v", got, err)
+	}
+}

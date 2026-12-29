@@ -202,6 +202,7 @@ func newRig(t *testing.T) *rig {
 	r.s = newService(t, r.b, r.f)
 	r.b.OnChange(r.s.Changed)
 	r.b.OnChat(r.s.ChatChanged)
+	r.b.OnPause(r.s.PauseChanged)
 	r.h = r.s.Handler()
 	r.s.Start()
 	return r

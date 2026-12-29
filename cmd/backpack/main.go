@@ -418,9 +418,12 @@ func serve(cfg config) error {
 	// A new source list re-judges every idle timer: the trackers run from
 	// events only, so a change to a source list announces the new one.
 	b.OnSources(func(string, []board.Source) { idle.Sources() })
-	// A program that says it cannot work reaches the floor, and a person's
-	// Try again reaches the program's job stream.
-	b.OnPause(hub.PublishPause)
+	// A program that says it cannot work reaches the floor and Telegram, and a
+	// person's Try again reaches the program's job stream.
+	b.OnPause(func(actor string) {
+		hub.PublishPause(actor)
+		tg.PauseChanged(actor)
+	})
 	// A program that has been gone for 15 minutes has its stories returned
 	// to the backlog. Stopping the server ends every stream, which is not a
 	// program going away. Shutdown hooks run in no set order, but a timer set
