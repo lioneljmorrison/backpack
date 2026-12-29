@@ -242,8 +242,8 @@ is broken when the pixels say so, whatever the markup claims.
   before reporting. A screenshot nobody read is not evidence.
 - **Every UI pull request carries a walkthrough.** Its description has a
   `## Walkthrough` section with screenshots attached to the PR showing the
-  change as painted. CI fails a pull request that touches `internal/web/`
-  without one (`.github/workflows/walkthrough.yml`); the browser check itself
+  change as painted. CI fails a pull request that touches `internal/web/`,
+  Go tests aside, without one (`.github/workflows/walkthrough.yml`); the browser check itself
   stays manual (`docs/LIFECYCLE.md`).
 - **The plan states the visual acceptance.** A UI story's plan says what must
   be seen on screen — which element paints where, what stays hidden — in
