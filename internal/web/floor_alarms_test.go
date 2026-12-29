@@ -43,6 +43,7 @@ func alarmSite(t *testing.T, after time.Duration) (http.Handler, *board.Board) {
 		s, err := b.Story(ws, id)
 		return err == nil && s.ID != "" && (s.Status == board.InProgress || s.Status == board.InReview)
 	}, raise, clear, after, b.CompletedStageTimes)
+	alarms.Describe(b.AgentJob)
 	idle := live.NewIdle(b.ProgramSources, b.Heartbeats, func() bool { return workWaits(b) }, raise, clear, after)
 	b.OnChange(func(c board.Change) {
 		hub.Publish(c)
@@ -113,7 +114,7 @@ func TestTheFloorDeskShowsTheSilentAlarm(t *testing.T) {
 	raiseAlarm(t, b)
 	page := get(h, "/", "bp_good").Body.String()
 	desk := deskOf(t, page, "a1")
-	if !strings.Contains(desk, `class="desk-alarm"`) || !strings.Contains(desk, "no line for 2 minutes") {
+	if !strings.Contains(desk, `class="desk-alarm"`) || !strings.Contains(desk, "The Alice has gone quiet while working on S-") {
 		t.Fatalf("the silent desk shows no alarm; desk %s", desk)
 	}
 	if !strings.Contains(page, `<strong class="n-alarm">1</strong>`) {
@@ -186,7 +187,7 @@ func TestTheCompanyFeedCarriesTheAlarm(t *testing.T) {
 				t.Fatal(err)
 			}
 			if al.Kind != live.AlarmKindSilent || al.Actor != "prog" || al.AgentID != "a1" ||
-				al.Workspace != "demo" || al.Story != id || al.Since == "" || al.Text != "no line for 2 minutes" || al.Cleared {
+				al.Workspace != "demo" || al.Story != id || al.Since == "" || !strings.HasPrefix(al.Text, "The Alice has gone quiet") || al.Cleared {
 				t.Fatalf("the raised alarm is %+v", al)
 			}
 			break

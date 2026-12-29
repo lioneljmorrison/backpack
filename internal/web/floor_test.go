@@ -174,47 +174,23 @@ func TestAnAgentNeverHeardFromSaysSo(t *testing.T) {
 	}
 }
 
-// A desk shows its story and workspace, and last heard from the time it was
-// asked.
-func TestADeskShowsItsStoryWorkspaceAndLastHeard(t *testing.T) {
+// A working desk shows its story and workspace.
+func TestADeskShowsItsStoryAndWorkspace(t *testing.T) {
 	h, b := floorSite(t)
 	id := heldStoryIn(t, b, "demo", "Watched")
 	if err := b.PostWorkLines("demo", "prog", id, []byte(workLine+"\n")); err != nil {
 		t.Fatal(err)
 	}
-	// The desk is asked 25 seconds after the line was kept.
 	page := getAt(h, "/", heartbeatAt(t, b).Add(25*time.Second)).Body.String()
-	for _, want := range []string{"Watched", "Demo", "last heard 25s ago"} {
+	for _, want := range []string{"Watched", "Demo"} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("the desk lacks %q; body %s", want, page)
 		}
 	}
 }
 
-// The stage bar is seven segments with the stage text under it: the stage
-// the agent stands on is the one lit, and the stage text carries the try.
-func TestADeskShowsItsStageBarAndTheTry(t *testing.T) {
-	h, b := floorSite(t)
-	id := heldStoryIn(t, b, "demo", "Watched")
-	body := `{"agent_id":"a1","kind":"stage","stage":"build","try":2,"text":"On the build stage"}` + "\n" +
-		`{"agent_id":"a1","kind":"step","text":"Building it"}` + "\n"
-	if err := b.PostWorkLines("demo", "prog", id, []byte(body)); err != nil {
-		t.Fatal(err)
-	}
-	page := get(h, "/", "bp_good").Body.String()
-	desk := deskOf(t, page, "a1")
-	if n := strings.Count(desk, `<span class="st"`) + strings.Count(desk, `<span class="st `); n != 7 {
-		t.Fatalf("the desk shows %d stage segments, want 7; desk %s", n, desk)
-	}
-	for _, want := range []string{`class="st now"`, ">Build · try 2<"} {
-		if !strings.Contains(desk, want) {
-			t.Fatalf("the desk lacks %q; desk %s", want, desk)
-		}
-	}
-}
-
-// A merged story shows the merged segment reached.
-func TestAMergedStoryShowsTheMergedStep(t *testing.T) {
+// A merged story is let go of: its desk rests, holding no story.
+func TestAMergedStorysDeskRests(t *testing.T) {
 	h, b := floorSite(t)
 	id := heldStoryIn(t, b, "demo", "Watched")
 	if err := b.PostWorkLines("demo", "prog", id, []byte(workLine+"\n")); err != nil {
@@ -228,9 +204,9 @@ func TestAMergedStoryShowsTheMergedStep(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	page := get(h, "/", "bp_good").Body.String()
-	if !strings.Contains(deskOf(t, page, "a1"), `class="st merged"`) {
-		t.Fatalf("a merged story shows no merged segment; body %s", page)
+	desk := deskOf(t, get(h, "/", "bp_good").Body.String(), "a1")
+	if !strings.Contains(desk, ">Resting<") || strings.Contains(desk, "Watched") {
+		t.Fatalf("a merged story's desk does not let go; desk %s", desk)
 	}
 }
 
@@ -309,11 +285,11 @@ func TestADeskPausedSaysSo(t *testing.T) {
 func TestADeskFallsBackToTheHeartbeatsAge(t *testing.T) {
 	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
 	st := board.AgentState{Story: "S-9", At: now.Add(-30 * time.Second).Format(time.RFC3339)}
-	if dot, heard := dotState(st, false, now); dot != "live" || heard != "last heard 30s ago" {
-		t.Fatalf("a fresh line falls back wrong: %s %q", dot, heard)
+	if dot := dotState(st, false, now); dot != "live" {
+		t.Fatalf("a fresh line falls back wrong: %s", dot)
 	}
 	st.At = now.Add(-3 * time.Minute).Format(time.RFC3339)
-	if dot, _ := dotState(st, false, now); dot != "silent" {
+	if dot := dotState(st, false, now); dot != "silent" {
 		t.Fatalf("a stale line falls back wrong: %s", dot)
 	}
 }
@@ -473,9 +449,8 @@ func TestAnEmptyFloorStillHasItsDeskContainer(t *testing.T) {
 func TestTheFloorPagesDesksBlockIsExactlyTheFeedAgentStates(t *testing.T) {
 	h, b := floorSite(t)
 	id := heldStoryIn(t, b, "demo", "Watched")
-	// A1 holds the story with a step and a result line — the last line's
-	// kind gives the check mark, and the steps derive from the lines. A2
-	// holds nothing.
+	// A1's job on the story has ended, so its state carries what it did
+	// last. A2 holds nothing.
 	body := workLine + "\n" + `{"agent_id":"a1","kind":"result","text":"All green"}` + "\n"
 	if err := b.PostWorkLines("demo", "prog", id, []byte(body)); err != nil {
 		t.Fatal(err)
@@ -550,8 +525,8 @@ func TestTheShoulderPanelShowsTheStoredStream(t *testing.T) {
 }
 
 // The panel names the agent — its name, role, model and state — with the
-// story and workspace it works and its stage steps with the try.
-func TestTheShoulderPanelNamesTheAgentStoryAndStage(t *testing.T) {
+// story and workspace it works and its job with the try.
+func TestTheShoulderPanelNamesTheAgentStoryAndJob(t *testing.T) {
 	h, b := floorSite(t)
 	id := heldStoryIn(t, b, "demo", "Watched")
 	body := `{"agent_id":"a1","kind":"stage","stage":"build","try":2,"text":"On the build stage"}` + "\n" +
@@ -562,7 +537,7 @@ func TestTheShoulderPanelNamesTheAgentStoryAndStage(t *testing.T) {
 	sec := shoulderOf(t, get(h, "/", "bp_good").Body.String(), "a1")
 	for _, want := range []string{
 		"Alice", "agent", `<span class="model">m1</span>`, `class="chip `,
-		"Demo", "S-1 Watched", `class="st now"`, ">Build · try 2<",
+		"Demo", "S-1 Watched", ">Building the change · try 2<",
 	} {
 		if !strings.Contains(sec, want) {
 			t.Fatalf("the panel lacks %q; panel %s", want, sec)
@@ -587,10 +562,9 @@ func TestTheShoulderPanelShowsMarkupInALineAsText(t *testing.T) {
 	}
 }
 
-// A story with no kept lines says so in its panel. The reachable state is a
-// closed story: the board removes its lines when it closes, while the
-// agent's heartbeat still holds it.
-func TestTheShoulderPanelOfAStoryWithNoLinesSaysSo(t *testing.T) {
+// A story with no kept lines says so in its panel: a desk holding none says
+// it works no story, and that there are no lines.
+func TestTheShoulderPanelOfAClosedStoryRestsWithNoLines(t *testing.T) {
 	h, b := floorSite(t)
 	id := heldStoryIn(t, b, "demo", "Watched")
 	if err := b.PostWorkLines("demo", "prog", id, []byte(workLine+"\n")); err != nil {
@@ -600,33 +574,8 @@ func TestTheShoulderPanelOfAStoryWithNoLinesSaysSo(t *testing.T) {
 		t.Fatal(err)
 	}
 	sec := shoulderOf(t, get(h, "/", "bp_good").Body.String(), "a1")
-	if !strings.Contains(sec, "No lines yet") {
-		t.Fatalf("a story with no lines says nothing; panel %s", sec)
-	}
-}
-
-// A completed story's panel says it is done, and carries no lines: the
-// board answers a completed story's read empty.
-func TestTheShoulderPanelOfAMergedStorySaysDone(t *testing.T) {
-	h, b := floorSite(t)
-	id := heldStoryIn(t, b, "demo", "Watched")
-	if err := b.PostWorkLines("demo", "prog", id, []byte(workLine+"\n")); err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []board.StatusChange{
-		{To: board.InReview, PRURL: "https://example.invalid/pr/1"},
-		{To: board.Merged, Commit: "abc123"},
-	} {
-		if _, err := b.SetStatus("demo", "prog", id, c); err != nil {
-			t.Fatal(err)
-		}
-	}
-	sec := shoulderOf(t, get(h, "/", "bp_good").Body.String(), "a1")
-	if !strings.Contains(sec, "This story is done") {
-		t.Fatalf("a completed story does not say it is done; panel %s", sec)
-	}
-	if strings.Contains(sec, `<p class="wl"`) {
-		t.Fatalf("a completed story's panel carries lines; panel %s", sec)
+	if !strings.Contains(sec, "Not working a story.") || !strings.Contains(sec, "No lines yet") {
+		t.Fatalf("a closed story's panel does not rest; panel %s", sec)
 	}
 }
 

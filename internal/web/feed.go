@@ -83,34 +83,18 @@ func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 	feedOf := func(st board.AgentState) feedAgent {
 		f := feedAgent{AgentState: st, WorkspaceName: names[st.Workspace]}
 		if st.Story != "" {
-			// The held story is read as it stands, never cached: the desk's
-			// dot turns grey when the story has merged, and an update sent
-			// after the merge must say so.
+			// The held story is read as it stands, never cached: the desk
+			// lets go of a story that has merged, and an update sent after
+			// the merge must say so.
 			if s, err := s.board.Story(st.Workspace, st.Story); err == nil && s.ID != "" {
 				f.StoryTitle = s.Title
 				f.Merged = s.Status == board.Merged || s.Status == board.Released
+				f.Taken = s.TakenBy != ""
 			} else {
 				f.StoryTitle = st.Story
 			}
-			// The stage bar's outcomes come from the story's recent lines,
-			// as the floor page derives them — the same window and the same
-			// derivation, so a desk rebuilt from an event matches the page.
-			// A read that refuses leaves the bar without outcomes.
-			if !f.Merged {
-				if ls, err := s.board.ReadWorkLinesPage(st.Workspace, st.Story, 0, shoulderLinesPage); err == nil {
-					slices.Reverse(ls)
-					f.Steps = stageStepsOf(st, f.Merged, ls, time.Now())
-					if n := len(ls); n > 0 {
-						switch ls[n-1].Kind {
-						case "result":
-							f.LineKind = "ok"
-						case "failure":
-							f.LineKind = "bad"
-						}
-					}
-				}
-			}
 		}
+		f.LastJob = lastJobText(st, onStory(st, f.Merged))
 		return f
 	}
 	tok, _ := r.Cookie(cookieName) // there is one: the page is signed in
@@ -248,36 +232,26 @@ type feedNotable struct {
 	WorkspaceName string `json:"workspace_name,omitempty"`
 }
 
-// feedAgent is an agent's state with the names a floor desk shows beside
-// it: the workspace by name and the story it holds by title, and whether
-// that story has merged. The floor's script builds its desks from these;
-// other watchers ignore the fields they do not know.
+// feedAgent is an agent's state with what a floor desk shows beside it: the
+// workspace by name, the story it holds by title, whether that story has
+// merged or been taken by its program, and the words for what the agent did
+// last. The floor's script builds its desks from these; other watchers ignore
+// the fields they do not know.
 type feedAgent struct {
 	board.AgentState
 	WorkspaceName string `json:"workspace_name,omitempty"`
 	StoryTitle    string `json:"story_title,omitempty"`
 	Merged        bool   `json:"merged,omitempty"`
-	// Steps are the stage bar's steps with their outcomes derived from the
-	// story's recent lines, as the floor page derives them. LineKind is the
-	// last line's kind when it is a result or a failure — the card's last
-	// line carries the same check or cross — and empty otherwise.
-	Steps    []step `json:"steps,omitempty"`
-	LineKind string `json:"line_kind,omitempty"`
+	Taken         bool   `json:"taken,omitempty"`
+	LastJob       string `json:"last_job,omitempty"`
 }
 
-// deskFeedAgent is a floor desk as the feed's agent updates carry it: the
-// state whole, with the names and the derived bar beside it. The conditions
-// mirror the desk's own derivation — a desk holding no story, or one whose
-// story has merged, carries no steps and no line mark, exactly as the
-// feed's carry does — so the page's desks block and the feed's events are
-// one shape, and a desk rebuilt from either matches the other.
+// deskFeedAgent is a floor desk as the feed's agent updates carry it, so the
+// page's desks block and the feed's events are one shape, and a desk rebuilt
+// from either matches the other.
 func deskFeedAgent(d desk) feedAgent {
-	f := feedAgent{AgentState: d.AgentState, WorkspaceName: d.WorkspaceName, StoryTitle: d.StoryTitle, Merged: d.Merged}
-	if d.AgentState.Story != "" && !d.Merged {
-		f.Steps = d.Steps
-		f.LineKind = d.LineMark
-	}
-	return f
+	return feedAgent{AgentState: d.AgentState, WorkspaceName: d.WorkspaceName, StoryTitle: d.StoryTitle,
+		Merged: d.Merged, Taken: d.Taken, LastJob: d.LastJob}
 }
 
 // agentListJSON is the agent list as JSON in the feed's own shape, for a

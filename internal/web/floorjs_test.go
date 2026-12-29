@@ -255,13 +255,14 @@ const deskOf = (id) => desks().find((d) => d.attrs["data-agent"] === id);
 const state = (o) => Object.assign({ name: "Alice", role: "agent" }, o);
 const a1 = (o) => state(Object.assign({ agent_id: "a1", colour: "#123456", model: "m1",
   workspace: "demo", workspace_name: "Demo", story: "S-1", story_title: "Watched",
-  stage: "build", try: 2, text: "Read the plan", at: iso(fakeNow) }, o));
+  stage: "build", try: 2, job: "building the change", job_start: iso(fakeNow - 60000),
+  text: "Read the plan", at: iso(fakeNow) }, o));
 
 // shoulder builds one panel as the floor page renders it: a section per
-// desk, holding its story link, its stage, its lines oldest at the top in
+// desk, holding its story link, its job, its lines oldest at the top in
 // the scrolling area, and its controls. An empty texts array is a story
 // with no lines, which the page renders as the "No lines yet." note in
-// place of the area. meta is optional: wsName, storyTitle and stageText
+// place of the area. meta is optional: wsName, storyTitle and jobText
 // name what the panel starts showing.
 function shoulder(agent, ws, story, texts, meta) {
   meta = meta || {};
@@ -293,21 +294,13 @@ function shoulder(agent, ws, story, texts, meta) {
   close1.textContent = "Close";
   head.appendChild(close1);
   sec.appendChild(head);
-  const stage = new El("div");
-  stage.className = "stage";
-  const segs = new El("span");
-  segs.className = "segs";
-  for (let i = 0; i < 7; i++) {
-    const s = new El("span");
-    s.className = "st";
-    segs.appendChild(s);
-  }
-  stage.appendChild(segs);
-  const stext = new El("span");
-  stext.className = "stage-text";
-  stext.textContent = meta.stageText || "";
-  stage.appendChild(stext);
-  sec.appendChild(stage);
+  const jobP = new El("p");
+  jobP.className = "desk-job";
+  const jobS = new El("span");
+  jobS.className = "job";
+  jobS.textContent = meta.jobText || "";
+  jobP.appendChild(jobS);
+  sec.appendChild(jobP);
   if (texts.length > 0) {
     const lines = new El("div");
     lines.className = "shoulder-lines";
@@ -335,6 +328,7 @@ function shoulder(agent, ws, story, texts, meta) {
   controls.className = "shoulder-controls";
   for (const action of ["/status", "/instruction"]) {
     const form = new El("form");
+    form.className = "shoulder-form";
     form.setAttribute("action", "/w/" + ws + "/stories/" + story + action);
     controls.appendChild(form);
   }
@@ -529,7 +523,7 @@ async function rereadScenario() {
   // The vanished agent's panel is open: the snapshot takes its desk away
   // and the panel must stand, open and working.
   const sec4 = shoulder("a4", "demo", "S-4", ["first", "second"]);
-  fire(d4, "click", { target: d4.querySelector(".heard") });
+  fire(d4, "click", { target: d4.querySelector(".who") });
   check(sec4.hidden === false, "clicking a4's desk did not open its panel");
 
   // The re-read carries the desks in the one read that also refreshes the
@@ -641,7 +635,7 @@ async function panelScenario() {
   const d1 = deskOf("a1");
   if (!d1) { check(false, "the snapshot built no desk for a1"); return; }
   check(sec.hidden === true, "the panel starts open");
-  fire(d1, "click", { target: d1.querySelector(".heard") });
+  fire(d1, "click", { target: d1.querySelector(".job") });
   check(sec.hidden === false, "clicking the desk did not open its panel");
   check(d1.className === "desk selected", "the chosen desk is not lifted: " + d1.className);
 
@@ -651,13 +645,13 @@ async function panelScenario() {
   check(d1.className === "desk selected", "clicking the desk's story link dropped the lift");
 
   // Clicking the open desk again closes it.
-  fire(d1, "click", { target: d1.querySelector(".heard") });
+  fire(d1, "click", { target: d1.querySelector(".job") });
   check(sec.hidden === true, "clicking the open desk again did not close its panel");
   check(d1.className === "desk", "the closed desk stays lifted: " + d1.className);
 
   // Opening again, then an agent update rebuilds the desk: the choice and
   // the panel survive the rebuild.
-  fire(d1, "click", { target: d1.querySelector(".heard") });
+  fire(d1, "click", { target: d1.querySelector(".job") });
   emit("agent", a1({ text: "Wrote the tests" }));
   const u = deskOf("a1");
   check(u && u !== d1 && u.className === "desk selected", "the rebuilt desk lost its lift: " + (u && u.className));
@@ -679,7 +673,7 @@ async function panelScenario() {
   emit("agent", state({ agent_id: "a2", name: "Cara", role: "agent", workspace: "demo", workspace_name: "Demo", story: "S-2", story_title: "Second", stage: "plan", try: 1, at: iso(fakeNow) }));
   const d2 = deskOf("a2");
   if (!d2) { check(false, "the update built no desk for a2"); return; }
-  fire(d2, "click", { target: d2.querySelector(".heard") });
+  fire(d2, "click", { target: d2.querySelector(".who") });
   check(big.hidden === false, "clicking a2's desk did not open its panel");
   check(sec.hidden === true, "opening a2's panel left a1's open");
   const lines2 = big.querySelector(".shoulder-lines");
@@ -720,7 +714,7 @@ async function panelScenario() {
   emit("agent", state({ agent_id: "a3", name: "Dee", role: "agent" }));
   const d3 = deskOf("a3");
   if (!d3) { check(false, "the update built no desk for a3"); return; }
-  fire(d3, "click", { target: d3.querySelector(".heard") });
+  fire(d3, "click", { target: d3.querySelector(".who") });
   check(rest.hidden === false, "clicking a resting desk did not open its panel");
   check(lineSource() === null, "opening a resting panel opened a lines feed");
   const restLines = rest.querySelector(".shoulder-lines");
@@ -745,7 +739,7 @@ async function panelScenario() {
   const rStory = rest.querySelector(".story");
   check(rStory !== null && rStory.getAttribute("href") === "/w/demo/stories/S-3" && rStory.textContent === "S-3 Third",
     "the take did not give the panel a story link: " + JSON.stringify(rStory && rStory.textContent));
-  check(rest.querySelector(".stage") !== null, "the take did not give the panel a stage");
+  check(rest.querySelector(".desk-job") !== null, "the take did not give the panel a job");
   check(rest.querySelector(".shoulder-rest") === null && rest.querySelector(".shoulder-rest-note") === null,
     "the take left the resting body on the panel");
   check(pageReads().length === 2 && pageReads()[1] === "/w/demo/stories/S-3/lines/page?offset=0&limit=50",
@@ -758,24 +752,24 @@ async function panelScenario() {
     "the take did not open the new story's lines feed");
 
   // An update for a resting panel that names no story refreshes its header
-  // only — the dot, the chip and the last-heard — and leaves the body be.
+  // only — the dot and the chip — and leaves the body be.
   const quiet = restShoulder("a4", []);
   emit("agent", state({ agent_id: "a4", name: "Eve", role: "agent" }));
   const d4 = deskOf("a4");
   if (!d4) { check(false, "the update built no desk for a4"); return; }
-  fire(d4, "click", { target: d4.querySelector(".heard") });
+  fire(d4, "click", { target: d4.querySelector(".who") });
   check(quiet.hidden === false, "clicking the quiet desk did not open its panel");
   const readsBefore = pageReads().length;
   emit("agent", state({ agent_id: "a4", name: "Eve", role: "agent", at: iso(fakeNow), lines: 1 }));
   const qDot = quiet.querySelector(".dot");
-  check(qDot !== null && qDot.className === "dot resting" && qDot.getAttribute("title") === "last heard 0s ago",
+  check(qDot !== null && qDot.className === "dot resting" && qDot.getAttribute("title") === "Resting",
     "the resting header's dot did not follow the update: " + JSON.stringify(qDot && [qDot.className, qDot.getAttribute("title")]));
   const qChip = quiet.querySelector(".chip");
   check(qChip !== null && qChip.className === "chip resting" && qChip.textContent === "Resting",
     "the resting header's chip did not follow the update: " + JSON.stringify(qChip && [qChip.className, qChip.textContent]));
   const qHeard = quiet.querySelector(".heard");
-  check(qHeard !== null && qHeard.textContent === "last heard 0s ago",
-    "the resting panel's last-heard did not follow the update: " + JSON.stringify(qHeard && qHeard.textContent));
+  check(qHeard !== null && qHeard.textContent === "",
+    "the resting panel says how long it has been quiet: " + JSON.stringify(qHeard && qHeard.textContent));
   check(quiet.querySelector(".shoulder-rest") !== null && quiet.querySelector(".wl-empty") !== null,
     "the header-only update disturbed the resting body");
   check(pageReads().length === readsBefore,
@@ -797,7 +791,7 @@ async function panelScenario() {
   check(quiet.hidden === true, "the close button did not close the open panel");
   check(d4now && d4now.className === "desk", "the closed desk stays lifted: " + (d4now && d4now.className));
   // Escape shuts the open desk panel before the chat panel.
-  fire(d4now, "click", { target: d4now.querySelector(".heard") });
+  fire(d4now, "click", { target: d4now.querySelector(".who") });
   check(quiet.hidden === false, "clicking the desk did not reopen its panel");
   fire(chatToggle, "click", {});
   check(chatPanel.classList.contains("open"), "the chat toggle did not open the chat panel");
@@ -827,7 +821,7 @@ async function liveScenario() {
   emit("agents", [a1({})]);
   const d1 = deskOf("a1");
   if (!d1) { check(false, "the snapshot built no desk for a1"); return; }
-  fire(d1, "click", { target: d1.querySelector(".heard") });
+  fire(d1, "click", { target: d1.querySelector(".job") });
   check(sec.hidden === false, "clicking the desk did not open its panel");
   const lines = sec.querySelector(".shoulder-lines");
   check(lines !== null, "the panel has no line area");
@@ -1174,11 +1168,11 @@ async function followScenario() {
   const texts = [];
   for (let i = 0; i < 50; i++) texts.push("line " + i);
   const sec = shoulder("a1", "demo", "S-1", texts,
-    { wsName: "Demo", storyTitle: "Watched", stageText: "Build · try 2" });
+    { wsName: "Demo", storyTitle: "Watched", jobText: "Building the change · try 2" });
   emit("agents", [a1({})]);
   const d1 = deskOf("a1");
   if (!d1) { check(false, "the snapshot built no desk for a1"); return; }
-  fire(d1, "click", { target: d1.querySelector(".heard") });
+  fire(d1, "click", { target: d1.querySelector(".job") });
   check(sec.hidden === false, "clicking the desk did not open its panel");
   const lines1 = sec.querySelector(".shoulder-lines");
   check(lines1 !== null && lines1.children.length === 50,
@@ -1204,7 +1198,7 @@ async function followScenario() {
     { agent_id: "a1", kind: "step", text: "oldest", at: "2026-12-16T10:00:00Z" },
   ]});
   emit("agent", a1({ story: "S-2", story_title: "Chased", workspace: "other",
-    workspace_name: "Other", stage: "plan", try: 1 }));
+    workspace_name: "Other", stage: "plan", try: 1, job: "planning the story", taken: true }));
   await sleep(20);
   check(sec.getAttribute("data-story") === "S-2" && sec.getAttribute("data-ws") === "other",
     "the panel still stands on the old story: " + sec.getAttribute("data-ws") + "/" + sec.getAttribute("data-story"));
@@ -1224,9 +1218,9 @@ async function followScenario() {
   const storyLink = sec.querySelector(".story");
   check(storyLink !== null && storyLink.getAttribute("href") === "/w/other/stories/S-2" && storyLink.textContent === "S-2 Chased",
     "the panel's story link did not follow the agent");
-  const stext = sec.querySelector(".stage-text");
-  check(stext !== null && stext.textContent === "Plan · try 1",
-    "the panel's stage did not follow the agent: " + JSON.stringify(stext && stext.textContent));
+  const jobNow = sec.querySelector(".job");
+  check(jobNow !== null && jobNow.textContent === "Planning the story",
+    "the panel's job did not follow the agent: " + JSON.stringify(jobNow && jobNow.textContent));
   const controls = sec.querySelector(".shoulder-controls");
   const actions = controls ? controls.children
     .filter((c) => c.getAttribute && c.getAttribute("action"))
@@ -1261,19 +1255,17 @@ async function followScenario() {
   check(pageReads().length === 2,
     "an update naming no story read a page: " + JSON.stringify(pageReads()));
 
-  // The story merges while the panel is open: it says it is done, as the
-  // page renders it, and nothing is read or subscribed.
+  // The story merges while the panel is open: the agent lets go of it, and
+  // the panel rests, as the page renders it — nothing is read or subscribed.
   emit("agent", a1({ story: "S-2", story_title: "Chased", workspace: "other",
     workspace_name: "Other", stage: "merged", try: 1, merged: true }));
-  const done = sec.querySelector(".shoulder-done");
-  check(done !== null && done.textContent === "This story is done.",
-    "the merged story does not say it is done: " + JSON.stringify(done && done.textContent));
+  check(sec.getAttribute("data-story") === "" && sec.querySelector(".shoulder-story") === null &&
+    sec.querySelector(".desk-job") === null && sec.querySelector(".shoulder-form") === null,
+    "the merged story is still on the panel");
+  check(sec.querySelector(".shoulder-rest") !== null, "the panel does not say it rests");
   check(sec.querySelector(".shoulder-lines") === null, "the merged story still shows lines");
   check(lineSource() === null, "the merge left a lines feed open");
   check(pageReads().length === 2, "the merge read a page: " + JSON.stringify(pageReads()));
-  const segs = (sec.querySelector(".segs") || { children: [] }).children;
-  check(segs.length === 7 && segs[6].className === "st merged",
-    "the panel's stage does not show the merge: " + JSON.stringify(segs.map((s) => s.className)));
 
   // The panel is closed when the move lands: there is nothing to follow.
   const dNow = deskOf("a1");
@@ -1281,7 +1273,7 @@ async function followScenario() {
   check(sec.hidden === true, "clicking the open desk did not close its panel");
   emit("agent", a1({ story: "S-3", story_title: "Later", stage: "build", try: 2 }));
   check(sec.hidden === true, "a move while the panel is closed opened it");
-  check(sec.getAttribute("data-story") === "S-2", "a move while the panel is closed re-pointed it");
+  check(sec.getAttribute("data-story") === "", "a move while the panel is closed re-pointed it");
   check(pageReads().length === 2, "a move while the panel is closed read a page: " + JSON.stringify(pageReads()));
   check(lineSource() === null, "a move while the panel is closed opened a lines feed");
 }
@@ -1527,7 +1519,7 @@ if (scenario === "header") {
   else {
     const dot = d1.querySelector(".dot");
     check(dot && dot.className === "dot live", "a fresh line shows no teal dot, got " + (dot && dot.className));
-    check(dot && dot.attrs["title"] === "last heard 0s ago", "the dot says " + (dot && dot.attrs["title"]));
+    check(dot && dot.attrs["title"] === "Working", "the dot says " + (dot && dot.attrs["title"]));
     const chip = d1.querySelector(".chip");
     check(chip && chip.className === "chip live" && textOf(chip) === "Working",
       "a working desk shows no working chip: " + JSON.stringify(chip));
@@ -1542,14 +1534,12 @@ if (scenario === "header") {
     const line = d1.querySelector(".line");
     check(line && line.textContent === "Read the plan", "the desk lacks the line, got " + (line && line.textContent));
     check(d1.querySelector(".caret") !== null, "a working desk shows no typing caret");
-    const segs = (d1.querySelector(".segs") || {}).children || [];
-    check(segs.length === 7, "the desk shows " + segs.length + " stage segments, want 7");
-    check(segs[0] && segs[0].className === "st done", "the stage behind shows " + (segs[0] && segs[0].className));
-    check(segs[2] && segs[2].className === "st now", "the stage stood on shows " + (segs[2] && segs[2].className));
-    const stext = d1.querySelector(".stage-text");
-    check(stext && stext.textContent === "Build · try 2", "the stage text is " + (stext && stext.textContent));
-    const heard = d1.querySelector(".heard");
-    check(heard && heard.textContent === "last heard 0s ago", "the desk says " + (heard && heard.textContent));
+    check(d1.querySelector(".segs") === null, "the desk still carries the story's bar");
+    const job = d1.querySelector(".job");
+    check(job && job.textContent === "Building the change · try 2", "the job is " + (job && job.textContent));
+    const el1 = d1.querySelector(".elapsed");
+    check(el1 && el1.textContent === "1 min", "the time on the job is " + (el1 && el1.textContent));
+    check(d1.querySelector(".heard") === null, "a working desk says how long it has been quiet");
     const ini = d1.querySelector(".initials");
     check(ini && ini.textContent === "AL" && ini.attrs["style"] === "--agent: #123456",
       "the initials or colour are wrong: " + JSON.stringify(ini));
@@ -1561,16 +1551,13 @@ if (scenario === "header") {
   check(d2 && d2.querySelector(".caret") === null, "an agent not heard from shows a caret");
 
   // An update applies to its desk: the new line, the new stage.
-  emit("agent", a1({ text: "Wrote the tests", stage: "check", at: iso(fakeNow - 30000) }));
+  emit("agent", a1({ text: "Wrote the tests", stage: "check", job: "running the checks", try: 1, at: iso(fakeNow - 30000) }));
   check(desks().length === 2, "an update built " + desks().length + " desks, want no more");
   const u = deskOf("a1");
   check((u.querySelector(".line") || {}).textContent === "Wrote the tests", "the update's line did not land");
   check((u.querySelector(".dot") || {}).className === "dot live", "a recent line shows no teal dot");
   check(u.querySelector(".caret") !== null, "a working desk shows no typing caret");
-  const segs = (u.querySelector(".segs") || {}).children || [];
-  check(segs[3] && segs[3].className === "st now", "the update's stage did not land");
-  check((u.querySelector(".stage-text") || {}).textContent === "Check · try 2",
-    "the update's stage text did not land");
+  check((u.querySelector(".job") || {}).textContent === "Running the checks", "the update's job did not land");
 
   // The dot turns amber two minutes after the heartbeat, and back with a
   // fresh line; the caret goes with the amber.
@@ -1589,9 +1576,15 @@ if (scenario === "header") {
   tickFn();
   const dot = deskOf("a1").querySelector(".dot");
   check(dot && dot.className === "dot silent", "the timer did not turn the dot amber");
+  check((deskOf("a1").querySelector(".heard") || {}).textContent === "Nothing heard for 2 min",
+    "the timer did not say how long it is quiet, got " + (deskOf("a1").querySelector(".heard") || {}).textContent);
+  fakeNow += 60000;
+  tickFn();
+  check((deskOf("a1").querySelector(".heard") || {}).textContent === "Nothing heard for 3 min",
+    "the quiet time did not count up: " + (deskOf("a1").querySelector(".heard") || {}).textContent);
+  check((deskOf("a1").querySelector(".elapsed") || {}).textContent === "2 min",
+    "the time on the job did not count up: " + (deskOf("a1").querySelector(".elapsed") || {}).textContent);
   check(deskOf("a1").querySelector(".caret") === null, "the timer left the caret on a silent desk");
-  check((deskOf("a1").querySelector(".heard") || {}).textContent === "last heard 2m ago",
-    "the timer did not re-read the last heard, got " + (deskOf("a1").querySelector(".heard") || {}).textContent);
   fakeNow = realNow;
 
   // An update for an agent with no desk adds one.
@@ -1643,94 +1636,80 @@ if (scenario === "header") {
     textOf(p2.querySelector(".chip")) === "Paused",
     "the timer undid the paused card");
 
-} else if (scenario === "steps") {
-  // The stage bar shows a check or a cross for every stage with its time:
-  // the steps the feed carries land on the desk as the page renders them,
-  // the card's last line carries the check or the cross, and the timer
-  // counts the current stage's time up. Steps the bar cannot use fall back
-  // to the stage the agent stands on.
-  const step = (label, state, o) => Object.assign({ label: label, state: state }, o);
-  const markOf = (segs, i) => (segs[i].children || []).find((c) => (c.className || "").split(/\s+/).includes("mark")) || null;
-  emit("agent", a1({
-    steps: [
-      step("Plan", "done", { outcome: "ok", duration: "45s", title: "Plan · done in 45s" }),
-      step("Tests", "done", { outcome: "bad", reason: "Tests fell over", title: "Tests · Tests fell over" }),
-      step("Build", "now", { since: iso(fakeNow - 180000), elapsed: "3m" }),
-      step("Check", "todo"), step("Review", "todo"), step("PR", "todo"), step("Merged", "todo"),
-    ],
-    line_kind: "ok",
-  }));
-  const d = deskOf("a1");
-  const segs = (d.querySelector(".segs") || { children: [] }).children;
-  check(segs.length === 7, "the desk shows " + segs.length + " stage segments, want 7");
-  check(segs[0].className === "st done" && segs[0].attrs["title"] === "Plan · done in 45s",
-    "the finished stage shows " + JSON.stringify(segs[0]));
-  check(markOf(segs, 0) && markOf(segs, 0).className === "mark mark-ok",
-    "the finished stage lacks its check: " + JSON.stringify(segs[0] && segs[0].children));
-  check(segs[1].className === "st done" && segs[1].attrs["title"] === "Tests · Tests fell over",
-    "the failed stage shows " + JSON.stringify(segs[1]));
-  check(markOf(segs, 1) && markOf(segs, 1).className === "mark mark-bad",
-    "the failed stage lacks its cross: " + JSON.stringify(segs[1] && segs[1].children));
-  check(segs[2].className === "st now" && markOf(segs, 2) === null,
-    "the current stage shows " + JSON.stringify(segs[2]));
-  check(segs[3].className === "st todo" && markOf(segs, 3) === null,
-    "a stage not started shows " + JSON.stringify(segs[3]));
-  const meta = d.querySelector(".stage-meta");
-  check(meta && textOf(meta).indexOf("Build · try 2") >= 0,
-    "the stage text is not beside the bar: " + JSON.stringify(meta && textOf(meta)));
-  const el3 = d.querySelector(".elapsed");
-  check(el3 && el3.attrs["data-since"] === iso(fakeNow - 180000) && el3.textContent === "3m",
-    "the elapsed time is " + JSON.stringify(el3 && { t: el3.textContent, s: el3.attrs["data-since"] }));
-  const lb = d.querySelector(".linebox");
-  const lm = (lb.children || []).find((c) => (c.className || "").split(/\s+/).includes("mark"));
-  check(lb && lm && lm.className === "mark mark-ok",
-    "a result line's desk lacks the mark-ok mark: " + JSON.stringify(lb && lb.children));
-
-  // The timer counts the current stage's time up from its first line.
-  fakeNow += 60000;
+} else if (scenario === "relay") {
+  // A finished job lets go of the story at once, and stays at rest however
+  // long it says nothing; a later line takes the story up again.
+  const ended = { ended: true, job_end: iso(fakeNow), text: "Building the change, try 2 finished",
+    last_job: "Last: built S-1, 1 min, at 10:00" };
+  emit("agents", [a1({}), state({ agent_id: "a2", name: "Bob", role: "reviewer" })]);
+  check(nAt.textContent === "1", "one agent at work, got " + nAt.textContent);
+  emit("agent", a1(ended));
+  const rests = (when) => {
+    const d = deskOf("a1");
+    check((d.querySelector(".dot") || {}).className === "dot resting" && textOf(d.querySelector(".chip")) === "Resting",
+      when + " the finished desk does not rest: " + textOf(d.querySelector(".chip")));
+    check(d.querySelector(".desk-story") === null && d.querySelector(".desk-job") === null &&
+      d.querySelector(".linebox") === null && d.querySelector(".heard") === null,
+      when + " the finished desk keeps its story: " + textOf(d));
+    check(textOf(d.querySelector(".last-job")) === "Last: built S-1, 1 min, at 10:00",
+      when + " the desk does not say what it did last: " + textOf(d.querySelector(".last-job")));
+    check(nAt.textContent === "0", when + " the header counts " + nAt.textContent + " at work");
+  };
+  rests("at once");
+  fakeNow += 3600000;
   tickFn();
-  const el4 = deskOf("a1").querySelector(".elapsed");
-  check(el4 && el4.textContent === "4m",
-    "the timer did not count the elapsed up, got " + JSON.stringify(el4 && el4.textContent));
-
-  // A duration under a minute says seconds, worked from the time the stage
-  // started, not the word the feed carried.
-  emit("agent", a1({ steps: [
-    step("Plan", "done", { outcome: "ok", duration: "45s", title: "Plan · done in 45s" }),
-    step("Tests", "done", { outcome: "bad", reason: "Tests fell over", title: "Tests · Tests fell over" }),
-    step("Build", "now", { since: iso(fakeNow - 45000), elapsed: "0s" }),
-    step("Check", "todo"), step("Review", "todo"), step("PR", "todo"), step("Merged", "todo"),
-  ] }));
+  rests("an hour later");
   fakeNow = realNow;
-  const el45 = deskOf("a1").querySelector(".elapsed");
-  check(el45 && el45.textContent === "45s",
-    "a duration under a minute says " + JSON.stringify(el45 && el45.textContent));
-
-  // A failure line carries the cross, and a line of any other kind none.
-  emit("agent", a1({ line_kind: "bad" }));
-  const lb2 = deskOf("a1").querySelector(".linebox");
-  const lm2 = (lb2.children || []).find((c) => (c.className || "").split(/\s+/).includes("mark"));
-  check(lb2 && lm2 && lm2.className === "mark mark-bad",
-    "a failure line's desk lacks the mark-bad mark: " + JSON.stringify(lb2 && lb2.children));
-  emit("agent", a1({ text: "plain" }));
-  const lb3 = deskOf("a1").querySelector(".linebox");
-  check(!(lb3.children || []).some((c) => (c.className || "").split(/\s+/).includes("mark")),
-    "a plain line's desk carries a mark");
-
-  // Steps the bar cannot use — the wrong number, or not a list — fall back
-  // to the stage the agent stands on, as before, and carry no marks.
-  emit("agent", a1({ steps: [step("Plan", "done"), step("Tests", "now")] }));
-  const f = deskOf("a1").querySelector(".segs");
-  const fsegs = (f || { children: [] }).children;
-  check(fsegs.length === 7 && fsegs[0].className === "st done" && fsegs[2].className === "st now",
-    "steps of the wrong length did not fall back: " + JSON.stringify(fsegs.map((s) => s.className)));
-  check(markOf(fsegs, 0) === null, "the fallback carried a mark");
-  emit("agent", a1({ steps: "nonsense" }));
-  const g = deskOf("a1").querySelector(".segs");
-  const gsegs = (g || { children: [] }).children;
-  check(gsegs.length === 7 && gsegs[2].className === "st now",
-    "steps that are not a list did not fall back: " + JSON.stringify(gsegs.map((s) => s.className)));
-
+  emit("agent", a1({ job_start: iso(fakeNow), text: "On to the next task" }));
+  check((deskOf("a1").querySelector(".elapsed") || {}).textContent === "0 s" && nAt.textContent === "1",
+    "a later line did not start the job again: " + textOf(deskOf("a1")));
+  // A start the board does not know shows no time.
+  emit("agent", a1({ job_start: "" }));
+  check(deskOf("a1").querySelector(".elapsed") === null, "a time was made up");
+  // The asker waits although its job has ended; another finished agent on
+  // the same story rests, and so does one whose story went back.
+  const held = Object.assign({ story_status: "on_hold", question_open: true }, ended);
+  emit("agent", a1(Object.assign({ asked: true }, held)));
+  check(textOf(deskOf("a1").querySelector(".chip")) === "Waiting for your answer" &&
+    deskOf("a1").querySelector(".desk-story") !== null && deskOf("a1").querySelector(".elapsed") === null &&
+    deskOf("a1").querySelector(".heard") === null, "the asker's desk: " + textOf(deskOf("a1")));
+  emit("agent", a1(held));
+  check(textOf(deskOf("a1").querySelector(".chip")) === "Resting", "a finished agent that did not ask waits");
+  emit("agent", a1({ story_status: "backlog", at: iso(fakeNow - 600000) }));
+  check(textOf(deskOf("a1").querySelector(".chip")) === "Resting" && deskOf("a1").querySelector(".desk-story") === null,
+    "a desk whose story went back does not rest: " + textOf(deskOf("a1")));
+} else if (scenario === "relaypanel") {
+  // The open panel follows the desk: the controls of a taken story, rest
+  // when the job ends, and the story again when the next begins.
+  const sec = restShoulder("a1", ["earlier"]);
+  emit("agents", [state({ agent_id: "a1" })]);
+  // The job begins while the panel is closed: opening it shows the desk as
+  // it is now, not as the page loaded.
+  emit("agent", a1({ taken: true }));
+  fire(deskOf("a1"), "click", { target: deskOf("a1").querySelector(".who") });
+  const actions = () => (sec.querySelector(".shoulder-controls").children || [])
+    .filter((c) => c.getAttribute && c.getAttribute("action")).map((f) => f.getAttribute("action"));
+  check(actions().length === 5 && actions().every((a) => a.indexOf("/w/demo/stories/S-1/") === 0),
+    "a taken story's panel carries no controls: " + JSON.stringify(actions()));
+  check((sec.querySelector(".job") || {}).textContent === "Building the change · try 2", "the panel shows no job");
+  emit("agent", a1({ taken: true, ended: true, job_end: iso(fakeNow), last_job: "Last: built S-1, at 10:00" }));
+  check(sec.getAttribute("data-story") === "" && sec.querySelector(".shoulder-story") === null &&
+    sec.querySelector(".desk-job") === null && actions().length === 0,
+    "the finished agent's panel keeps the story");
+  check(sec.querySelector(".shoulder-rest") !== null, "the panel does not say it rests");
+  check(lineSource() === null, "the finished agent's panel still subscribes");
+  check(textOf(sec.querySelector(".chip")) === "Resting", "the panel's chip does not rest");
+  emit("agent", a1({ taken: true, text: "Next task" }));
+  check(sec.getAttribute("data-story") === "S-1" && sec.querySelector(".shoulder-story") !== null &&
+    sec.querySelector(".shoulder-rest") === null && actions().length === 5,
+    "the next job did not come back to the panel");
+  check(lineSource() !== null && lineSource().url === "/w/demo/stories/S-1/lines", "the panel did not subscribe again");
+  // The job ends while the panel is closed: it opens at rest.
+  fire(deskOf("a1"), "click", { target: deskOf("a1").querySelector(".who") });
+  emit("agent", a1({ taken: true, ended: true, job_end: iso(fakeNow) }));
+  fire(deskOf("a1"), "click", { target: deskOf("a1").querySelector(".who") });
+  check(sec.getAttribute("data-story") === "" && actions().length === 0 && lineSource() === null,
+    "a panel closed while the job ended opens with the story");
 } else if (scenario === "reconnect") {
   emit("agents", [a1({}), state({ agent_id: "a2", name: "Bob", role: "reviewer" })]);
   emit("agent", a1({ text: "Wrote the tests" }));
@@ -1740,17 +1719,15 @@ if (scenario === "header") {
   // agent's state, and the desks take it whole — no desk is left behind or
   // doubled.
   emit("agents", [
-    a1({ story: "S-2 Second", story_title: "Second thing", text: "Fresh start", stage: "plan", try: 1 }),
+    a1({ story: "S-2 Second", story_title: "Second thing", text: "Fresh start", stage: "plan", try: 1,
+      job: "planning the story" }),
     state({ agent_id: "a2", name: "Bob", role: "reviewer" }),
   ]);
   check(desks().length === 2, "the fresh message left " + desks().length + " desks, want 2");
   const d = deskOf("a1");
   check(d && textOf(d.querySelector(".desk-story")).includes("S-2 Second"), "the fresh message did not rebuild the story");
   check(d && (d.querySelector(".line") || {}).textContent === "Fresh start", "the fresh message did not rebuild the line");
-  const segs = (d.querySelector(".segs") || {}).children || [];
-  check(segs[0] && segs[0].className === "st now", "the fresh message did not rebuild the stage");
-  check((d.querySelector(".stage-text") || {}).textContent === "Plan · try 1",
-    "the fresh message did not rebuild the stage text");
+  check((d.querySelector(".job") || {}).textContent === "Planning the story", "the fresh message did not rebuild the job");
 
 } else {
   check(false, "unknown scenario " + scenario);
@@ -1791,13 +1768,17 @@ func TestTheFloorScriptAppliesUpdatesAndAddsDesks(t *testing.T) {
 	runFloorHarness(t, "apply")
 }
 
-// The floor's script draws the stage bar from the steps the feed carries:
-// a check or a cross over each stage with its time on hover, the current
-// stage's time counting up from its first line, the card's last line
-// carrying the check or the cross, and steps the bar cannot use falling
-// back to the stage the agent stands on.
-func TestTheFloorScriptDrawsTheStageBarFromSteps(t *testing.T) {
-	runFloorHarness(t, "steps")
+// The floor's script lets a finished job go: the desk rests at once and
+// stays so, a later line takes the story up again, and only the agent that
+// asked a question waits for its answer.
+func TestTheFloorScriptRestsAFinishedAgent(t *testing.T) {
+	runFloorHarness(t, "relay")
+}
+
+// The open panel follows its desk into rest and out of it, with the controls
+// of a taken story.
+func TestTheFloorScriptsPanelFollowsTheDeskIntoRest(t *testing.T) {
+	runFloorHarness(t, "relaypanel")
 }
 
 // An agent whose story waits for an answer shows "Waiting for your answer"

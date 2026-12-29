@@ -251,9 +251,10 @@ connection does not carry — one created after the page connected, say — is
 shown without naming the story. A page that falls behind on agent updates is
 dropped like the rest, and reconnects to read the states again. An agent state
 also carries the names a floor desk shows — the workspace by name and the held
-story by title, and whether it has merged (S-132) — and the stage bar's steps
-with the outcomes derived from the story's recent lines, so a page rebuilds a
-desk from the feed alone. A page
+story by title, and whether it has merged (S-132) or been taken — and the
+agent's job: what it is, when it began, whether it has ended and, once it has,
+the words for what the agent did last (S-175), so a page rebuilds a desk from
+the feed alone. A page
 watching one story hears its work lines too, as they are kept (S-130): a
 stream per story carries each accepted line of that one story, in order and
 with its secrets already cut, so a line of another story never arrives on
@@ -578,7 +579,8 @@ values (README); nothing else is configured by hand.
 - **Alarms (S-139).** Telegram carries alarms and chat, so board content may
   pass through it (owner agreed, 2026-12-13). Each alarm raised on
   the floor — silent, loop, overrun — reaches the owner once: the story's
-  title, the agent and what is wrong, sent in the background so the alarm on
+  title, the agent and what is wrong (the silence alarm's own words name the
+  agent), sent in the background so the alarm on
   the page is never held up, and the message is edited to show when the alarm
   clears. The sender rules are the questions': a growing wait between retries
   while Telegram is down, a refusal Telegram would repeat logged and left,
@@ -825,44 +827,60 @@ query each); a move the board refuses (the dependency rule, a closed phase)
 is reported and does not stop the rest, as with approving proposals. Both
 pages refresh live. `GET /v1/workspaces/{ws}/phases/{n}` reads one phase.
 
-**The floor** (2026-12-15, S-131). The home page is the floor: a desk for
-every agent of every program's roster, as it stands when the page loads. Each
-desk shows the agent — its initials in its own colour with a heartbeat dot on
-it, its name and role, a status chip (working, waiting for your answer,
-paused, silent or resting) and its model in mono — with the heartbeat dot:
-a steady teal pulse while its lines arrive, amber when it has been silent
-for two minutes or its story waits for your answer, grey while it holds no
-story (none, one that has finished, or one paused for any other reason) or
-has not been heard from yet. The
-desk names the story and workspace the agent is on, shows the stages of its
-work (plan, tests, build, check, review, PR, merged) as a segmented bar with
-the stage text and the try it is on — each finished stage carrying a green
-check with how long it took, each failed stage a red cross whose reason is on
-hover, the stage under way its elapsed time counting up, a retried stage its
-latest outcome only — its latest line in a sunken box, a result line marked
-with a green check and a failure with a red cross, a typing caret while it
-works — and when it was last heard from. The outcomes are derived from the
-story's recent work lines, the same window the shoulder panel reads. A legend under
-the grid says what the dots mean. The page is in the HQ look: a near-black
-page, desk cards and one blue accent, and it works at phone width. The fonts
-are Inter, Space Grotesk and JetBrains Mono where installed, with a system
-stack behind them — the service loads none of them from a CDN, so the floor
-renders the same on a machine that never reaches the internet.
+**The floor** (2026-12-15, S-131; a relay since 2026-12-29, S-175). The home
+page is the floor: a desk for every agent of every program's roster, as it
+stands when the page loads. Each desk shows the agent — its initials in its
+own colour with a heartbeat dot on it, its name and role, a status chip
+(Working, Silent, Waiting for your answer, Paused or Resting) and its model in
+mono. **A desk shows a story only while the agent is working on it**: the
+story and workspace, the job in plain words (planning the story, checking the
+tests, building the change), the try when over one, the time on the job,
+counting up, and the latest line with a typing caret while lines arrive. How
+long it has been quiet shows only once it has gone quiet ("Nothing heard for
+3 min").
+
+**A job ends** when the agent's last line is a result or a failure — one rule
+(`board.EndsJob`) for the desk, the count and the alarms. A later line of
+another kind starts a new job; another agent's line ends nobody's. A finished
+agent lets go of the story at once and rests, keeping one small line: what it
+did last, on which story, how long it took and when (UTC) — or that it failed,
+and that the reason is on the story. A second end, as the planner sends after
+the checker has run, changes nothing but to remember a failure. The job's
+start is the first line after the last end, on a new story, or of a new stage
+or try, or the program's "is running the job" line, which goes out as a job
+begins; when the board cannot know it (first heard part-way, as after a
+restart) no time is shown. A desk also rests when its story has merged, released or
+closed, or gone back to the backlog. A story waiting on a question is shown,
+"Waiting for your answer", on the desk of the agent that spoke last on it (the
+one that asked) even though its job has ended. The dot is teal while a job's
+lines arrive, amber when it has gone quiet or waits for your answer, grey
+while resting, paused or not heard from yet. The story's own progress bar is
+not on the desks. A legend under the grid says what the dots mean. The page is
+in the HQ look: a near-black page, desk cards and one blue accent, and it
+works at phone width. The fonts are Inter, Space Grotesk and JetBrains Mono
+where installed, with a system stack behind them — the service loads none of
+them from a CDN, so the floor renders the same on a machine that never reaches
+the internet.
+
+A known limit: a job that sends no end line — OpenCode jobs today — stays
+Working until it falls quiet and then turns Silent; the engine's story about
+reporting how every model job ended closes it.
 
 **The floor updates live** (2026-12-15, S-132). The floor reads the company
 feed: each agent's update rebuilds its desk, and an update for an agent with
 no desk adds one. The opening message — every agent's state, which a
 reconnect takes too — rebuilds the desks whole, so a feed that drops repairs
-itself on reconnecting. The dot turns amber two minutes after the last line,
-worked out on the page from the heartbeat time, so a desk goes quiet on its
-own, without an event to say so. A story's merge is not announced: the desk
+itself on reconnecting. The dot turns amber two minutes after a running job's
+last line, worked out on the page from the heartbeat time, so a desk goes
+quiet on its own, without an event to say so. A story's merge is not announced: the desk
 learns its story has finished from the agent's next update, or when the page
 is loaded.
 
 **The floor's header** (2026-12-15, S-133). Above the desks the floor carries
 the company pulse — the lines per minute over the last minute, drawn as a
 line from the line counts the agent updates carry — and the counts: how many
-agents are at work (the same rule as the desks' dots), how many stories are
+agents are at work (those with a job running: the desks whose dot is teal),
+how many stories are
 in flight (in progress and in review) across the workspaces the page can
 read, and how many things wait for the owner (open questions, phases
 holding proposed stories, and proposed stories in no phase) — the waiting
@@ -879,8 +897,8 @@ story, not this one.
 
 **Over the shoulder** (2026-12-15, S-134). Clicking a desk opens its
 panel: the agent — its initials, name and role, its model and its state —
-with the story and workspace it works, its stage steps — each carrying its
-check or cross, as on the desk — the try it is on, and its work lines read
+with the story and workspace it works, its job and the try it is on, and its
+work lines read
 from the board's paged read, oldest at the top
 and newest at the bottom, each kind styled apart — reasoning in italic
 muted, commands prefixed with $, results in teal, failures in red. The
@@ -888,8 +906,7 @@ lines are the first page the floor page embeds; scrolling the line area up
 to its top reads the earlier page from the story's line read under the
 browser's cookie (`GET /w/{ws}/stories/{id}/lines/page`), one read at a
 time, ending when a page answers fewer lines than the page size. A story
-with no lines says so, a completed story says it is done, and a story the
-agent has taken carries Take back — the story page's own form to the
+with no lines says so, and a story the agent has taken carries Take back — the story page's own form to the
 backlog. The click opens the panel from the desk's body; the desk's story
 and workspace links still navigate. Markup in a line is shown as text. The
 panel does not update from the company feed — the desks do — it reads the
@@ -915,12 +932,17 @@ lines wait for a reload.
 
 **The alarm when an agent goes silent** (2026-12-15, S-136). An agent that
 holds a story in progress and goes silent — no work line for two minutes —
-raises an alarm. The alarm is held in the server's memory only: one timer per
+raises an alarm, unless its last line ended its job (S-175): a finished agent
+is free, not silent, and the end also clears a raised silent or overrun alarm.
+The alarm names the agent and the job in plain words, how long it has been
+quiet and whether you need to act: "The Test Checker has gone quiet while
+checking the tests: nothing for over 2 minutes. Nothing for you to do unless
+it lasts." The alarm is held in the server's memory only: one timer per
 agent, reared by each kept work line and fired two minutes after the last,
 the same shape as the fifteen-minute give-back timer, with no polling. When
 it fires, the board is read for the story's status: the alarm raises only
-while the story is in progress. The desk shows the alarm as a red line under
-"last heard", the header counts the alarms, and the company feed carries
+while the story is in progress. The desk shows the alarm as a red line at its
+foot, the header counts the alarms, and the company feed carries
 them: a new `alarm` event, one per alarm raised or cleared, carrying the
 alarm whole — kind, agent, workspace, story, when the silence began and its
 words — and the opening message carries the alarms raised now, so a page
@@ -930,7 +952,7 @@ does the story leaving in progress — to review, back to the backlog by a
 take back or a give-back, or completed — read from the board's change. An
 agent with no story never alarms, and one agent never has two alarms of the
 same kind. The alarm is a different thing from the silent dot: the dot turns
-amber two minutes after the last line whatever the story's status, while the
+amber two minutes into a silence whatever the story's status, while the
 alarm requires the story to be in progress and clears when the story moves
 on. After a restart nothing is remembered: the alarms are worked out again
 as lines arrive. The alarm's shape — kind, agent, story, since, text — is
@@ -1175,8 +1197,8 @@ until it reconnects.
 
 **Every desk opens its panel** (2026-12-21, S-166). Every desk on the floor
 opens its panel, not only one holding a story. A story-less desk's panel shows
-the agent — its initials, name, role, model and state dot with its last-heard
-time — a "Not working a story." note, and, when it has them, its most recent
+the agent — its initials, name, role, model and state — a "Not working a
+story." note, and, when it has them, its most recent
 work lines across the stories it still has open, in the same line markup a
 story panel uses. Those recent lines are gathered by a board read
 (`RecentLinesByAgent`) that walks the workspace's stories that are not complete
@@ -1188,16 +1210,12 @@ the floor page. Because a story-less desk does not know which workspace its
 agent kept lines in — the heartbeat that carries it lives in memory only, so a
 restart leaves every desk story-less at once — the read covers every workspace's
 open stories. The recent-lines area is a snapshot taken when the page loads,
-not a live stream. The panel upgrades in place when the agent takes a story: it
-grows the story link and the stage bar and then connects the live line stream,
-reusing the follow machinery; a heartbeat for a still story-less agent refreshes
-only the panel header — the dot, the chip and the last-heard time. The open
-handler skips the earlier-lines paging and the live-stream connection for a desk
-that holds no story, though scrolling the recent lines to the bottom still
-happens. Two limits come with it: a panel upgraded in the browser from story-less
-does not gain the control forms (status, instruction) until a full page reload,
-because the forms are server-rendered only — rebuilding them in JavaScript would
-duplicate the template; and the recent lines are a snapshot, not streamed.
+not a live stream. The open panel follows its desk (S-175): when the agent
+takes a story it grows the story link and the job and connects the live line
+stream, with the taken story's control forms; when the job ends it lets go of
+the story, closes the stream and keeps the lines it showed. The open handler
+skips the earlier-lines paging and the live-stream connection for a resting
+desk. One limit comes with it: the recent lines are a snapshot, not streamed.
 
 **The desk panel is a side drawer** (2026-12-21, S-169). Opening a desk used
 to paint its panel in the page flow at the bottom of the page — full-width and

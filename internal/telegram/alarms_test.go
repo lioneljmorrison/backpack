@@ -11,6 +11,9 @@ import (
 
 // Everything here is invented: the alarm is not a real agent's.
 
+// silentWords is a silence alarm's words: they name the agent themselves.
+const silentWords = "The Test Checker has gone quiet while checking the tests: nothing for over 2 minutes. Nothing for you to do unless it lasts."
+
 // alarmOn adds a story and answers the alarm an agent's silence raises on it.
 func alarmOn(t *testing.T, r *rig, title string) live.Alarm {
 	t.Helper()
@@ -20,7 +23,7 @@ func alarmOn(t *testing.T, r *rig, title string) live.Alarm {
 	}
 	return live.Alarm{Kind: live.AlarmKindSilent, Actor: "prog-a", AgentID: "agent-1",
 		Workspace: "demo", Story: st.ID, Since: "2026-12-16T10:00:00Z",
-		Text: "no line for 2 minutes"}
+		Text: silentWords}
 }
 
 func TestARaisedAlarmIsSentToTelegramOnce(t *testing.T) {
@@ -30,7 +33,7 @@ func TestARaisedAlarmIsSentToTelegramOnce(t *testing.T) {
 	eventually(t, "the alarm to be sent", func() bool { return len(r.f.of("sendMessage")) == 1 })
 	b := r.f.of("sendMessage")[0].Body
 	if b["chat_id"] != float64(testUser) ||
-		b["text"] != "Fix the deploy script\n\nprog-a/agent-1: no line for 2 minutes" {
+		b["text"] != "Fix the deploy script\n\n"+silentWords {
 		t.Fatalf("message %v", b)
 	}
 	never(t, "sent twice", func() bool { return len(r.f.of("sendMessage")) > 1 })
@@ -45,7 +48,7 @@ func TestAClearedAlarmEditsItsMessageToShowItCleared(t *testing.T) {
 	eventually(t, "the message to be edited", func() bool { return len(r.f.of("editMessageText")) == 1 })
 	e := r.f.of("editMessageText")[0].Body
 	if e["chat_id"] != float64(testUser) || e["message_id"] == nil ||
-		e["text"] != "Fix the deploy script\n\nprog-a/agent-1: no line for 2 minutes\n\nCleared." {
+		e["text"] != "Fix the deploy script\n\n"+silentWords+"\n\nCleared." {
 		t.Fatalf("edit %v", e)
 	}
 	never(t, "edited twice", func() bool { return len(r.f.of("editMessageText")) > 1 })
@@ -138,4 +141,16 @@ func TestTwoIdleSourcesOfOneProgramAreTwoAlarms(t *testing.T) {
 		t.Fatalf("edited message_id %v, want claude's own message %d", e["message_id"], claudeID)
 	}
 	never(t, "codex's message edited", func() bool { return len(r.f.of("editMessageText")) > 1 })
+}
+
+// The other alarms' words do not name the agent, so their message does.
+func TestAnAlarmThatDoesNotNameItsAgentIsSentWithIt(t *testing.T) {
+	r := newRig(t)
+	al := alarmOn(t, r, "Fix the deploy script")
+	al.Kind, al.Text = live.AlarmKindLoop, "try 3 at build"
+	r.s.AlarmRaised(al)
+	eventually(t, "the alarm to be sent", func() bool { return len(r.f.of("sendMessage")) == 1 })
+	if text := r.f.of("sendMessage")[0].Body["text"]; text != "Fix the deploy script\n\nprog-a/agent-1: try 3 at build" {
+		t.Fatalf("message %v", text)
+	}
 }

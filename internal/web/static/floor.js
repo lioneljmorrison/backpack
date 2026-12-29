@@ -15,9 +15,10 @@
 // re-read on the open so the panel is never stale, and the open state is
 // remembered across reloads.
 // The header keeps the pulse — the lines per minute over the last
-// minute — and the counts. The dot is worked out from the heartbeat time and
-// turns amber two minutes after the last line, so the desks are re-read
-// every second, without waiting for an event.
+// minute — and the counts. A desk shows its story only while the agent is
+// working on it; the dot is worked out from the heartbeat time and turns
+// amber two minutes into a silence, so the desks are re-read every second,
+// without waiting for an event.
 document.addEventListener("DOMContentLoaded", () => {
   const floor = document.querySelector(".floor");
   const head = document.querySelector(".floor-head");
@@ -36,9 +37,6 @@ document.addEventListener("DOMContentLoaded", () => {
   // The dot rule as the floor page works it out: amber two minutes after
   // the last line.
   const SILENT_AFTER = 2 * 60 * 1000;
-  // The desk's steps in order; the last is reached with the story, never by
-  // a stage line.
-  const STAGES = ["plan", "tests", "build", "check", "review", "pr", "merged"];
   const states = new Map(); // agent id → its latest state
   const desks = new Map(); // agent id → its desk element
   // An agent can hold one alarm of each kind at once, so this map is keyed
@@ -76,29 +74,42 @@ document.addEventListener("DOMContentLoaded", () => {
     return e;
   }
 
-  // heardAgo is how long ago, to the second, as the floor page says it.
-  function heardAgo(ms) {
-    const s = Math.floor(ms / 1000);
-    if (s < 60) return s + "s ago";
-    if (s < 3600) return Math.floor(s / 60) + "m ago";
-    return Math.floor(s / 3600) + "h ago";
+  // spanText is how long, as the floor page says it: seconds under a minute,
+  // minutes under an hour, hours and minutes over it.
+  function spanText(ms) {
+    const s = Math.floor(Math.max(0, ms) / 1000);
+    if (s < 60) return s + " s";
+    if (s < 3600) return Math.floor(s / 60) + " min";
+    return Math.floor(s / 3600) + " h " + (Math.floor(s / 60) % 60) + " min";
   }
 
-  // dotFor is the desk's dot and its last-heard words: green while lines
-  // arrive, amber when the agent has gone silent, grey while it holds no
-  // story or one that has merged, and "not heard from yet" until its first
-  // line. An unparseable heartbeat time is no heartbeat. A story on hold
-  // decides before the clock does: waiting for an answer keeps the amber
-  // dot, paused for any other reason takes the grey — neither depends on
-  // how long the heartbeat is old.
+  // onStory says whether the desk shows the agent's story, by the floor
+  // page's rule: only while it is working on it, and for the agent that
+  // asked the question the story waits on.
+  function onStory(st) {
+    if (isNaN(st.at ? Date.parse(st.at) : NaN) || !st.story || st.merged) return false;
+    if (["backlog", "proposed", "closed"].includes(st.story_status)) return false;
+    return !st.ended || (!!st.asked && st.story_status === "on_hold");
+  }
+
+  // dotFor is the desk's dot, by the floor page's rule: green while lines
+  // arrive, amber when a running job has gone quiet, grey while the desk
+  // shows no story, and "never" until its first line. A story on hold decides
+  // before the clock does: waiting for an answer keeps the amber dot, paused
+  // for any other reason takes the grey.
   function dotFor(st, now) {
     const at = st.at ? Date.parse(st.at) : NaN;
-    if (isNaN(at)) return ["never", "Not heard from yet"];
-    const ago = now - at;
-    const heard = "last heard " + heardAgo(ago);
-    if (!st.story || st.merged) return ["resting", heard];
-    if (st.story_status === "on_hold") return [st.question_open ? "silent" : "resting", heard];
-    return [ago < SILENT_AFTER ? "live" : "silent", heard];
+    if (isNaN(at)) return "never";
+    if (!onStory(st)) return "resting";
+    if (st.story_status === "on_hold") return st.question_open ? "silent" : "resting";
+    return now - at < SILENT_AFTER ? "live" : "silent";
+  }
+
+  // quietText says how long a silent job has said nothing, as the floor page
+  // does: nothing while lines arrive or while the story is on hold.
+  function quietText(st, now) {
+    if (dotFor(st, now) !== "silent" || st.story_status === "on_hold") return "";
+    return "Nothing heard for " + spanText(now - Date.parse(st.at));
   }
 
   // initials are two letters, as the floor page's: the first letters of the
@@ -112,11 +123,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // chipLabel is the desk's status chip, worked out from its state and its
   // dot, as the floor page's is: waiting for the person's answer when the
-  // held story asks one, paused when the held story waits for anything
-  // else, then working while lines arrive, silent when it has gone quiet,
-  // resting — the grey dot — otherwise.
+  // shown story asks one, paused when it waits for anything else, then
+  // working while lines arrive, silent when a job has gone quiet, resting —
+  // the grey dot — otherwise.
   function chipLabel(st, dot) {
-    if (st.story_status === "on_hold") {
+    if (onStory(st) && st.story_status === "on_hold") {
       return st.question_open ? "Waiting for your answer" : "Paused";
     }
     if (dot === "live") return "Working";
@@ -171,11 +182,11 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // refreshAtWork counts the agents whose dot is live — the same rule the
-  // desks work it out by.
+  // desks work it out by: only a running job counts.
   function refreshAtWork() {
     const now = Date.now();
     let n = 0;
-    for (const st of states.values()) if (dotFor(st, now)[0] === "live") n++;
+    for (const st of states.values()) if (dotFor(st, now) === "live") n++;
     const e = head.querySelector(".n-at");
     if (e) e.textContent = String(n);
   }
@@ -188,20 +199,10 @@ document.addEventListener("DOMContentLoaded", () => {
     if (e) e.textContent = String(alarms.size + idleAlarms.size + paused);
   }
 
-  function stepLabel(name) {
-    return name === "pr" ? "PR" : name[0].toUpperCase() + name.slice(1);
-  }
-
-  // storyOf is the desk's story: the workspace by name over the story by
-  // id and title, or the word "Resting" when the agent holds no story —
-  // none, or one that has merged.
+  // storyOf is the desk's story: the workspace by name over the story by id
+  // and title.
   function storyOf(st) {
     const p = el("p", "desk-story");
-    if (!st.story || st.merged) {
-      p.appendChild(el("span", "muted", "Resting"));
-      if (st.workspace) p.appendChild(document.createTextNode(" · " + (st.workspace_name || st.workspace)));
-      return p;
-    }
     if (st.workspace) {
       const a = el("a", "ws", st.workspace_name || st.workspace);
       a.setAttribute("href", "/w/" + st.workspace);
@@ -213,81 +214,24 @@ document.addEventListener("DOMContentLoaded", () => {
     return p;
   }
 
-  // stageTextOf is the desk's stage line: the stage it stands on, with the
-  // try it is on.
-  function stageTextOf(st) {
-    const parts = [];
-    if (STAGES.indexOf(st.stage) >= 0) parts.push(stepLabel(st.stage));
-    if (st.try) parts.push("try " + st.try);
-    return parts.join(" · ");
-  }
-
-  // durText is how long a span, to the minute or the hour as the floor
-  // page says its durations: seconds under a minute, minutes under an
-  // hour, hours over it.
-  function durText(ms) {
-    const s = Math.floor(ms / 1000);
-    if (s < 60) return s + "s";
-    if (s < 3600) return Math.floor(s / 60) + "m";
-    return Math.floor(s / 3600) + "h";
-  }
-
-  // elapsedOf is the current stage's time so far, counted from the time its
-  // first line arrived — worked out from the start time, not the word the
-  // feed carried, so a desk rebuilt moments after the feed says the same
-  // thing the timer will. The word stands when there is no start time to
-  // count from.
-  function elapsedOf(step, now) {
-    const at = step.since ? Date.parse(step.since) : NaN;
-    if (!isNaN(at)) return durText(Math.max(0, now - at));
-    return step.elapsed ? String(step.elapsed) : "";
-  }
-
-  // stageOf is the desk's stage bar: seven segments and where the agent
-  // stands on them, with the stage text and the time under. When the feed
-  // carries the stages' outcomes — a check or a cross over each finished
-  // stage, with the reason on hover — the bar draws them; steps it cannot
-  // use leave the bar to the stage the agent stands on, as before.
-  function stageOf(st) {
+  // jobOf is the desk's job line, as the floor page's: the job in plain
+  // words, the try when it is not the first, and the time on it — counted
+  // from when it began, and left out when that is not known or nothing runs.
+  function jobOf(st) {
+    const p = el("p", "desk-job");
+    const job = st.job || "working on the story";
+    let text = job[0].toUpperCase() + job.slice(1);
+    if (st.try > 1) text += " · try " + st.try;
+    p.appendChild(el("span", "job", text));
+    const start = st.job_start ? Date.parse(st.job_start) : NaN;
     const now = Date.now();
-    const div = el("div", "stage");
-    const segs = el("span", "segs");
-    const steps = Array.isArray(st.steps) && st.steps.length === STAGES.length ? st.steps : null;
-    if (steps) {
-      steps.forEach((s) => {
-        const state = s && typeof s === "object" && typeof s.state === "string" ? s.state : "";
-        const seg = el("span", "st" + (state ? " " + state : ""));
-        if (s && s.title) seg.setAttribute("title", String(s.title));
-        if (s && (s.outcome === "ok" || s.outcome === "bad")) seg.appendChild(el("i", "mark mark-" + s.outcome));
-        segs.appendChild(seg);
-      });
-    } else {
-      const cur = STAGES.indexOf(st.stage);
-      STAGES.forEach((name, i) => {
-        let state = "todo";
-        if (name === "merged" && st.merged) state = "merged";
-        else if (cur >= 0 && i < cur) state = "done";
-        else if (name === st.stage) state = "now";
-        else if (name === "merged") state = ""; // reached with the story
-        segs.appendChild(el("span", "st" + (state ? " " + state : "")));
-      });
+    const dot = dotFor(st, now);
+    if (!isNaN(start) && (dot === "live" || (dot === "silent" && st.story_status !== "on_hold"))) {
+      const span = el("span", "elapsed", spanText(now - start));
+      span.setAttribute("data-since", st.job_start);
+      p.appendChild(span);
     }
-    div.appendChild(segs);
-    const meta = el("span", "stage-meta");
-    const text = stageTextOf(st);
-    if (text) meta.appendChild(el("span", "stage-text", text));
-    if (steps) {
-      for (const s of steps) {
-        if (!s || typeof s !== "object") continue;
-        const e = elapsedOf(s, now);
-        if (!e) continue;
-        const span = el("span", "elapsed", e);
-        if (s.since) span.setAttribute("data-since", String(s.since));
-        meta.appendChild(span);
-      }
-    }
-    div.appendChild(meta);
-    return div;
+    return p;
   }
 
   function buildDesk(st) {
@@ -300,29 +244,37 @@ document.addEventListener("DOMContentLoaded", () => {
     const ini = el("span", "initials", initials(st.name));
     if (colourOk(st.colour)) ini.setAttribute("style", "--agent: " + st.colour);
     avatar.appendChild(ini);
-    const [dot, heard] = dotFor(st, Date.now());
+    const now = Date.now();
+    const dot = dotFor(st, now);
+    const chip = chipLabel(st, dot);
     const dotEl = el("span", "dot " + dot);
-    dotEl.setAttribute("title", heard);
+    dotEl.setAttribute("title", chip);
     avatar.appendChild(dotEl);
     head.appendChild(avatar);
     const who = el("span", "who");
     who.appendChild(el("strong", "", st.name || ""));
     who.appendChild(el("span", "muted", st.role || ""));
     head.appendChild(who);
-    head.appendChild(el("span", "chip " + dot, chipLabel(st, dot)));
+    head.appendChild(el("span", "chip " + dot, chip));
     art.appendChild(head);
     if (st.model) art.appendChild(el("span", "model", st.model));
-    art.appendChild(storyOf(st));
-    if (st.story) art.appendChild(stageOf(st));
-    const box = el("p", "linebox");
-    if (st.line_kind === "ok" || st.line_kind === "bad") box.appendChild(el("i", "mark mark-" + st.line_kind));
-    if (st.text) box.appendChild(el("span", "line", st.text));
-    if (dot === "live") box.appendChild(el("span", "caret"));
-    art.appendChild(box);
-    art.appendChild(el("p", "heard", heard));
+    if (onStory(st)) {
+      art.appendChild(storyOf(st));
+      art.appendChild(jobOf(st));
+      const box = el("p", "linebox");
+      if (st.text) box.appendChild(el("span", "line", st.text));
+      if (dot === "live") box.appendChild(el("span", "caret"));
+      art.appendChild(box);
+      const quiet = quietText(st, now);
+      if (quiet) art.appendChild(el("p", "heard", quiet));
+    } else if (dot === "never") {
+      art.appendChild(el("p", "heard", "Not heard from yet"));
+    } else if (st.last_job) {
+      art.appendChild(el("p", "last-job", String(st.last_job)));
+    }
     // The alarm, when one is raised for this agent — the desk shows one
-    // per agent, the kind that sorts last — as a red line under "last
-    // heard", the same markup the floor page renders.
+    // per agent, the kind that sorts last — as a red line at its foot, the
+    // same markup the floor page renders.
     const al = alarmFor(st.agent_id);
     if (al) art.appendChild(el("p", "desk-alarm", al.text == null ? "" : String(al.text)));
     return art;
@@ -368,10 +320,10 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // tick re-reads the desks every second: the heartbeat is the truth, so a
-  // dot turns amber on its own, two minutes after the last line, without an
-  // event to say so, and the current stage's elapsed time counts up from
-  // its start. A desk whose dot changes is rebuilt whole, so the chip
-  // and the caret on its line follow the dot.
+  // dot turns amber on its own, two minutes into a silence, without an event
+  // to say so, and a job's time and a quiet one's count up. A desk whose dot
+  // changes is rebuilt whole, so the chip and the caret on its line follow
+  // the dot; the open panel follows with it.
   function tick() {
     const now = Date.now();
     drawPulse(now);
@@ -379,24 +331,34 @@ document.addEventListener("DOMContentLoaded", () => {
     for (const [id, st] of states) {
       const art = desks.get(id);
       if (!art) continue;
-      const [dot, heard] = dotFor(st, now);
+      const dot = dotFor(st, now);
       const d = art.querySelector(".dot");
       if (d && d.className !== "dot " + dot) {
         const fresh = buildDesk(st);
         floor.replaceChild(fresh, art);
         desks.set(id, fresh);
+        followPanel(st);
         continue;
       }
-      const h = art.querySelector(".heard");
-      if (h) h.textContent = heard;
-      // The current stage's time counts up from the time its first line
-      // arrived, so the bar says the same thing a moment after the feed.
-      const e = art.querySelector(".elapsed");
-      if (e) {
-        const at = e.getAttribute("data-since") ? Date.parse(e.getAttribute("data-since")) : NaN;
-        if (!isNaN(at)) e.textContent = durText(Math.max(0, now - at));
+      recount(art, st, now);
+      if (chosen === id) {
+        const sec = shoulderFor(id);
+        if (sec && sec.getAttribute("data-story")) recount(sec, st, now);
       }
     }
+  }
+
+  // recount sets the times a desk or a panel counts up: the job's time, from
+  // when it began, and how long a quiet one has said nothing.
+  function recount(node, st, now) {
+    const e = node.querySelector(".elapsed");
+    if (e) {
+      const at = Date.parse(e.getAttribute("data-since"));
+      if (!isNaN(at)) e.textContent = spanText(now - at);
+    }
+    const h = node.querySelector(".heard");
+    const quiet = quietText(st, now);
+    if (h && quiet) h.textContent = quiet;
   }
   setInterval(tick, 1000);
 
@@ -458,6 +420,9 @@ document.addEventListener("DOMContentLoaded", () => {
       if (sec.getAttribute("data-story")) wireEarlier(lines, sec);
     }
     if (sec.getAttribute("data-story")) openLines(sec);
+    // A closed panel follows nothing: it catches up with its desk on the open.
+    const st = states.get(id);
+    if (st) followPanel(st);
   }
 
   // wireEarlier loads the earlier page when the panel's lines are scrolled
@@ -469,7 +434,7 @@ document.addEventListener("DOMContentLoaded", () => {
     let loading = false;
     let done = countLines(lines) < SHOULDER_PAGE;
     lines.addEventListener("scroll", () => {
-      if (loading || done || lines.scrollTop > SCROLL_AT) return;
+      if (loading || done || lines.scrollTop > SCROLL_AT || !sec.getAttribute("data-story")) return;
       loading = true;
       const url = "/w/" + sec.getAttribute("data-ws") + "/stories/" + sec.getAttribute("data-story") +
         "/lines/page?offset=" + countLines(lines) + "&limit=" + SHOULDER_PAGE;
@@ -724,54 +689,121 @@ document.addEventListener("DOMContentLoaded", () => {
     return lineKey(at.textContent, kind, text.textContent);
   }
 
-  // followPanel keeps the open panel on its agent: when the agent takes
-  // another story the panel rebuilds from the new story's first page, and a
-  // story that merges while open says it is done, as the page renders it. A
-  // closed panel has nothing to follow. An update naming no story keeps the
-  // panel as it has — a story-holding one keeps its story — except for a
-  // resting panel's, whose header (dot, chip, last-heard) still follows.
+  // followPanel keeps the open panel on its desk: its dot, chip and quiet
+  // time, the story and job while the desk shows them, and rest when it does
+  // not. When the agent takes another story the panel rebuilds from that
+  // story's first page. A closed panel has nothing to follow. An update
+  // naming no story keeps the panel as it has, and refreshes its header.
   function followPanel(st) {
     if (!chosen || chosen !== st.agent_id) return;
     const sec = shoulderFor(chosen);
     if (!sec) return;
-    if (!st.story) {
-      if (!sec.getAttribute("data-story")) restHead(sec, st);
+    headOf(sec, st);
+    if (!st.story) return;
+    if (!onStory(st)) {
+      restShoulder(sec, st);
       return;
     }
-    if (st.merged) {
-      followMerge(sec, st);
-      return;
-    }
-    if (sec.getAttribute("data-story") === st.story && sec.getAttribute("data-ws") === st.workspace) return;
-    if (!sec.getAttribute("data-story")) {
-      followTake(sec, st);
-      return;
-    }
-    followMove(sec, st);
+    if (!sec.getAttribute("data-story")) followTake(sec, st);
+    else if (sec.getAttribute("data-story") !== st.story || sec.getAttribute("data-ws") !== st.workspace) followMove(sec, st);
+    const old = sec.querySelector(".desk-job");
+    if (old && old.parentNode) old.parentNode.replaceChild(jobOf(st), old);
+    else insertShoulderNode(sec, jobOf(st));
+    controlsOf(sec, st);
   }
 
-  // restHead refreshes a resting panel's header alone — the dot, the chip
-  // and the last-heard — the update names no story and the panel holds
-  // none, so its body is what it was.
-  function restHead(sec, st) {
-    const [dot, heard] = dotFor(st, Date.now());
+  // headOf refreshes a panel's header — the dot, the chip and how long it has
+  // been quiet.
+  function headOf(sec, st) {
+    const now = Date.now();
+    const dot = dotFor(st, now);
+    const label = chipLabel(st, dot);
     const d = sec.querySelector(".dot");
     if (d) {
       d.className = "dot " + dot;
-      d.setAttribute("title", heard);
+      d.setAttribute("title", label);
     }
     const chip = sec.querySelector(".chip");
     if (chip) {
       chip.className = "chip " + dot;
-      chip.textContent = chipLabel(st, dot);
+      chip.textContent = label;
     }
     const h = sec.querySelector(".heard");
-    if (h) h.textContent = heard;
+    if (h) h.textContent = dot === "never" ? "Not heard from yet" : quietText(st, now);
+  }
+
+  // restShoulder lets the panel go of its story, as the page renders a
+  // resting desk's: the story, job, instructions and controls go, the feed
+  // closes, and the lines it showed stay readable — but for a merged story,
+  // whose lines are gone with it.
+  function restShoulder(sec, st) {
+    if (!sec.getAttribute("data-story")) return;
+    closeLines();
+    sec.setAttribute("data-ws", "");
+    sec.setAttribute("data-story", "");
+    for (const cls of [".shoulder-story", ".desk-job", ".shoulder-instructions"]) {
+      const node = sec.querySelector(cls);
+      if (node) node.remove();
+    }
+    controlsOf(sec, st);
+    if (st.merged) {
+      clearShoulderBody(sec);
+      insertShoulderNode(sec, el("p", "wl-empty muted", "No lines yet."));
+    }
+    const body = sec.querySelector(".shoulder-lines") || sec.querySelector(".wl-empty");
+    const rest = el("p", "shoulder-rest muted", "Not working a story.");
+    if (body && body.parentNode) body.parentNode.insertBefore(rest, body);
+    else insertShoulderNode(sec, rest);
+  }
+
+  // controlForm is one of the panel's forms on a taken story, as the page
+  // renders them.
+  function controlForm(action, fields) {
+    const form = el("form", "shoulder-form");
+    form.setAttribute("method", "post");
+    form.setAttribute("action", action);
+    for (const [tag, attrs, text] of fields) {
+      const f = el(tag, "", text);
+      for (const k in attrs) f.setAttribute(k, attrs[k]);
+      form.appendChild(f);
+    }
+    return form;
+  }
+
+  // controlsOf gives the panel the story's controls while its desk shows a
+  // story its program has taken, and takes them away otherwise: a desk rests
+  // between jobs, so the page may have loaded without them.
+  function controlsOf(sec, st) {
+    const box = sec.querySelector(".shoulder-controls");
+    if (!box) return;
+    const forms = Array.from(box.children).filter((c) => c.className === "shoulder-form");
+    if (!onStory(st) || !st.taken) {
+      for (const f of forms) f.remove();
+      return;
+    }
+    if (forms.length) return;
+    const base = "/w/" + st.workspace + "/stories/" + st.story + "/";
+    const button = (kind, label) => ["button", { type: "submit", name: "kind", value: kind }, label];
+    const made = [
+      controlForm(base + "status", [["input", { type: "hidden", name: "to", value: "backlog" }],
+        ["button", { type: "submit" }, "Take back"]]),
+      controlForm(base + "instruction", [["input", { type: "text", name: "text", maxlength: "1000", placeholder: "Nudge the agent" }],
+        button("nudge", "Nudge")]),
+      controlForm(base + "instruction", [button("pause", "Pause")]),
+      controlForm(base + "instruction", [button("resume", "Resume")]),
+      controlForm(base + "instruction", [["input", { type: "text", name: "agent", placeholder: "Agent" }],
+        button("reassign", "Reassign")]),
+    ];
+    const heard = box.querySelector(".heard");
+    for (const f of made) {
+      if (heard) box.insertBefore(f, heard);
+      else box.appendChild(f);
+    }
   }
 
   // giveShoulderStory gives a resting panel the story the agent has taken:
-  // the story link and the stage, where the page keeps them, before the
-  // controls. It leaves the body to followTake.
+  // the story link, where the page keeps it, before the controls. It leaves
+  // the body to followTake.
   function giveShoulderStory(sec, st) {
     if (!sec.querySelector(".shoulder-story")) {
       const sp = el("p", "shoulder-story");
@@ -784,19 +816,19 @@ document.addEventListener("DOMContentLoaded", () => {
       sp.appendChild(s);
       insertShoulderNode(sec, sp);
     }
-    if (!sec.querySelector(".stage")) insertShoulderNode(sec, stageOf(st));
+    if (!sec.querySelector(".desk-job")) insertShoulderNode(sec, jobOf(st));
   }
 
   // followTake upgrades a resting panel in place when the agent takes a
-  // story: the story link and the stage appear, the resting body goes and
-  // the new story's first page and feed take its place, as for any move.
+  // story: the story link and the job appear, the resting body goes and the
+  // new story's first page and feed take its place, as for any move.
   function followTake(sec, st) {
     giveShoulderStory(sec, st);
     followMove(sec, st);
   }
 
   // insertShoulderNode puts a node where the page keeps it: before the
-  // panel's controls, where the lines and the done note sit.
+  // panel's controls, where the lines sit.
   function insertShoulderNode(sec, node) {
     const controls = sec.querySelector(".shoulder-controls");
     if (controls && controls.parentNode) controls.parentNode.insertBefore(node, controls);
@@ -804,11 +836,10 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // clearShoulderBody takes away what stands for the story's lines and
-  // instructions: whichever of the line areas and done note the page
-  // rendered — including a resting panel's note — and the instructions
-  // when one are open.
+  // instructions: whichever of the line areas the page rendered — including
+  // a resting panel's notes — and the instructions when one are open.
   function clearShoulderBody(sec) {
-    for (const cls of [".shoulder-lines", ".wl-empty", ".shoulder-done", ".shoulder-instructions",
+    for (const cls of [".shoulder-lines", ".wl-empty", ".shoulder-instructions",
       ".shoulder-rest", ".shoulder-rest-note"]) {
       const area = sec.querySelector(cls);
       if (area) area.remove();
@@ -816,8 +847,8 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // retargetShoulder points the panel at the story the agent holds now: its
-  // data attributes, its story link and its stage, and — the forms act on
-  // the story — its control forms, re-pointed from the story it stood on.
+  // data attributes, its story link and — the forms act on the story — its
+  // control forms, re-pointed from the story it stood on.
   function retargetShoulder(sec, st, fromWs, fromStory) {
     sec.setAttribute("data-ws", st.workspace);
     sec.setAttribute("data-story", st.story);
@@ -835,8 +866,6 @@ document.addEventListener("DOMContentLoaded", () => {
         }
       }
     }
-    const oldStage = sec.querySelector(".stage");
-    if (oldStage && oldStage.parentNode) oldStage.parentNode.replaceChild(stageOf(st), oldStage);
     const controls = sec.querySelector(".shoulder-controls");
     if (!controls) return;
     const from = "/w/" + fromWs + "/stories/" + fromStory + "/";
@@ -880,18 +909,6 @@ document.addEventListener("DOMContentLoaded", () => {
         }
       })
       .catch(() => {}); // the story stands; its lines arrive live from the feed
-  }
-
-  // followMerge shows a story that merges while its panel is open as the
-  // page renders it: it is done, and nothing is read or subscribed. A
-  // resting panel that merges the story it took gains the story link and
-  // the stage first, so the done note stands where the page would put it.
-  function followMerge(sec, st) {
-    if (!sec.getAttribute("data-story")) giveShoulderStory(sec, st);
-    retargetShoulder(sec, st, sec.getAttribute("data-ws"), sec.getAttribute("data-story"));
-    clearShoulderBody(sec);
-    closeLines();
-    insertShoulderNode(sec, el("p", "shoulder-done", "This story is done."));
   }
 
   // deskClicked opens the desk's panel, unless the click was on one of the

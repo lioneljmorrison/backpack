@@ -182,7 +182,7 @@ func (s *Service) dropAlarm(k alarmKey, st *alarmState) {
 
 // alarmRender is the alarm as the person sees it: the story's title, the
 // agent — or, for the idle alarm that has none, the program and its source —
-// and what is wrong. Nothing else of the board goes out; the edit that shows
+// and what is wrong. A silence alarm's words name the agent themselves. Nothing else of the board goes out; the edit that shows
 // it cleared appends its own line to what was sent.
 func alarmRender(title string, al live.Alarm) string {
 	agent := al.Actor
@@ -196,6 +196,9 @@ func alarmRender(title string, al live.Alarm) string {
 		agent += al.Source
 	}
 	line := agent + ": " + al.Text
+	if al.Kind == live.AlarmKindSilent {
+		line = al.Text
+	}
 	if title == "" {
 		return clip(line, 2040)
 	}
