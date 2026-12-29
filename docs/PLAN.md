@@ -1964,16 +1964,21 @@ it. Tests use a hook (`JoinHooks.After`) to fail or interrupt a run after a
 stage.
 
 **Search after a join (Phase 6, S-79).** Once the switch has happened, the
-command rebuilds the new workspace's search index (`Index.Rebuild`) and then
-drops each source's collection (`Index.Drop`, which takes a workspace slug and
-nothing else, so it can only reach `prefix + slug`; a collection that is not
+command asks the running service to rebuild the new workspace's search index
+over the reindex socket, so that the rebuild never collides with searches or
+repairs in the service, and rebuilds it itself (`Index.Rebuild`) only when no
+service runs; any other failure of the request is a failed rebuild, with no
+second rebuild in the join's process. Only after the rebuild succeeds does the
+join drop each source's collection (`Index.Drop`, which takes a workspace slug
+and nothing else, so it can only reach `prefix + slug`; a collection that is not
 there counts as dropped). The new workspace is searchable at once, including
 the join notes. The board change has stood by then, so a search failure never
 fails the join: it prints `search: run make reindex` and exits 0. When the
-rebuild fails nothing is dropped; a source whose collection cannot be dropped
-is reported on stderr and its stale index is harmless (a joined workspace is
-left out of every rebuild, so only `make reindex` of nothing would recreate
-it). On success the report ends `search: rebuilt <new>, dropped <sources>`.
+rebuild fails nothing is dropped — including when the service stops part-way
+through it, which gives the same hint — and a source whose collection cannot be
+dropped is reported on stderr and its stale index is harmless (a joined
+workspace is left out of every rebuild, so only `make reindex` of nothing would
+recreate it). On success the report ends `search: rebuilt <new>, dropped <sources>`.
 
 - **Rank** is a fractional string key over `0-9A-Za-z` (ASCII order, so Go
   and FalkorDB compare keys alike). Between two neighbours there is always a

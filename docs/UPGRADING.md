@@ -267,7 +267,7 @@ workspace; the old workspace refuses every request and drops out of
 5. **Search is ready.** The join rebuilds the new workspace's search index and
    drops the old workspaces' indexes, so searching the new workspace works at
    once and finds the join notes. Only if the person tells you the join printed
-   `search: run make reindex` (Typesense was down) does search wait until they
-   run it.
+   `search: run make reindex` (Typesense was down, or the service stopped
+   part-way through the rebuild) does search wait until they run it.
 6. **Check it works.** `whats_next` with the `repo` answers from the new
    workspace.
