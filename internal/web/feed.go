@@ -42,8 +42,10 @@ type feedEvent struct {
 // after the agents, the opening carries the whole conversation with the
 // answer lines kept for each message, so a reconnect rebuilds the panel, and
 // then one event per new message (chat-message) and one per accepted batch
-// of answer lines (chat-line), each carrying its content. A slow watcher is
-// dropped by the hub and reconnects, as a workspace's feed does.
+// of answer lines (chat-line), each carrying its content. And the programs
+// that say they cannot work (pauses, S-170): the opening ends with them when
+// there are any, and then the whole list goes each time it changes. A slow
+// watcher is dropped by the hub and reconnects, as a workspace's feed does.
 func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 	all, err := s.board.Workspaces()
 	if err != nil {
@@ -54,19 +56,21 @@ func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 	for i := range all {
 		slugs[i] = all[i].Slug
 	}
-	// All five subscriptions come before the opening state is read, so no
-	// change, agent update, alarm, notable or message event falls into a gap
+	// All six subscriptions come before the opening state is read, so no
+	// change, agent update, alarm, notable, message or pause falls into a gap
 	// between them.
 	changes, stop := s.live.SubscribeAll(slugs)
 	agents, stopAgents := s.live.SubscribeAgents()
 	alarmCh, stopAlarms := s.live.SubscribeAlarms()
 	notableCh, stopNotables := s.live.SubscribeNotables()
 	chats, stopChats := s.live.SubscribeChats()
+	pauseCh, stopPauses := s.live.SubscribePauses()
 	defer stop()
 	defer stopAgents()
 	defer stopAlarms()
 	defer stopNotables()
 	defer stopChats()
+	defer stopPauses()
 	states, err := s.board.AgentStates()
 	if err != nil {
 		s.fail(w, r, err)
@@ -154,6 +158,25 @@ func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 		data, _ = json.Marshal(rows)
 		fmt.Fprintf(w, "event: notables\ndata: %s\n\n", data)
 	}
+	// The page takes the opening's agents as the start of a fresh state with no
+	// paused program, so an empty list needs no event. A read that fails ends
+	// the stream: the page reconnects and reads again, rather than going on
+	// without an alert it should show.
+	sent := "[]"
+	sendPauses := func() bool {
+		ps, err := s.paused()
+		if err != nil {
+			return false
+		}
+		if data, _ := json.Marshal(ps); string(data) != sent {
+			sent = string(data)
+			fmt.Fprintf(w, "event: pauses\ndata: %s\n\n", data)
+		}
+		return true
+	}
+	if !sendPauses() {
+		return
+	}
 	if err := rc.Flush(); err != nil {
 		return
 	}
@@ -170,6 +193,10 @@ func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 			}
 			data, _ := json.Marshal(feedEvent{Workspace: c.Workspace, Kind: c.Kind, ID: c.ID})
 			fmt.Fprintf(w, "event: change\ndata: %s\n\n", data)
+		case _, ok := <-pauseCh:
+			if !ok || !sendPauses() {
+				return // the page reconnects
+			}
 		case st, ok := <-agents:
 			if !ok {
 				return // dropped or shut down: the page reconnects

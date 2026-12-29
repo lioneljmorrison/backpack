@@ -1,0 +1,32 @@
+package web
+
+import (
+	"net/http"
+
+	"github.com/lioneljmorrison/backpack/internal/board"
+)
+
+// pausedProgram is a program that says it cannot work, as the floor shows it
+// and the company feed carries it: the pause, and whether the program is
+// connected to hear a person's Try again.
+type pausedProgram struct {
+	board.ProgramPause
+	Connected bool `json:"connected"`
+}
+
+// paused lists the programs that say they cannot work, never as nil.
+func (s *site) paused() ([]pausedProgram, error) {
+	ps, err := s.board.Pauses()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]pausedProgram, len(ps))
+	for i, p := range ps {
+		out[i] = pausedProgram{ProgramPause: p, Connected: s.programs != nil && s.programs.Connected(p.Actor)}
+	}
+	return out, nil
+}
+
+func (s *site) tryAgain(w http.ResponseWriter, r *http.Request) {
+	s.done(w, r, "/", s.board.TryAgain(r.PostFormValue("program"), r.PostFormValue("pause")))
+}

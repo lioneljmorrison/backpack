@@ -465,6 +465,28 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
 .waiting-question .text { margin: 6px 0 0; overflow-wrap: anywhere; }
 .waiting-question .options { margin: 4px 0 0; font-weight: 600; }
 .waiting-desk { display: inline-block; margin-top: 6px; font-size: 12px; }
+
+/* The paused banner: the programs that say they cannot work, above everything
+   that waits, with what is wrong, how to fix it, and Try again. */
+.paused-banner {
+  margin: 0 0 16px;
+  background: var(--bad-bg);
+  color: var(--bad);
+  border: 1px solid var(--bad);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+}
+.paused-banner[hidden] { display: none; }
+.paused-item { font-size: 13px; min-width: 0; }
+.paused-item + .paused-item { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--bad); }
+.paused-item p { margin: 0; }
+.paused-head strong { font-family: var(--display); font-size: 17px; font-weight: 600; }
+.paused-problems { margin: 6px 0; padding-left: 18px; }
+.paused-problems li { overflow-wrap: anywhere; }
+.paused-text { font-weight: 600; }
+.paused-fix { display: block; color: var(--text); }
+.paused-try { margin-top: 8px; }
+
 .chat-list {
   margin: 0; padding: 0; list-style: none;
   display: flex; flex-direction: column; gap: 4px;

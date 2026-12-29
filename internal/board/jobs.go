@@ -37,6 +37,9 @@ type JobList struct {
 	Review       []ReviewJob   `json:"review"`
 	Instructions []Instruction `json:"instructions"`
 	Chat         []ChatJob     `json:"chat"`
+	// TryAgain says a person asked this program, which said it is paused, to
+	// check again now. It stands until the program next reports.
+	TryAgain bool `json:"try_again,omitempty"`
 }
 
 // Jobs lists the build jobs waiting in workspace ws (backlog stories marked
@@ -104,6 +107,9 @@ func (b *Board) Jobs(ws, program string) (JobList, error) {
 			Story: str(r, "story"), ID: str(r, "id"), Kind: str(r, "kind"), Text: str(r, "text"),
 			Agent: str(r, "agent"), By: str(r, "by"), At: str(r, "at"),
 		})
+	}
+	if out.TryAgain, err = b.tryAgainAsked(program); err != nil {
+		return JobList{}, err
 	}
 	// The waiting questions of the company conversation, for programs that
 	// answer chat. A question waits while it is unanswered and either no one

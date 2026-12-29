@@ -36,6 +36,8 @@ func jobs(b *board.Board, hub *live.Hub, programs *live.Programs, lookup auth.Lo
 		chats, stopChats := hub.SubscribeChats()
 		defer stop()
 		defer stopChats()
+		pauses, stopPauses := hub.SubscribePauses()
+		defer stopPauses()
 		var last []byte
 		read := func() ([]byte, error) {
 			l, err := b.Jobs(ws, program)
@@ -53,7 +55,9 @@ func jobs(b *board.Board, hub *live.Hub, programs *live.Programs, lookup auth.Lo
 		// The workspace is good: this program is connected until the stream
 		// ends, and 15 minutes after its last one ends its stories go back.
 		if programs != nil {
-			defer programs.Connect(ws, program)()
+			gone := programs.Connect(ws, program)
+			hub.PublishPause(program) // the floor says whether a paused program is connected
+			defer func() { gone(); hub.PublishPause(program) }()
 		}
 
 		rc := http.NewResponseController(w)
@@ -102,6 +106,17 @@ func jobs(b *board.Board, hub *live.Hub, programs *live.Programs, lookup auth.Lo
 				}
 				// A conversation event may have moved the chat list; send()
 				// skips the push when the list is what it already sent.
+				if data, err = read(); err != nil || !send() {
+					return
+				}
+			case who, ok := <-pauses:
+				if !ok {
+					return // dropped or shut down: the program reconnects
+				}
+				if who != program {
+					continue
+				}
+				// A person asked this program to check again, or it answered.
 				if data, err = read(); err != nil || !send() {
 					return
 				}

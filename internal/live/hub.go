@@ -28,6 +28,7 @@ type Hub struct {
 	chats    map[chan board.ChatEntry]struct{}               // chat watchers
 	alarms   map[chan Alarm]struct{}                         // alarm watchers
 	notables map[chan Notable]struct{}                       // notable watchers
+	pauses   map[chan string]struct{}                        // pause watchers
 	lines    map[storyKey]map[chan []board.WorkLine]struct{} // story → its line watchers
 	linesOf  map[chan []board.WorkLine]storyKey              // watcher → its story
 }
@@ -45,6 +46,7 @@ func New() *Hub {
 		chats:    map[chan board.ChatEntry]struct{}{},
 		alarms:   map[chan Alarm]struct{}{},
 		notables: map[chan Notable]struct{}{},
+		pauses:   map[chan string]struct{}{},
 		lines:    map[storyKey]map[chan []board.WorkLine]struct{}{},
 		linesOf:  map[chan []board.WorkLine]storyKey{},
 	}
@@ -198,6 +200,41 @@ func (h *Hub) PublishAlarm(al Alarm) {
 	}
 }
 
+// SubscribePauses watches for a program whose pause changed, by its name: the
+// company feed's pages and the programs' own job streams, which then read the
+// pauses. The channel is closed when stop is called, or when the watcher falls
+// behind and is dropped.
+func (h *Hub) SubscribePauses() (<-chan string, func()) {
+	ch := make(chan string, Buffer)
+	h.mu.Lock()
+	h.pauses[ch] = struct{}{}
+	h.mu.Unlock()
+	return ch, func() {
+		h.mu.Lock()
+		if _, ok := h.pauses[ch]; ok {
+			delete(h.pauses, ch)
+			close(ch)
+		}
+		h.mu.Unlock()
+	}
+}
+
+// PublishPause passes the program's name to every pause watcher, for the
+// board's OnPause. It never waits: a watcher whose buffer is full is dropped,
+// and reconnects and reads the pauses again.
+func (h *Hub) PublishPause(actor string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for ch := range h.pauses {
+		select {
+		case ch <- actor:
+		default:
+			delete(h.pauses, ch)
+			close(ch)
+		}
+	}
+}
+
 // SubscribeNotables watches every notable event on the company feed,
 // whoever it concerns: the company feed's pages, which are not keyed by a
 // workspace. The channel is closed when stop is called, or when the watcher
@@ -326,6 +363,10 @@ func (h *Hub) Close() {
 	}
 	for ch := range h.notables {
 		delete(h.notables, ch)
+		close(ch)
+	}
+	for ch := range h.pauses {
+		delete(h.pauses, ch)
 		close(ch)
 	}
 	lineChans := make([]chan []board.WorkLine, 0, len(h.linesOf))
