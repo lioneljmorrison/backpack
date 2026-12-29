@@ -3,7 +3,7 @@
 This project uses a planner/executor split. Definitions live in `.claude/agents/`.
 See `.claude/agents/README.md` for the roster and when each is used.
 
-- **Planning / architecture / hard reasoning:** `planner` (Opus 5.5, high effort).
+- **Planning / architecture / hard reasoning:** `planner` (Opus 5.6, high effort).
 - **Implementation / mechanical execution against an approved plan:** `executor`
   (Sonnet 5.5, medium effort).
 - **Read-only research / codebase mapping:** `researcher` (Haiku 5.5), or the

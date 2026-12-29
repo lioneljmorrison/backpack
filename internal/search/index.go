@@ -22,6 +22,13 @@ import (
 // ErrUnavailable means Typesense could not answer.
 var ErrUnavailable = errors.New("search unavailable")
 
+// ErrRebuilding is the ErrUnavailable of a workspace whose index is being
+// rebuilt, or is missing and about to be.
+var ErrRebuilding = fmt.Errorf("%w: it is being rebuilt, try again shortly", ErrUnavailable)
+
+// errNotListed means a rebuild of everything never began.
+var errNotListed = errors.New("the workspaces could not be listed")
+
 const (
 	// model embeds text inside Typesense itself, so tracked content never
 	// leaves the host.
@@ -91,6 +98,11 @@ type Index struct {
 	mu sync.Mutex
 	// rebuilds holds the workspaces being rebuilt now.
 	rebuilds map[string]*rebuild
+	// broken is what waits for repair, by workspace; all is set while every
+	// index does. wake tells Run there is a reason to look.
+	broken map[string]*damage
+	all    bool
+	wake   chan struct{}
 }
 
 // rebuild is one workspace's rebuild while it runs. Its collection is
@@ -102,30 +114,44 @@ type rebuild struct {
 
 // New returns the index of b on the Typesense at baseURL.
 func New(baseURL, key, prefix string, b *board.Board) *Index {
-	return &Index{c: client{baseURL: baseURL, key: key}, b: b, prefix: prefix, rebuilds: map[string]*rebuild{}}
+	return &Index{c: client{baseURL: baseURL, key: key}, b: b, prefix: prefix,
+		rebuilds: map[string]*rebuild{}, broken: map[string]*damage{}, wake: make(chan struct{}, 1)}
 }
 
 func (x *Index) collection(ws string) string { return x.prefix + ws }
 
 // Report syncs a change, for the board's OnChange. The board change has
-// already been saved, so a failure is only logged: a rebuild repairs it.
+// already been saved, so a failure is logged and kept for Run to repair.
 func (x *Index) Report(c board.Change) {
 	ctx, cancel := context.WithTimeout(context.Background(), reportTimeout)
 	defer cancel()
-	logFailed(c, x.Sync(ctx, c))
+	if err := x.Sync(ctx, c); err != nil {
+		x.failed(c, err)
+	} else {
+		x.answered()
+	}
 }
 
-// replay syncs a change that waited for a rebuild, as Report would have.
-func (x *Index) replay(ctx context.Context, c board.Change) {
+// replay syncs a change that waited, as Report would have. The rebuild it
+// waited for uses sync; a repair uses Sync, which stands aside for a rebuild.
+func (x *Index) replay(ctx context.Context, c board.Change, with func(context.Context, board.Change) error) error {
 	ctx, cancel := context.WithTimeout(ctx, reportTimeout)
 	defer cancel()
-	logFailed(c, x.sync(ctx, c))
+	err := with(ctx, c)
+	if err != nil {
+		x.failed(c, err)
+	}
+	return err
 }
 
-func logFailed(c board.Change, err error) {
-	if err != nil {
-		log.Printf("search: %s: %v (reindex needed)", strings.TrimSpace(c.Workspace+" "+c.ID), err)
+func (x *Index) failed(c board.Change, err error) {
+	what := strings.TrimSpace(c.Workspace + " " + c.ID)
+	if refused(err) {
+		log.Printf("search: %s: %v", what, err)
+		return
 	}
+	log.Printf("search: %s: %v (waits for repair)", what, err)
+	x.mark(c, err)
 }
 
 // Sync reads the changed item back from the board and replaces its entry.
@@ -199,7 +225,7 @@ func (x *Index) sync(ctx context.Context, c board.Change) error {
 	}
 	err := x.c.upsert(ctx, x.collection(c.Workspace), d)
 	if errors.Is(err, errNoCollection) {
-		return fmt.Errorf("%w: %s has no index", ErrUnavailable, c.Workspace)
+		return fmt.Errorf("%w: %s: %w", ErrUnavailable, c.Workspace, errNoCollection)
 	}
 	return err
 }
@@ -207,8 +233,8 @@ func (x *Index) sync(ctx context.Context, c board.Change) error {
 // Rebuild drops a workspace's collection and refills it from the board, then
 // replays the changes made meanwhile. Until it ends, searches there are
 // unavailable. One that finds another running waits for it first. A rebuild
-// that fails part-way leaves no collection, so a search says a reindex is
-// needed instead of answering from half an index.
+// that fails part-way leaves no collection, so a search never answers from
+// half an index, and is kept for Run to repair.
 func (x *Index) Rebuild(ctx context.Context, ws string) error {
 	r, err := x.begin(ctx, ws)
 	if err != nil {
@@ -218,6 +244,9 @@ func (x *Index) Rebuild(ctx context.Context, ws string) error {
 	for {
 		cs := x.next(ws, r, err != nil)
 		if len(cs) == 0 {
+			if err != nil {
+				x.mark(board.Change{Workspace: ws, Kind: board.KindWorkspace}, err)
+			}
 			return err
 		}
 		if slices.ContainsFunc(cs, func(c board.Change) bool { return c.Kind == board.KindWorkspace }) {
@@ -225,12 +254,13 @@ func (x *Index) Rebuild(ctx context.Context, ws string) error {
 			continue
 		}
 		for _, c := range cs {
-			x.replay(ctx, c)
+			_ = x.replay(ctx, c, x.sync) // kept for repair when it fails
 		}
 	}
 }
 
 // begin marks a workspace as being rebuilt, once no other rebuild of it runs.
+// The rebuild reads everything, so it covers what was broken there until now.
 func (x *Index) begin(ctx context.Context, ws string) (*rebuild, error) {
 	for {
 		x.mu.Lock()
@@ -238,6 +268,7 @@ func (x *Index) begin(ctx context.Context, ws string) (*rebuild, error) {
 		if running == nil {
 			r := &rebuild{done: make(chan struct{})}
 			x.rebuilds[ws] = r
+			delete(x.broken, ws)
 			x.mu.Unlock()
 			return r, nil
 		}
@@ -335,7 +366,7 @@ func (x *Index) Warm(ctx context.Context) error {
 func (x *Index) RebuildAll(ctx context.Context, each time.Duration) error {
 	ws, err := x.b.Workspaces()
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", errNotListed, err)
 	}
 	var errs []error
 	for _, w := range ws {
@@ -443,9 +474,8 @@ func (x *Index) search(ctx context.Context, ws, q, filter string) ([]Result, err
 	if err := x.workspaceExists(ws); err != nil {
 		return nil, err
 	}
-	rebuilding := fmt.Errorf("%w: %s is being rebuilt", ErrUnavailable, ws)
 	if x.rebuilding(ws) {
-		return nil, rebuilding
+		return nil, ErrRebuilding
 	}
 	params := url.Values{
 		"q":              {q},
@@ -464,14 +494,17 @@ func (x *Index) search(ctx context.Context, ws, q, filter string) ([]Result, err
 	}
 	err := x.c.search(ctx, x.collection(ws), params, &res)
 	if x.rebuilding(ws) {
-		return nil, rebuilding // it began while the query ran
+		return nil, ErrRebuilding // it began while the query ran
 	}
 	if errors.Is(err, errNoCollection) {
-		return nil, fmt.Errorf("%w: %s has no index; reindex needed", ErrUnavailable, ws)
+		x.mark(board.Change{Workspace: ws, Kind: board.KindWorkspace}, err)
+		x.answered()
+		return nil, ErrRebuilding
 	}
 	if err != nil {
 		return nil, err
 	}
+	x.answered()
 	out := make([]Result, 0, len(res.Hits))
 	for _, h := range res.Hits {
 		d := h.Document

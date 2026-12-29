@@ -98,3 +98,15 @@ func TestSearchNearAnUnknownStoryIsRefused(t *testing.T) {
 		t.Fatalf("reason %q", why)
 	}
 }
+
+func TestSearchWithItsIndexMissingSaysItIsBeingRebuilt(t *testing.T) {
+	url, key, prefix := typesensetest.Prefix(t)
+	_, cs := connectIndexed(t, func(b *board.Board) *search.Index { return search.New(url, key, prefix, b) })
+	if code := typesensetest.Do(url, key, "DELETE", "/collections/"+prefix+"demo", ""); code != 200 {
+		t.Fatalf("drop the collection: %d", code)
+	}
+	why := refused(t, cs, "search", map[string]any{"workspace": "demo", "query": "login"})
+	if !strings.Contains(why, "it is being rebuilt, try again shortly") {
+		t.Fatalf("reason %q", why)
+	}
+}

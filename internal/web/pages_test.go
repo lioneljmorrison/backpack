@@ -171,6 +171,23 @@ func TestSearchLinksEachMatchToItsPage(t *testing.T) {
 	wantPage(t, get(h, "/w/demo/search?q=invoices", "bp_good"), "Export invoices as PDF", `href="/w/demo/stories/S-1"`)
 }
 
+func TestSearchSaysWhetherItIsBeingRebuiltOrDownAndNeverNamesACommand(t *testing.T) {
+	db, prefix := falkortest.Prefix(t)
+	b := must[*board.Board](t)(board.New(db, prefix+"system", prefix+"ws:"))
+	must[board.Workspace](t)(b.CreateWorkspace("tester", board.Workspace{Slug: "demo", Name: "Demo"}))
+	url, key, cprefix := typesensetest.Prefix(t)
+	for want, x := range map[string]*search.Index{
+		"Search is being rebuilt. Try again shortly.":               search.New(url, key, cprefix, b), // no index yet
+		"Search is unavailable right now. It comes back by itself.": search.New("http://127.0.0.1:1", "none", "nothing_", b),
+	} {
+		w := get(New(known, b, x, nil, nil, nil, nil, nil), "/w/demo/search?q=invoices", "bp_good")
+		wantPage(t, w, want)
+		if strings.Contains(w.Body.String(), "make reindex") {
+			t.Error("the page tells people to run a command")
+		}
+	}
+}
+
 // cardTag is the opening tag of the card for story id on page.
 func cardTag(t *testing.T, page, id string) string {
 	t.Helper()

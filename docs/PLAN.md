@@ -1553,8 +1553,16 @@ un-hidden by attribute, and a transform-based slide would fight that.
 - **Kept current after each write.** The board reports which item a
   successful write changed, and the index reads it back and replaces its
   entry. Moves and dependencies report nothing. If Typesense can't be
-  reached, the board change stands and the failure is logged with "reindex
-  needed".
+  reached, the board change stands and the item waits for repair.
+- **Repairs itself.** The index remembers, in memory, what failed: an item, a
+  workspace whose index is missing or whose rebuild failed, or everything
+  when the search model did not load. One background loop repairs it, only
+  what is broken: at once after a failure, then when a save or a search shows
+  Typesense answering, or after a wait that grows from 30 seconds to 10
+  minutes. The wait exists only while something is broken, so nothing polls.
+  A repair that took long is given a longer pause before the next. An item or
+  workspace the board refuses (joined away, not there) is dropped. A restart
+  rebuilds everything, so nothing is written down.
 - **Rebuilt at every start and on demand** (`backpack reindex`). A rebuild
   drops and recreates the collection, so a change to the search schema
   applies at the next start whatever was there before: that is its
@@ -1564,8 +1572,9 @@ un-hidden by attribute, and a transform-based slide would fight that.
   rebuilt a search there is unavailable, never partial, and a change to it is
   kept and replayed at the end, so a write never waits. A rebuild that fails
   or is stopped part-way drops the half-filled collection. `backpack reindex`
-  is a separate process that knows nothing of this, so run it only after the
-  log says `search: index rebuilt`.
+  asks the running service to do the work, over a Unix socket in the files
+  directory that only the service's user can open, so the two never collide;
+  with no service running it does it itself.
 
 **Drag cards between columns** (settled 2026-10-13, S-18):
 - **A proposal can be put on hold.** Proposed → On hold, with a reason like

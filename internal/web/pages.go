@@ -373,8 +373,10 @@ func (s *site) searchPage(w http.ResponseWriter, r *http.Request) {
 		p.Error = "Search is unavailable."
 	default:
 		d.Results, err = s.search.Search(r.Context(), ws.Slug, d.Query)
-		if errors.Is(err, search.ErrUnavailable) {
-			p.Error = "Search is unavailable until the index is rebuilt (make reindex)."
+		if errors.Is(err, search.ErrRebuilding) {
+			p.Error = "Search is being rebuilt. Try again shortly."
+		} else if errors.Is(err, search.ErrUnavailable) {
+			p.Error = "Search is unavailable right now. It comes back by itself."
 		} else if err != nil {
 			s.fail(w, r, err)
 			return

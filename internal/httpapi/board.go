@@ -558,7 +558,11 @@ func fail(w http.ResponseWriter, err error) {
 	var be *board.Error
 	if errors.Is(err, search.ErrUnavailable) {
 		log.Printf("search: %v", err)
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "search unavailable"})
+		why := search.ErrUnavailable
+		if errors.Is(err, search.ErrRebuilding) {
+			why = search.ErrRebuilding
+		}
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": why.Error()})
 		return
 	}
 	if !errors.As(err, &be) {

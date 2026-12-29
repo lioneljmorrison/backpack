@@ -105,3 +105,21 @@ func TestSearchNearAnUnknownStoryIsNotFound(t *testing.T) {
 	h := withSearch(t)
 	want(t, call(t, h, "GET", "/v1/workspaces/demo/search?q=invoices&story=S-99", ""), http.StatusNotFound)
 }
+
+func TestSearchWithItsIndexMissingSaysItIsBeingRebuilt(t *testing.T) {
+	db, prefix := falkortest.Prefix(t)
+	b, err := board.New(db, prefix+"system", prefix+"ws:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.CreateWorkspace("tester", board.Workspace{Slug: "demo", Name: "Demo"}); err != nil {
+		t.Fatal(err)
+	}
+	url, key, cprefix := typesensetest.Prefix(t)
+	tester := func(string) (string, bool, error) { return "tester", true, nil }
+	h := New(map[string]health.Check{}, tester, b, search.New(url, key, cprefix, b), nil, nil)
+	got := want(t, call(t, h, "GET", "/v1/workspaces/demo/search?q=invoices", ""), http.StatusServiceUnavailable)
+	if got["error"] != "search unavailable: it is being rebuilt, try again shortly" {
+		t.Fatalf("answer %v", got)
+	}
+}

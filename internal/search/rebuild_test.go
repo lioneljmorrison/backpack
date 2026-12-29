@@ -224,9 +224,8 @@ func TestAFailedImportLeavesSearchUnavailableNotPartial(t *testing.T) {
 	if err := x.Rebuild(ctx, "demo"); !errors.Is(err, search.ErrUnavailable) {
 		t.Fatalf("rebuild gave %v, want the failed import", err)
 	}
-	if got, err := x.Search(ctx, "demo", "invoices"); !errors.Is(err, search.ErrUnavailable) ||
-		!strings.Contains(err.Error(), "reindex needed") {
-		t.Fatalf("search after a failed rebuild gave %v, %v; want a reindex needed", got, err)
+	if got, err := x.Search(ctx, "demo", "invoices"); !errors.Is(err, search.ErrRebuilding) {
+		t.Fatalf("search after a failed rebuild gave %v, %v; want being rebuilt", got, err)
 	}
 }
 

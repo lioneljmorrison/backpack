@@ -87,15 +87,16 @@ environment or `.env.deploy`, never in a tracked file.
 
 The search index is rebuilt from the board at every start, in the background:
 the board answers at once, and search comes back one workspace at a time. A
-search in the workspace being rebuilt says search is unavailable; the others
-answer from the index they had. The log says `search: index rebuilt` when all
-are done; run `make reindex` only after that. The first start on
-a new Typesense volume also downloads the small embedding model search uses
-for matching by meaning. It runs inside the stack, so nothing tracked is sent
-anywhere. If Typesense is down when the board changes, the change still saves
-and the log says a reindex is needed; `make reindex`, or the next start,
-catches search up. A join rebuilds the new workspace's
-index itself and drops the old ones.
+search in the workspace being rebuilt says so; the others answer from the
+index they had. The log says `search: index rebuilt` when all are done. The
+first start on a new Typesense volume also downloads the small embedding model
+search uses for matching by meaning. It runs inside the stack, so nothing
+tracked is sent anywhere. If Typesense is down when the board changes, the
+change still saves, and Backpack repairs search by itself once Typesense
+answers again: a missed item is updated on its own, and a workspace is rebuilt
+only when its index is missing or its rebuild failed. `make reindex` is there
+for doubt; it is safe at any time, as the running service does the work. A
+join rebuilds the new workspace's index itself and drops the old ones.
 
 Backpack keeps attachments (images and markdown files on a story, idea or
 phase) in its own Docker volume, `backpack-files`, mounted at `/data/files`
