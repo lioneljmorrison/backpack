@@ -158,7 +158,7 @@ of that:
 drive the web pages at desktop and phone widths against a throwaway local
 stack. They are run by a person or an agent on demand — never by `make test`
 and never in CI. What CI does check: a pull request touching `internal/web/`
-must carry a `## Walkthrough` section with screenshots attached to its
+(Go tests aside) must carry a `## Walkthrough` section with screenshots attached to its
 description (`.github/workflows/walkthrough.yml`); see
 `docs/ENGINEERING-STANDARD.md` §8.
 
