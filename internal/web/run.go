@@ -58,15 +58,33 @@ type runView struct {
 	// Started is when the first kept line was, empty when unknown.
 	Started, StartedAgo string
 	Steps               []runStep
-	Rows                []runRow
-	Incomplete          bool
+	// Split is true when a step is shown in pieces, and Hearts is nil when the
+	// lines said nothing of tries.
+	Split      bool
+	Hearts     *runHearts
+	Rows       []runRow
+	Incomplete bool
 	// Question is the open question the panel puts, nil when there is none
 	// or the page asks it elsewhere.
 	Question *board.Question
 	PRURL    string
 }
 
-type runStep struct{ Name, Class string }
+// runStep is one step of the bar. A step made of pieces has one class for each
+// in Pieces, Count says which is being worked and Label says it in words.
+type runStep struct {
+	Name, Class  string
+	Pieces       []string
+	Count, Label string
+}
+
+// runHearts is the tries left on the current step: a heart for each allowed,
+// true while it is left.
+type runHearts struct {
+	Left  []bool
+	Label string
+	None  bool
+}
 
 // runRow is one attempt.
 type runRow struct {
@@ -180,6 +198,9 @@ func buildRun(in runInput) (runView, time.Time) {
 		working = true
 		watch()
 		v.Now = sentence(lastJob) + ordinalOf(h.Attempts, len(h.Attempts)-1)
+		if piece := pieceNow(h, last); piece != "" {
+			v.Now = piece
+		}
 		since(last.Start)
 		var parts []string
 		if last.Nth > 1 && len(h.Attempts) > 1 {
@@ -266,7 +287,11 @@ func buildRun(in runInput) (runView, time.Time) {
 		watch()
 		v.Now = "Waiting for the next step"
 		if last.Outcome == board.AttemptFailed {
-			v.Now = sentence(lastJob) + " failed, waiting for the next step"
+			what := sentence(lastJob)
+			if piece := pieceNow(h, last); piece != "" {
+				what = piece
+			}
+			v.Now = what + " failed, waiting for the next step"
 		}
 		since(last.End)
 	}
@@ -301,10 +326,63 @@ func buildRun(in runInput) (runView, time.Time) {
 		case i == at:
 			class = "now"
 		}
-		v.Steps = append(v.Steps, runStep{Name: name, Class: class})
+		step := runStep{Name: name, Class: class}
+		if p := h.Pieces; p != nil && p.Total > 1 && i == at && i == h.Step && !idle {
+			step.fill(*p)
+			v.Split = true
+		}
+		v.Steps = append(v.Steps, step)
+	}
+	if t := h.Tries; t != nil && at == h.Step && !idle && s.Status != board.Closed {
+		v.Hearts = heartsOf(*t)
 	}
 	v.Rows = runRows(in, working, lastResult)
 	return v, next
+}
+
+// pieceNow names the piece being built, empty when the attempt is not part of
+// the build or the lines named no piece.
+func pieceNow(h board.RunHistory, a *board.Attempt) string {
+	if h.Pieces == nil || h.Step != board.BuildStep || !board.IsBuildJob(a.Job) {
+		return ""
+	}
+	return board.PieceWords(*h.Pieces)
+}
+
+// fill splits the step into its pieces: the done, then those being worked,
+// amber when the run has stopped, then the rest.
+func (s *runStep) fill(p board.StepPieces) {
+	for i := range p.Total {
+		class := ""
+		switch {
+		case i < p.Done:
+			class = "done"
+		case i < p.Done+p.Working:
+			class = s.Class
+		}
+		s.Pieces = append(s.Pieces, class)
+	}
+	s.Label = fmt.Sprintf("%d of %d pieces done", p.Done, p.Total)
+	if p.Working > 0 {
+		s.Label += fmt.Sprintf(", %d being worked", p.Working)
+	}
+	if p.Working > 1 {
+		s.Count = fmt.Sprintf("%d–%d of %d", p.Done+1, p.Done+p.Working, p.Total)
+	} else {
+		s.Count = fmt.Sprintf("%d of %d", p.Done+p.Working, p.Total)
+	}
+}
+
+func heartsOf(t board.StepTries) *runHearts {
+	h := &runHearts{Left: make([]bool, t.Allowed), None: t.Left == 0,
+		Label: fmt.Sprintf("%d of %d tries left", t.Left, t.Allowed)}
+	if t.Allowed == 1 {
+		h.Label = fmt.Sprintf("%d of 1 try left", t.Left)
+	}
+	for i := range t.Left {
+		h.Left[i] = true
+	}
+	return h
 }
 
 // runRows is the attempts, newest first. Only the newest of a working run is
@@ -323,6 +401,15 @@ func runRows(in runInput, working bool, unfinished string) []runRow {
 			what = jobPast[a.Job]
 			if what == "" {
 				what = "Worked on the story"
+			}
+		}
+		if a.Pieces != nil && board.IsBuildJob(a.Job) {
+			words := board.PieceWords(*a.Pieces)
+			if a.Outcome == board.AttemptDone || a.Outcome == board.AttemptFailed {
+				words = board.PieceDoneWords(*a.Pieces)
+			}
+			if words != "" {
+				what = words
 			}
 		}
 		who := in.names[a.Actor+"/"+a.AgentID]
@@ -381,7 +468,10 @@ func runRows(in runInput, working bool, unfinished string) []runRow {
 // one go at, and nothing otherwise.
 func ordinalOf(attempts []board.Attempt, i int) string {
 	a := attempts[i]
-	several := a.Nth > 1 || slices.ContainsFunc(attempts, func(o board.Attempt) bool { return o.Job == a.Job && o.Nth > a.Nth })
+	several := a.Nth > 1
+	if j := slices.IndexFunc(attempts[i+1:], a.SamePiece); j >= 0 {
+		several = several || attempts[i+1+j].Nth > a.Nth
+	}
 	if !several {
 		return ""
 	}

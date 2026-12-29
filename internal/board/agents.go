@@ -32,8 +32,11 @@ type AgentState struct {
 	Stage        string `json:"stage,omitempty"`
 	Try          int    `json:"try,omitempty"`
 	Text         string `json:"text,omitempty"`
-	At           string `json:"at,omitempty"`
-	Lines        int    `json:"lines,omitempty"`
+	// Piece names the piece of the build being worked, set only while the
+	// agent's job is part of the build.
+	Piece string `json:"piece,omitempty"`
+	At    string `json:"at,omitempty"`
+	Lines int    `json:"lines,omitempty"`
 	// The agent's job, as its heartbeat keeps it (see Heartbeat). Asked is
 	// true when an open question waits on the story and this agent spoke
 	// last on it: the one that asked, whose desk says it waits although its
@@ -52,6 +55,9 @@ func (st *AgentState) carry(h Heartbeat, facts map[string]map[string]storyFacts,
 	st.Workspace, st.Story, st.Stage, st.Try = h.Workspace, h.Story, h.Stage, h.Try
 	st.Text, st.At = h.Text, h.At
 	st.Ended, st.Failed, st.Job, st.JobStart, st.JobEnd = h.Ended, h.Failed, h.Job, h.JobStart, h.JobEnd
+	if IsBuildJob(h.Job) {
+		st.Piece = h.Piece
+	}
 	f, ok := facts[h.Workspace][h.Story]
 	if !ok {
 		return

@@ -646,7 +646,12 @@ newline-delimited JSON — several lines in a request, at most 256 KiB, answered
 `result`, `failure`, `stage`, `still_running` or `reasoning`) and one line of
 `text`. A `stage` line also says which stage it is on (`plan`, `tests`,
 `build`, `check`, `review` or `pr`) and which `try` (from 1); `stage` and
-`try` are given only on a stage line. Backpack adds the program (the token's
+`try` are given only on a stage line. A stage line may also say the pieces of
+its step (`pieces`, `pieces_done` and `pieces_working`, which means 1 when
+left out), and a stage or failure line the tries of the step
+(`tries_allowed` and `tries_left`); all are optional, numbers that make no
+sense refuse the line, and they are kept with the line (S-184). In a build made
+of pieces the last piece is the check of everything together. Backpack adds the program (the token's
 actor) and the time, and appends the batch to the story's file on the files
 volume — one file per story, oldest line first. Only a story the program
 holds, or sent to review, takes lines, so the refusals come in order: an
@@ -888,7 +893,20 @@ took, one a program sent to review (it has lines from that program), or one
 put on hold out of either; a story a person works has none. The panel is built
 from the story and its kept lines alone, never the heartbeats, so it reads the
 same after a restart. Attempts follow the desks' rule for where a job starts
-and ends; a stage's own closing line is not an attempt. Nothing is shown as
+and ends. A stage that opens and closes is an attempt, unless other agents'
+work in between was what it did (the plan's stage round the check of the
+tests): then only that work is listed. A go is numbered (second attempt, and
+so on) only when the one before it at the same job, or the same piece, did not
+succeed. When the lines name pieces (S-184), the step they are on has a
+segment for each in place of its one bar, teal when done, blue while worked
+and amber when the run has stopped or gone quiet, with "2 of 4" under it; the
+status line and the rows name the task, then "Checking everything together".
+When they give tries, hearts beside the status show those left on the step;
+with none left the panel says "No tries left", and says it needs the person
+only when something already does (a question, a hold). Both belong to one bar
+step and are not carried to the next, and with neither the panel shows no
+segments or hearts: it makes up no number. A desk names the piece in place of
+its job while the job is part of the build. Nothing is shown as
 running unless it is the newest attempt, has no end, has been heard from in
 the last two minutes, and its program is connected and not paused. Otherwise
 the status line says what is so: nothing heard, contact lost, paused, waiting
@@ -931,7 +949,7 @@ story, not this one.
 
 **Over the shoulder** (2026-12-15, S-134). Clicking a desk opens its
 panel: the agent — its initials, name and role, its model and its state —
-with the story and workspace it works, its job and the try it is on, and its
+with the story and workspace it works, its job (or the piece of the build) and the try it is on, and its
 work lines read
 from the board's paged read, oldest at the top
 and newest at the bottom, each kind styled apart — reasoning in italic

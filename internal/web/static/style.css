@@ -611,6 +611,21 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
 .run-steps li.now, .run-steps li.ask { color: var(--text); font-weight: 600; }
 .run-steps li.now::before { background: var(--accent); }
 .run-steps li.ask::before { background: var(--warn); }
+/* A step made of pieces has a segment for each in place of its one bar, and
+   more room; many segments wrap onto further rows. */
+.run-steps.in-pieces { grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 2fr) repeat(3, minmax(0, 1fr)); }
+.run-steps li.split::before { display: none; }
+.run-pieces { display: grid; grid-template-columns: repeat(auto-fit, minmax(8px, 1fr)); gap: 2px; margin-bottom: 6px; }
+.run-pieces i { height: 6px; border-radius: 3px; background: var(--track, var(--sunken)); }
+.run-pieces i.done { background: var(--teal, var(--good)); }
+.run-pieces i.now { background: var(--accent); }
+.run-pieces i.ask { background: var(--warn); }
+.run-count { display: block; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+.run-tries { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.run-hearts { display: flex; flex-wrap: wrap; gap: 4px; max-width: 220px; }
+.heart { width: 18px; height: 18px; fill: var(--bad); stroke: var(--bad); stroke-width: 2; }
+.heart.lost { fill: none; stroke: var(--muted); }
+.run-none { font-weight: 600; color: var(--bad); }
 .run-rows { list-style: none; margin: 0; padding: 0; }
 .run-rows li {
   display: grid;
@@ -671,7 +686,10 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
   color: var(--agent);
 }
 /* The header's .who rule reaches desks too: put the name back by its avatar. */
-.desk-head .who { display: grid; gap: 2px; justify-items: start; min-width: 0; margin: 0; color: var(--text); }
+/* The name and role stay beside the avatar, the role wrapping; a chip with
+   no room beside them goes on the next line. */
+.desk-head .who { display: grid; flex: 1 1 0; gap: 2px; justify-items: start; min-width: 7rem; margin: 0; color: var(--text); }
+.desk-head .chip { margin-left: auto; }
 .desk-head .who strong { font-size: 15px; font-weight: 600; }
 .desk-head .who .muted { font-size: 12px; }
 /* The status chip: the dot's state in words, top right. */

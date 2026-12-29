@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"regexp"
@@ -16,31 +17,44 @@ const MaxStreamBatch = 256 << 10
 
 // WorkLine is one line of a program's work on a story, as Backpack keeps it:
 // what the program's agent did, and the program and the time that kept it.
-// Stage and Try are set on a stage line only.
+// Stage and Try are set on a stage line only. The pieces are given on a stage
+// line and the tries on a stage or failure line, and both may be left out: a
+// nil number was not sent, which a nought is not.
 type WorkLine struct {
-	AgentID string `json:"agent_id"`
-	Kind    string `json:"kind"`
-	Text    string `json:"text"`
-	Stage   string `json:"stage,omitempty"`
-	Try     int    `json:"try,omitempty"`
-	Actor   string `json:"actor"`
-	At      string `json:"at"`
+	AgentID       string `json:"agent_id"`
+	Kind          string `json:"kind"`
+	Text          string `json:"text"`
+	Stage         string `json:"stage,omitempty"`
+	Try           int    `json:"try,omitempty"`
+	Actor         string `json:"actor"`
+	At            string `json:"at"`
+	Pieces        *int   `json:"pieces,omitempty"`
+	PiecesDone    *int   `json:"pieces_done,omitempty"`
+	PiecesWorking *int   `json:"pieces_working,omitempty"`
+	TriesAllowed  *int   `json:"tries_allowed,omitempty"`
+	TriesLeft     *int   `json:"tries_left,omitempty"`
 }
 
 // streamLine is one line as the program sends it. The program and the time
 // are Backpack's to add, so the sender has no way to set them.
 type streamLine struct {
-	AgentID string `json:"agent_id"`
-	Kind    string `json:"kind"`
-	Text    string `json:"text"`
-	Stage   string `json:"stage"`
-	Try     int    `json:"try"`
+	AgentID       string `json:"agent_id"`
+	Kind          string `json:"kind"`
+	Text          string `json:"text"`
+	Stage         string `json:"stage"`
+	Try           int    `json:"try"`
+	Pieces        *int   `json:"pieces"`
+	PiecesDone    *int   `json:"pieces_done"`
+	PiecesWorking *int   `json:"pieces_working"`
+	TriesAllowed  *int   `json:"tries_allowed"`
+	TriesLeft     *int   `json:"tries_left"`
 }
 
 var (
 	streamKinds  = []string{"step", "command", "output", "result", "failure", "stage", "still_running", "reasoning"}
 	streamStages = []string{"plan", "tests", "build", "check", "review", "pr"}
-	streamFields = []string{"agent_id", "kind", "text", "stage", "try"}
+	streamFields = []string{"agent_id", "kind", "text", "stage", "try",
+		"pieces", "pieces_done", "pieces_working", "tries_allowed", "tries_left"}
 )
 
 // MaxStreamLineText is the most characters one kept line's text holds. The
@@ -414,7 +428,11 @@ func parseStreamLine(line string, n int, staff map[string]bool, telegramToken st
 			return WorkLine{}, refuse(Invalid, "line %d: unknown field %q", n, name)
 		}
 	}
-	if json.Unmarshal([]byte(line), &in) != nil {
+	if err := json.Unmarshal([]byte(line), &in); err != nil {
+		var wrong *json.UnmarshalTypeError
+		if errors.As(err, &wrong) && wrong.Field != "" {
+			return WorkLine{}, refuse(Invalid, "line %d: %s is not a value it can hold", n, wrong.Field)
+		}
 		return WorkLine{}, refuse(Invalid, "line %d is not valid JSON", n)
 	}
 	if in.AgentID == "" {
@@ -450,8 +468,12 @@ func parseStreamLine(line string, n int, staff map[string]bool, telegramToken st
 			return WorkLine{}, refuse(Invalid, "line %d: try is given only on a stage line", n)
 		}
 	}
+	if err := checkPiecesAndTries(in, n); err != nil {
+		return WorkLine{}, err
+	}
 	return WorkLine{AgentID: in.AgentID, Kind: in.Kind, Text: cutStreamSecrets(in.Text, telegramToken),
-		Stage: in.Stage, Try: in.Try}, nil
+		Stage: in.Stage, Try: in.Try, Pieces: in.Pieces, PiecesDone: in.PiecesDone, PiecesWorking: in.PiecesWorking,
+		TriesAllowed: in.TriesAllowed, TriesLeft: in.TriesLeft}, nil
 }
 
 // encodeStreamLines writes the batch as newline-delimited JSON, the program
