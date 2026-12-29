@@ -240,7 +240,7 @@ func TestSearchWithTypesenseUnreachableIsUnavailable(t *testing.T) {
 	}
 }
 
-func TestABoardWriteSucceedsWithTypesenseUnreachableAndLogsAReindexNeeded(t *testing.T) {
+func TestABoardWriteSucceedsWithTypesenseUnreachableAndLogsThatItWaitsForRepair(t *testing.T) {
 	b, _ := newBoard(t)
 	workspace(t, b, "demo")
 	b.OnChange(unreachable(b).Report)
@@ -248,7 +248,7 @@ func TestABoardWriteSucceedsWithTypesenseUnreachableAndLogsAReindexNeeded(t *tes
 	quiet(t, &logged)
 
 	addStory(t, b, "demo", board.NewStory{Title: "Export invoices"})
-	if !strings.Contains(logged.String(), "demo S-1") || !strings.Contains(logged.String(), "reindex needed") {
+	if !strings.Contains(logged.String(), "demo S-1") || !strings.Contains(logged.String(), "waits for repair") {
 		t.Fatalf("logged %q", logged.String())
 	}
 }

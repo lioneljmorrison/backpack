@@ -52,6 +52,9 @@ func answer(v any, err error) (*mcp.CallToolResult, any, error) {
 func public(err error) error {
 	if errors.Is(err, search.ErrUnavailable) {
 		log.Printf("search: %v", err)
+		if errors.Is(err, search.ErrRebuilding) {
+			return search.ErrRebuilding
+		}
 		return search.ErrUnavailable
 	}
 	var be *board.Error

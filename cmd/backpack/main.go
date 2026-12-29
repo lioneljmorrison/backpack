@@ -42,14 +42,16 @@ const usage = `usage:
   backpack join --abort --into <slug>
 `
 
-const (
-	// warmTimeout bounds loading the search model. On a new Typesense volume
-	// that downloads it.
-	warmTimeout = 2 * time.Minute
-	// rebuildTimeout bounds rebuilding one workspace's index. It is there for
-	// a Typesense that hangs, so it is far more than a large board needs.
-	rebuildTimeout = 10 * time.Minute
-)
+// rebuildTimeout bounds rebuilding one workspace's index. It is there for a
+// Typesense that hangs, so it is far more than a large board needs.
+const rebuildTimeout = 10 * time.Minute
+
+// searchLimits are the times the index is rebuilt and repaired by. On a new
+// Typesense volume, loading the model downloads it.
+var searchLimits = search.Limits{
+	Warm: 2 * time.Minute, Rebuild: rebuildTimeout,
+	Pause: 10 * time.Second, First: 30 * time.Second, Longest: 10 * time.Minute,
+}
 
 type config struct {
 	Addr         string
@@ -120,46 +122,6 @@ func dispatch(cfg config, args []string, out, errOut io.Writer) int {
 	}
 	fmt.Fprint(errOut, usage)
 	return 2
-}
-
-// reindex rebuilds one workspace's search index, or every workspace's, from
-// the board.
-func reindex(cfg config, args []string, out, errOut io.Writer) int {
-	fs := flag.NewFlagSet("reindex", flag.ContinueOnError)
-	fs.SetOutput(errOut)
-	ws := fs.String("workspace", "", "only this workspace")
-	if err := fs.Parse(args); err != nil || fs.NArg() > 0 {
-		fmt.Fprint(errOut, usage)
-		return 2
-	}
-	db, err := falkor.Connect(cfg.FalkorURL)
-	if err != nil {
-		return report(errOut, err)
-	}
-	defer db.Conn.Close()
-	b, err := board.New(db, cfg.SystemGraph, cfg.WorkspacePrefix)
-	if err != nil {
-		return report(errOut, err)
-	}
-	x := search.New(cfg.TypesenseURL, cfg.TypesenseKey, cfg.CollectionPrefix, b)
-	if *ws != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), rebuildTimeout)
-		defer cancel()
-		if err := x.Rebuild(ctx, *ws); err != nil {
-			return report(errOut, err)
-		}
-		fmt.Fprintf(out, "reindexed %s\n", *ws)
-		return 0
-	}
-	all, err := b.Workspaces()
-	if err != nil {
-		return report(errOut, err)
-	}
-	if err := x.RebuildAll(context.Background(), rebuildTimeout); err != nil {
-		return report(errOut, err)
-	}
-	fmt.Fprintf(out, "reindexed %d workspace(s)\n", len(all))
-	return 0
 }
 
 // join joins workspaces into one new workspace. Without --apply it reports
@@ -443,16 +405,24 @@ func serve(cfg config) error {
 	idle.Start()
 	notables.Fill()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	// Search is rebuilt in the background, so the board answers at once. The
-	// rebuild reads the board: it ends before the database is closed.
-	rebuilt := make(chan struct{})
+	// Search is rebuilt, and later repaired, in the background, so the board
+	// answers at once. That reads the board: it ends before the database is
+	// closed.
+	indexed := make(chan struct{})
 	go func() {
-		defer close(rebuilt)
-		rebuild(ctx, x)
+		defer close(indexed)
+		x.Run(ctx, searchLimits)
 	}()
+	lastReindex, err := takeReindexes(ctx, cfg.FilesDir, b, x)
+	if err != nil {
+		// Everything else works without it.
+		log.Printf("search: reindex requests are not taken: %v", err)
+		lastReindex = func() {}
+	}
 	defer func() {
 		stop()
-		<-rebuilt
+		lastReindex()
+		<-indexed
 	}()
 	checks := map[string]health.Check{
 		"falkordb":  func(context.Context) error { return falkor.Ping(db) },
@@ -503,31 +473,6 @@ func newAPIHandler(cfg config, checks map[string]health.Check, lookup auth.Looku
 	return httpapi.New(checks, lookup, b, x, hub, programs,
 		httpapi.WithGitHubSecret(cfg.GitHubSecret), httpapi.WithTelegram(tg.Handler()), httpapi.WithAlarms(alarms),
 		httpapi.WithIdle(idle), httpapi.WithNotables(notables))
-}
-
-// rebuild loads the search model, then refills every workspace's search
-// index from the board. The board works without search, so a failure is only
-// logged. It ends early when ctx does: the service is stopping, and the next
-// start rebuilds again.
-func rebuild(ctx context.Context, x *search.Index) {
-	warm, cancel := context.WithTimeout(ctx, warmTimeout)
-	defer cancel()
-	err := x.Warm(warm)
-	if err != nil && ctx.Err() == nil {
-		log.Printf("search: loading the model failed, search is unavailable until a reindex: %v", err)
-		return
-	}
-	if err == nil {
-		err = x.RebuildAll(ctx, rebuildTimeout)
-	}
-	switch {
-	case ctx.Err() != nil:
-		log.Print("search: rebuild stopped with the service; the next start rebuilds again")
-	case err != nil:
-		log.Printf("search: rebuild failed, search may be incomplete until a reindex: %v", err)
-	default:
-		log.Print("search: index rebuilt")
-	}
 }
 
 // watchHolders gives every program holding a story a fresh 15 minutes to
