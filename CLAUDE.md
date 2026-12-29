@@ -76,7 +76,7 @@ A UI change is not verified until a real browser has painted it. Assert
 computed styles, bounding boxes and screenshots — never attributes or text —
 read every screenshot before reporting, and attach the walkthrough (a
 `## Walkthrough` section with screenshots) to the pull request: CI fails a PR
-touching `internal/web/` without one. The rule in full:
+touching `internal/web/` (Go tests aside) without one. The rule in full:
 `docs/ENGINEERING-STANDARD.md` §8.
 
 ## Never guess
