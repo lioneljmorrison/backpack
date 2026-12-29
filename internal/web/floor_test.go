@@ -37,6 +37,7 @@ func floorSiteWithDB(t *testing.T) (http.Handler, *board.Board, *falkordb.Falkor
 	hub := live.New()
 	b.OnChange(hub.Publish)
 	b.OnAgents(hub.PublishAgent)
+	b.OnPause(hub.PublishPause)
 	must[board.Workspace](t)(b.CreateWorkspace("tester", board.Workspace{Slug: "demo", Name: "Demo"}))
 	dir := t.TempDir()
 	s, err := filestore.New(dir)

@@ -32,6 +32,24 @@
   </form>
   <script type="application/json" id="chat-data">{{.ChatJSON}}</script>
 </aside>
+<section class="paused-banner"{{if not .Paused}} hidden{{end}}>
+  {{range .Paused}}
+  <article class="paused-item">
+    <p class="paused-head"><strong>{{.Actor}}</strong> is paused <span class="paused-since">since {{when .Since}}{{if not .Connected}} · not connected{{end}}</span></p>
+    <ul class="paused-problems">
+      {{range .Problems}}<li><span class="paused-text">{{.Text}}</span> <span class="paused-fix">{{.Fix}}</span></li>
+      {{end}}
+    </ul>
+    {{with .CheckedAt}}<p class="paused-note">Checked again at {{when .}}: still paused.</p>{{end}}
+    {{if .TryAsked}}<p class="paused-note paused-checking">{{if .Connected}}Checking again…{{else}}It will check again when it connects.{{end}}</p>
+    {{else}}<form class="paused-try" method="post" action="/programs/try-again">
+      <input type="hidden" name="program" value="{{.Actor}}">
+      <input type="hidden" name="pause" value="{{.ID}}">
+      <button type="submit">Try again</button>
+    </form>{{end}}
+  </article>
+  {{end}}
+</section>
 <section class="waiting-banner"{{if not .Waiting}} hidden{{end}}>
   <p class="waiting-count"><strong>{{len .Waiting}}</strong> {{if eq (len .Waiting) 1}}story{{else}}stories{{end}} waiting on you</p>
   {{with .Waiting}}{{with index . 0}}

@@ -116,6 +116,11 @@ const waitBanner = new El("section");
 waitBanner.className = "waiting-banner";
 waitBanner.hidden = true;
 
+// The paused banner stand-in: hidden, with no program paused.
+const pausedBanner = new El("section");
+pausedBanner.className = "paused-banner";
+pausedBanner.hidden = true;
+
 // The body stand-in: the page's own classes, as layout.html renders them.
 const body = new El("body");
 body.className = "hq";
@@ -155,6 +160,7 @@ const document = {
     if (sel === ".floor") return floor;
     if (sel === ".floor-head") return head;
     if (sel === ".waiting-banner") return waitBanner;
+    if (sel === ".paused-banner") return pausedBanner;
     if (sel === "[data-chat-toggle]") return chatToggle;
     if (sel === "[data-chat-badge]") return chatBadge;
     if (sel === "[data-chat-panel]") return chatPanel;
@@ -1039,6 +1045,51 @@ function alarmScenario() {
   check(nAlarm.textContent === "0", "the fresh message left " + nAlarm.textContent + " idle alarms, want 0");
 }
 
+// pausedScenario checks the banner of programs that say they cannot work:
+// each message is the whole list, so it shows, changes and goes with it.
+function pausedScenario() {
+  emit("agents", [a1({})]);
+  check(pausedBanner.hidden === true, "a fresh floor shows the paused banner");
+  const pause = (o) => Object.assign({ actor: "prog", id: "p1", since: "2026-12-28T10:00:00Z", try_asked: false,
+    connected: true, problems: [{ text: "the <b>host</b> is off", fix: "Turn it on" }] }, o);
+  emit("pauses", [pause()]);
+  let t = textOf(pausedBanner);
+  check(pausedBanner.hidden === false, "the banner stayed hidden");
+  for (const w of ["prog", "is paused", "2026-12-28 10:00", "the <b>host</b> is off", "Turn it on", "Try again"])
+    check(t.includes(w), "the banner lacks " + w + ": " + t);
+  check(!t.includes("not connected"), "a connected program reads as away: " + t);
+  check(nAlarm.textContent === "1", "the pause is not counted: " + nAlarm.textContent);
+  const form = pausedBanner.querySelector(".paused-try");
+  check(form.getAttribute("action") === "/programs/try-again" && form.getAttribute("method") === "post", "the form goes elsewhere");
+  const sent = Object.fromEntries(form.children.filter((c) => c.tagName === "input").map((c) => [c.getAttribute("name"), c.getAttribute("value")]));
+  check(sent.program === "prog" && sent.pause === "p1", "the form sends " + JSON.stringify(sent));
+
+  emit("alarm", { kind: "silent", actor: "prog", agent_id: "a1", text: "no line for 2 minutes" });
+  check(nAlarm.textContent === "2", "a pause and an alarm count " + nAlarm.textContent);
+
+  emit("pauses", [pause({ try_asked: true })]);
+  t = textOf(pausedBanner);
+  check(t.includes("Checking") && !t.includes("Try again"), "after a press: " + t);
+  emit("pauses", [pause({ try_asked: true, connected: false })]);
+  t = textOf(pausedBanner);
+  check(t.includes("not connected") && t.includes("when it connects"), "a press while away: " + t);
+  emit("pauses", [pause({ checked_at: "2026-12-28T10:05:00Z" }), pause({ actor: "other", id: "p2" })]);
+  t = textOf(pausedBanner);
+  check(t.includes("2026-12-28 10:05") && t.includes("still paused") && t.includes("Try again") && t.includes("other"), "after the check: " + t);
+
+  emit("pauses", "{not json");
+  emit("pauses", "null");
+  check(pausedBanner.hidden === false, "malformed data hid the banner");
+  emit("pauses", []);
+  check(pausedBanner.hidden === true && textOf(pausedBanner) === "", "the banner outlived the pause");
+  check(nAlarm.textContent === "1", "the ended pauses are still counted: " + nAlarm.textContent);
+
+  // A reconnect starts afresh: a pause that ended meanwhile goes.
+  emit("pauses", [pause()]);
+  emit("agents", [a1({})]);
+  check(pausedBanner.hidden === true, "a reconnect kept an old pause");
+}
+
 // kindsScenario checks the alarm map keyed on the kind and the agent, as
 // the server raises them: an agent holds one alarm of each kind at once,
 // so a cleared event takes its own kind's alarm only — the other kinds
@@ -1458,6 +1509,8 @@ if (scenario === "header") {
   liveScenario().then(finish);
 } else if (scenario === "alarm") {
   alarmScenario();
+} else if (scenario === "paused") {
+  pausedScenario();
 } else if (scenario === "kinds") {
   kindsScenario();
 } else if (scenario === "follow") {
@@ -1828,6 +1881,12 @@ func TestTheFloorScriptFollowsTheAgentToTheNextStory(t *testing.T) {
 // alarms whole on the fresh opening message — none left behind.
 func TestTheFloorScriptShowsAndClearsTheAlarm(t *testing.T) {
 	runFloorHarness(t, "alarm")
+}
+
+// The floor's script shows the programs that say they cannot work, from the
+// whole list each message carries, and counts them with the alarms.
+func TestTheFloorScriptShowsAPausedProgram(t *testing.T) {
+	runFloorHarness(t, "paused")
 }
 
 // An agent can hold one alarm of each kind at once, so the floor's script

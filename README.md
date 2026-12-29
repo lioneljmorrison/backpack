@@ -264,6 +264,10 @@ A link in the header (an icon named "Activity", beside "Projects") leads
 to `/activity`: the latest notable events across the workspaces — stories
 moving to review or merged, questions asked and answered, program
 decisions — newest first, updated live, and the page grows with the list.
+When a program reports that it cannot work, a red banner above the desks names
+it, says what is wrong and how to fix each problem, and offers **Try again**,
+which asks the program to check now. It goes when the program is working again.
+
 Between the header and the desks, a waiting banner appears while any story
 you can
 read holds an open question: it counts them, shows the first

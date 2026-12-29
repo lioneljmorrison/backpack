@@ -49,6 +49,7 @@ func newJobsRig(t *testing.T) *jobsRig {
 	hub := live.New()
 	b.OnChange(hub.Publish)
 	b.OnChat(hub.PublishChat)
+	b.OnPause(hub.PublishPause)
 	rig := &jobsRig{b: b, hub: hub, gave: make(chan string, 16), tokens: map[string]string{"bp_a": "prog-a", "bp_b": "prog-b"}}
 	lookup := func(tok string) (string, bool, error) {
 		rig.mu.Lock()
@@ -130,6 +131,8 @@ type jobList struct {
 	Taken  []string
 	Review []reviewJob
 	Chat   []chatJob // the feed gained its chat list with S-156
+	// TryAgain is there only while a person waits for a paused program.
+	TryAgain bool `json:"try_again"`
 }
 
 type reviewJob struct {

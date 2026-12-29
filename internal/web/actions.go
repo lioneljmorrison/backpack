@@ -19,6 +19,7 @@ import (
 const flashName = "backpack_flash"
 
 func (s *site) routeActions(mux *http.ServeMux) {
+	mux.HandleFunc("POST /programs/try-again", s.tryAgain)
 	mux.HandleFunc("POST /w/{ws}/approve", s.approve)
 	mux.HandleFunc("GET /w/{ws}/stories/new", s.newStoryPage)
 	mux.HandleFunc("POST /w/{ws}/stories", s.addStory)

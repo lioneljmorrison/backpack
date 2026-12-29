@@ -166,6 +166,7 @@ type Board struct {
 	onWorkLines   func(ws, id string, lines []WorkLine)
 	onSources     func(actor string, sources []Source)
 	onChat        func(ChatEntry)
+	onPause       func(actor string)
 	files         *files.Store
 	telegramToken string
 	// heartbeats is what every agent last said, in memory only: written from

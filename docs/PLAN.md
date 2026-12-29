@@ -688,6 +688,30 @@ through a hold and a return to the backlog, and a later merge into main
 or a release brings no second summary. Work lines are for watching; the
 board and the log are the record.
 
+**A program says it cannot work, and a person tells it to try again**
+(2026-12-28, S-170). A program that hits a problem no story caused — a setting
+that is wrong, a login that expired — sends `PUT /v1/programs/pause
+{problems: [{text, fix}]}` with its own token: what is wrong and what a person
+should do about each. The whole list is replaced each time, and an empty list
+says it is working again. The floor then shows one banner naming the program,
+since when, every problem and its fix, and whether the program is connected;
+the header counts it as an alarm. A pause belongs to the program, not to a
+story: no story moves and nothing is logged on one. It is kept in the system
+graph, so it survives a restart of Backpack.
+
+**Try again** on the banner asks the program to check now. The request is a
+state, not an event: the program's job list carries `try_again: true` until the
+program next sends its problems, so a request made while it is away is there
+when it connects. The banner says "Checking again…" meanwhile, and then either
+goes or says when it was checked and that it is still paused. A press on a page
+that is out of date — the program has carried on, has paused again since, or is
+already checking — is refused in words and changes nothing. Pages follow live:
+the company feed sends the whole list of pauses (`pauses`) whenever one
+changes or a paused program connects or goes. Problems are at most 16, each
+text and fix one line of at most 500 characters, and the known secret shapes
+are cut before anything is kept. The banner has no dismiss: a program that is
+gone for good keeps its banner until its own token sends an empty list.
+
 **Programs report what each source has left** (2026-12-16, S-143). A program
 now sends its whole current list of sources with `PUT /v1/programs/sources
 {sources: [...]}` and its own token; each source has a `name`, a `state`
@@ -1999,6 +2023,7 @@ GET  /v1/workspaces/{ws}/search?q=[&story=]          stories, ideas and phases b
 POST /v1/workspaces/{ws}/batch                       1–100 POST/PATCH/DELETE requests, each sent to its own route
 GET  /v1/programs/staff                              every program's staff roster; PUT replaces the caller's own
 PUT  /v1/programs/sources                            replaces the calling program's source readings; 204
+PUT  /v1/programs/pause                              says what stops the calling program, or that nothing does; 204
 ```
 
 Auth: `Authorization: Bearer <token>`. Tokens (`bp_` + 32 random bytes) are

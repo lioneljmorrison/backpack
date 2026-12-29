@@ -26,6 +26,8 @@ document.addEventListener("DOMContentLoaded", () => {
   // rides in the page's own JSON script tag — so a question asked or
   // answered in another tab raises or clears it without a reload.
   const waitBanner = document.querySelector(".waiting-banner");
+  // The paused banner above it: the programs that say they cannot work.
+  const pausedBanner = document.querySelector(".paused-banner");
   if (!floor || !head || !window.EventSource) return;
 
   // The company feed: the one address that carries every agent, whatever
@@ -46,6 +48,8 @@ document.addEventListener("DOMContentLoaded", () => {
   // and its source, so two idle sources of one program count as two — the
   // way the server counts them.
   const idleAlarms = new Map(); // actor + source → its alarm, raised or none
+
+  let paused = 0; // how many programs say they cannot work
 
   function alarmKey(al) {
     return (al.kind == null ? "" : String(al.kind)) + "\u0000" +
@@ -181,7 +185,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // header's count is the desks' alarms and the idle alarms together.
   function refreshAlarms() {
     const e = head.querySelector(".n-alarm");
-    if (e) e.textContent = String(alarms.size + idleAlarms.size);
+    if (e) e.textContent = String(alarms.size + idleAlarms.size + paused);
   }
 
   function stepLabel(name) {
@@ -355,6 +359,7 @@ document.addEventListener("DOMContentLoaded", () => {
     desks.clear();
     alarms.clear();
     idleAlarms.clear();
+    renderPaused([]);
     floor.replaceChildren();
     for (const st of list) apply(st);
     if (desks.size === 0) floor.appendChild(el("p", "muted empty-floor", "No agents yet."));
@@ -946,6 +951,16 @@ document.addEventListener("DOMContentLoaded", () => {
     else idleAlarms.set(k, al);
     refreshAlarms();
   });
+  // The programs that say they cannot work: each message is the whole list.
+  source.addEventListener("pauses", (e) => {
+    let list;
+    try {
+      list = JSON.parse(e.data);
+    } catch {
+      return; // not an event this page understands
+    }
+    if (Array.isArray(list)) renderPaused(list.filter((p) => p && typeof p === "object"));
+  });
   // The company conversation's panel: the company's questions, oldest
   // first. The opening message rebuilds the panel whole — a reconnect is
   // told of the conversation again, with the answer lines kept for each
@@ -1274,6 +1289,55 @@ document.addEventListener("DOMContentLoaded", () => {
     deskLink.setAttribute("href", "/desk");
     waitBanner.hidden = false;
     waitBanner.replaceChildren(waitingCountEl(items.length), waitingItemEl(items[0]), deskLink);
+  }
+
+  // pausedItemEl is one paused program as the page renders it: what is wrong
+  // and how to fix each, always as text, and Try again until it is pressed.
+  function pausedItemEl(p) {
+    const art = el("article", "paused-item");
+    const top = el("p", "paused-head");
+    top.appendChild(el("strong", "", String(p.actor || "")));
+    top.appendChild(document.createTextNode(" is paused "));
+    top.appendChild(el("span", "paused-since", "since " + whenAt(p.since) + (p.connected ? "" : " · not connected")));
+    art.appendChild(top);
+    const list = el("ul", "paused-problems");
+    for (const x of Array.isArray(p.problems) ? p.problems : []) {
+      const li = el("li");
+      li.appendChild(el("span", "paused-text", String(x.text || "")));
+      li.appendChild(document.createTextNode(" "));
+      li.appendChild(el("span", "paused-fix", String(x.fix || "")));
+      list.appendChild(li);
+    }
+    art.appendChild(list);
+    if (p.checked_at) art.appendChild(el("p", "paused-note", "Checked again at " + whenAt(p.checked_at) + ": still paused."));
+    if (p.try_asked) {
+      art.appendChild(el("p", "paused-note paused-checking", p.connected ? "Checking again…" : "It will check again when it connects."));
+      return art;
+    }
+    const form = el("form", "paused-try");
+    form.setAttribute("method", "post");
+    form.setAttribute("action", "/programs/try-again");
+    for (const [name, value] of [["program", p.actor], ["pause", p.id]]) {
+      const input = el("input");
+      input.setAttribute("type", "hidden");
+      input.setAttribute("name", name);
+      input.setAttribute("value", String(value || ""));
+      form.appendChild(input);
+    }
+    const press = el("button", "", "Try again");
+    press.setAttribute("type", "submit");
+    form.appendChild(press);
+    art.appendChild(form);
+    return art;
+  }
+
+  // renderPaused shows the whole list of paused programs, or hides the banner.
+  function renderPaused(list) {
+    paused = list.length;
+    refreshAlarms();
+    if (!pausedBanner) return;
+    pausedBanner.hidden = paused === 0;
+    pausedBanner.replaceChildren(...list.map(pausedItemEl));
   }
 
   // applyDesksFrom keeps the desks in step with a re-read floor page: the

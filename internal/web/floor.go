@@ -197,8 +197,13 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The idle alarms count too: they are alarms the floor shows, even
-	// though they attach to no desk.
-	counts.Alarms = len(raised) + len(s.idle.List())
+	// though they attach to no desk; so do the programs that are paused.
+	paused, err := s.paused()
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	counts.Alarms = len(raised) + len(s.idle.List()) + len(paused)
 	// The company-wide conversation, as the panel shows it. A read that
 	// refuses leaves the panel empty: the page never fails because of the
 	// chat.
@@ -227,7 +232,7 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 		Title:    "The floor",
 		NavFloor: true,
 		Data: floorData{
-			Desks: dsk, Head: counts, Chat: chat,
+			Paused: paused, Desks: dsk, Head: counts, Chat: chat,
 			ChatWaiting: s.chatWaiting(chat), Waiting: waiting,
 			WaitingJSON: waitingJSON, ChatJSON: chatJSON, DesksJSON: desksJSON,
 		},
@@ -236,8 +241,10 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 
 // floorData is what the floor template is given.
 type floorData struct {
-	Desks []desk
-	Head  headerCounts
+	// Paused is every program that says it cannot work, by name.
+	Paused []pausedProgram
+	Desks  []desk
+	Head   headerCounts
 	// Chat is the company-wide conversation, oldest first, as the panel
 	// shows it. ChatJSON is the same conversation for the panel's open
 	// re-read, as JSON safe to place in the page's script tag.
