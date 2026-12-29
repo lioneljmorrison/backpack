@@ -133,6 +133,7 @@ func takeReindexes(ctx context.Context, dir string, b *board.Board, x *search.In
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = io.WriteString(w, done) // the command may have been stopped
 	})
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second,

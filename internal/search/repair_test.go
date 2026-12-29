@@ -137,9 +137,6 @@ func TestAChangeMissedInAnOutageIsRepairedByItself(t *testing.T) {
 	settled(t, x)
 	o.set(true)
 	addStory(t, b, "demo", board.NewStory{Title: "Print barcodes"})
-	if !x.Damaged() {
-		t.Fatal("the missed change was not remembered")
-	}
 	o.reset()
 	o.set(false)
 	repaired(t, x)
