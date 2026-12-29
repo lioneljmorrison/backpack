@@ -314,7 +314,7 @@ func ideas(g *falkordb.Graph, id string) ([]Idea, error) {
 		out = append(out, Idea{
 			ID: str(r, "id"), Title: str(r, "title"), Context: str(r, "context"), State: str(r, "state"),
 			BecameStories: byNumber(strs(r, "stories")),
-			BecamePhase:   num(r, "phase"), Attachments: attachmentRefs(maps(r, "attachments")), DropReason: str(r, "drop_reason"),
+			BecamePhase:   num(r, "phase"), Attachments: attachmentRefs(recordMaps(r, "attachments")), DropReason: str(r, "drop_reason"),
 			CreatedBy: str(r, "created_by"), CreatedAt: str(r, "created_at"),
 			MovedBy: str(r, "moved_by"), MovedAt: str(r, "moved_at"),
 			UpdatedBy: str(r, "updated_by"), UpdatedAt: str(r, "updated_at"),

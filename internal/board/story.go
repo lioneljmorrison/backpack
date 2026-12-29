@@ -734,7 +734,7 @@ func stories(g *falkordb.Graph, id string) ([]Story, error) {
 			CreatedBy: str(r, "created_by"), CreatedAt: str(r, "created_at"),
 			MovedBy: str(r, "moved_by"), MovedAt: str(r, "moved_at"),
 			UpdatedBy: str(r, "updated_by"), UpdatedAt: str(r, "updated_at"), UpstreamChanged: up,
-			Attachments: attachmentRefs(maps(r, "attachments")), Question: questionOf(r),
+			Attachments: attachmentRefs(recordMaps(r, "attachments")), Question: questionOf(r),
 		})
 	}
 	return out, nil
