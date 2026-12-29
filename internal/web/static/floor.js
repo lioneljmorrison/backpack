@@ -215,12 +215,12 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // jobOf is the desk's job line, as the floor page's: the job in plain
-  // words, the try when it is not the first, and the time on it — counted
+  // words or the piece of the build, the try when it is not the first, and the time on it — counted
   // from when it began, and left out when that is not known or nothing runs.
   function jobOf(st) {
     const p = el("p", "desk-job");
     const job = st.job || "working on the story";
-    let text = job[0].toUpperCase() + job.slice(1);
+    let text = st.piece || job[0].toUpperCase() + job.slice(1);
     if (st.try > 1) text += " · try " + st.try;
     p.appendChild(el("span", "job", text));
     const start = st.job_start ? Date.parse(st.job_start) : NaN;

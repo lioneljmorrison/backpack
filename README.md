@@ -294,6 +294,12 @@ readable line with the full text one click away, and its options — with
 an "Answer it" link to the question on the desk, and clears when the
 question is answered. The same re-reads that update the counts keep the
 banner current without a reload.
+
+Above the desks each running story has a panel. A program that says so on its
+work lines gets more in it: a build made of several tasks fills piece by
+piece ("Building task 2 of 3", then "Checking everything together"), and hearts
+show the tries the current step has left.
+
 Clicking a desk opens its panel — a side drawer docked to the window's right
 edge, full height and overlaying the desks (a full-width sheet on phones),
 showing the agent's work on its story line by line, newest at the bottom,

@@ -29,8 +29,12 @@ type Attempt struct {
 	Start, End string
 	Outcome    string
 	Reason     string // why it failed, in the program's words
-	// Nth counts the goes at this job, from 1.
+	// Nth counts the goes at this job, or at this piece of it, since one last
+	// succeeded, from 1.
 	Nth int
+	// Pieces is the pieces as they stood when it began, nil when the lines
+	// named none.
+	Pieces *StepPieces
 	// Retried is true when another model was asked after this one.
 	Retried bool
 	// Note is its newest line saying how it is getting on.
@@ -39,6 +43,9 @@ type Attempt struct {
 	// work is true once it has a line of its own beyond the opening of a stage
 	// and its closing.
 	work bool
+	// overtaken is true when another agent began while it had not ended: a
+	// stage with no work of its own was then only the frame round that work.
+	overtaken bool
 	// stageFailed marks the failure added for a stage whose work other agents
 	// did: its Start and End are the failure's own moment, while the summary
 	// times it from stageStart.
@@ -60,6 +67,10 @@ type RunHistory struct {
 	// Step is how far it has got: 0 plan, 1 check tests, 2 build, 3 review,
 	// 4 pull request, and -1 when no line says.
 	Step int
+	// Pieces and Tries are the newest the lines said of Step, nil when none
+	// did. Another step starts without them.
+	Pieces *StepPieces
+	Tries  *StepTries
 }
 
 var (
@@ -145,26 +156,44 @@ func WalkRun(lines []WorkLine, complete bool) RunHistory {
 			beat = &Heartbeat{}
 			beats[k] = beat
 		}
+		// A still-working line from an agent whose job has ended, while another
+		// is at work, is the program's beat for the stage that agent opened,
+		// not a new job: a planner's stage holds the checker's job.
+		if l.Kind == "still_running" && beat.Ended && othersAtWork(current, k) {
+			continue
+		}
+		// What the line says of the step is read before any line is passed
+		// over: a stage's closing line may be the one with the new count.
+		job := jobNamed(l)
+		step := h.Step
+		if n, ok := stageSteps[l.Stage]; ok && l.Kind == "stage" {
+			step = n
+		}
+		if n, ok := jobSteps[job]; ok {
+			step = n
+		}
+		if step != h.Step {
+			h.Step, h.Pieces, h.Tries = step, nil, nil
+		}
+		if p := l.stepPieces(); p != nil {
+			h.Pieces = p
+		}
+		if tr := l.stepTries(); tr != nil {
+			h.Tries = tr
+		}
 		ends, closing := EndsJob(l.Kind), EndsJob(l.Kind) && closingLine.MatchString(l.Text)
 		a := current[k]
 		if a == nil && closing {
 			continue // the close of a stage whose start is gone
 		}
 		began := beat.follow("run", l, heard || complete, l.At)
-		job := jobNamed(l)
-		if n, ok := stageSteps[l.Stage]; ok && l.Kind == "stage" {
-			h.Step = n
-		}
-		if n, ok := jobSteps[job]; ok {
-			h.Step = n
-		}
 		retry := retryLine.FindStringSubmatch(l.Text)
 		if began {
 			previous := a
 			a = &Attempt{Actor: l.Actor, AgentID: l.AgentID, Start: beat.JobStart, Outcome: AttemptOpen}
 			if retry != nil && previous != nil {
 				previous.Retried = true
-				a.Job = previous.Job
+				a.Job, a.Pieces = previous.Job, previous.Pieces
 			}
 			// Whatever else was at work has been taken over from. A stage only
 			// opened stays: its work may be this.
@@ -172,7 +201,11 @@ func WalkRun(lines []WorkLine, complete bool) RunHistory {
 				if r.Outcome == AttemptOpen && (r.work || r == previous) {
 					r.Outcome = AttemptUnreported
 				}
+				if r.End == "" && (r.Actor != l.Actor || r.AgentID != l.AgentID) {
+					r.overtaken = true
+				}
 			}
+			a.Pieces = h.Pieces
 			rows = append(rows, a)
 			current[k] = a
 		} else if ends && (a.End != "" || !a.work) && a != rows[len(rows)-1] && !endedWith.MatchString(l.Text) {
@@ -219,6 +252,17 @@ func WalkRun(lines []WorkLine, complete bool) RunHistory {
 	return h
 }
 
+// othersAtWork says whether an agent other than k has an open attempt with
+// work of its own.
+func othersAtWork(current map[heartbeatKey]*Attempt, k heartbeatKey) bool {
+	for other, a := range current {
+		if other != k && a.Outcome == AttemptOpen && a.work {
+			return true
+		}
+	}
+	return false
+}
+
 // end puts an end line on the attempt. A later end keeps the first end's time
 // and a failure already remembered.
 func (a *Attempt) end(l WorkLine, at string, closing bool) {
@@ -248,18 +292,36 @@ func (a *Attempt) end(l WorkLine, at string, closing bool) {
 	}
 }
 
-// attemptsShown drops the rows that are only a stage opening and closing round
-// other agents' work, and numbers the goes at each job.
+// SamePiece says whether two attempts are goes at the same thing: the same
+// job, and the same piece of it when the lines named one.
+func (a Attempt) SamePiece(b Attempt) bool {
+	piece := func(p *StepPieces) int {
+		if p == nil {
+			return 0
+		}
+		return p.Done + 1
+	}
+	return a.Job == b.Job && piece(a.Pieces) == piece(b.Pieces)
+}
+
+// attemptsShown drops the rows that are only a stage round other agents' work,
+// and numbers the goes at each job since one last succeeded.
 func attemptsShown(rows []*Attempt) []Attempt {
 	out := []Attempt{}
-	goes := map[string]int{}
 	for i, a := range rows {
-		if !a.work && i < len(rows)-1 {
+		if !a.work && a.overtaken && i < len(rows)-1 {
 			continue
 		}
-		goes[a.Job]++
 		if a.Nth == 0 {
-			a.Nth = goes[a.Job]
+			a.Nth = 1
+			for j := len(out) - 1; j >= 0; j-- {
+				if out[j].SamePiece(*a) {
+					if out[j].Outcome != AttemptDone {
+						a.Nth = out[j].Nth + 1
+					}
+					break
+				}
+			}
 		}
 		out = append(out, *a)
 	}

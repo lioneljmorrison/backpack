@@ -481,13 +481,16 @@ func dotState(st board.AgentState, merged bool, now time.Time) string {
 }
 
 // jobText is the job a desk shows, as it stands: what the agent is doing,
-// and the try when it is not the first.
+// or the piece of the build, and the try when it is not the first.
 func jobText(st board.AgentState) string {
 	job := st.Job
 	if job == "" {
 		job = "working on the story"
 	}
 	text := strings.ToUpper(job[:1]) + job[1:]
+	if st.Piece != "" {
+		text = st.Piece
+	}
 	if st.Try > 1 {
 		text += " · try " + strconv.Itoa(st.Try)
 	}

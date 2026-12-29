@@ -1794,7 +1794,21 @@ paths:
         `failure`, `stage`, `still_running`, `reasoning`) and `text` (one
         line). A `stage` line also has `stage` (one of `plan`, `tests`,
         `build`, `check`, `review`, `pr`) and `try` (from 1); `stage` and
-        `try` are given only on a stage line. The story must be one the
+        `try` are given only on a stage line. All of the following are
+        optional. A `stage` line may say its step is made of pieces: `pieces`
+        (how many, from 1 to 50) with `pieces_done` (from 0 to `pieces`),
+        given together, and `pieces_working` (how many are being worked now;
+        left out it means 1, so a step with every piece done sends 0).
+        `pieces_done` and `pieces_working` together are no more than
+        `pieces`. In a build made of pieces, each task is one piece and the
+        last piece is the check of everything together. A `stage` or
+        `failure` line may say `tries_allowed` (from 1 to 20) with
+        `tries_left` (from 0 to `tries_allowed`), given together: the tries of
+        the step the story is on. A line with any of these fields on another
+        kind, with one of a pair, or with a number out of range is a bad line.
+        Pieces and tries are those of the step the story is on: the newest
+        line of that step that carries them is what pages show, and the next
+        step starts without them. The story must be one the
         program holds or sent to review. Before a line is kept, Backpack cuts
         the known secret shapes from its text (a credential after a Bearer
         scheme, the configured Telegram bot token, and key-shaped strings) and
@@ -2784,6 +2798,11 @@ components:
         text: { type: string, description: "The work, with the known secret shapes cut from it" }
         stage: { type: string, enum: [plan, tests, build, check, review, pr], description: "On a stage line: the stage it is on" }
         try: { type: integer, minimum: 1, description: "On a stage line: which try of that stage" }
+        pieces: { type: integer, minimum: 1, maximum: 50, description: "On a stage line: how many pieces the step has; in a build, each task then the check of everything together" }
+        pieces_done: { type: integer, minimum: 0, maximum: 50, description: "On a stage line, with pieces: how many are done" }
+        pieces_working: { type: integer, minimum: 0, maximum: 50, description: "On a stage line, with pieces: how many are being worked now; left out it means 1" }
+        tries_allowed: { type: integer, minimum: 1, maximum: 20, description: "On a stage or failure line: how many tries the step allows" }
+        tries_left: { type: integer, minimum: 0, maximum: 20, description: "On a stage or failure line, with tries_allowed: how many are left" }
         actor: { type: string, description: "The program (the posting token's actor) that kept the line" }
         at: { type: string, format: date-time }
     LogEntry:

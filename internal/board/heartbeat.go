@@ -21,6 +21,9 @@ type Heartbeat struct {
 	Try       int    `json:"try,omitempty"`
 	Text      string `json:"text"`
 	At        string `json:"at"`
+	// Piece names the piece of the build the last stage line said was being
+	// worked (see PieceWords), empty when it said none.
+	Piece string `json:"piece,omitempty"`
 	// Ended is true while the agent's last line is a result or a failure
 	// (see EndsJob), and Failed when that job's end was a failure. Job is
 	// what the job is, in plain words; JobStart is when it began, empty
@@ -92,7 +95,7 @@ func (h *Heartbeat) follow(id string, l WorkLine, heard bool, at string) (began 
 	newStage := l.Kind == "stage"
 	ends := EndsJob(l.Kind)
 	if newStory {
-		h.Story, h.Stage, h.Try = id, "", 0
+		h.Story, h.Stage, h.Try, h.Piece = id, "", 0, ""
 	}
 	if began = newStory || (!ends && (h.Ended || newStage)); began {
 		h.Ended, h.Failed, h.Job, h.JobStart, h.JobEnd = false, false, "", "", ""
@@ -104,6 +107,10 @@ func (h *Heartbeat) follow(id string, l WorkLine, heard bool, at string) (began 
 	if l.Kind == "stage" {
 		h.Stage, h.Try = l.Stage, l.Try
 		h.Job = stageJobs[l.Stage]
+		h.Piece = ""
+		if p := l.stepPieces(); p != nil && stageSteps[l.Stage] == BuildStep {
+			h.Piece = PieceWords(*p)
+		}
 	}
 	if job := jobNamed(l); job != "" {
 		h.Job = job
