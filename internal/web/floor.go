@@ -2,7 +2,6 @@ package web
 
 import (
 	"encoding/json"
-	"errors"
 	"html/template"
 	"net/http"
 	"regexp"
@@ -63,7 +62,7 @@ type desk struct {
 	// Chip is the desk's status word: "Waiting for your answer" when the
 	// story it shows waits on an open question, "Paused" when it is on hold
 	// for another reason, "Working" while lines arrive, "Silent" when a job
-	// has gone quiet, "Resting" otherwise.
+	// has gone quiet, "Free" otherwise.
 	Chip string
 	// Job is what the agent is doing, with the try when over one, and Since
 	// when the job began — empty when the board cannot know, or nothing is
@@ -182,10 +181,24 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 		}
 		dsk = append(dsk, d)
 	}
-	counts, waiting, err := s.floorCounts(dsk, all)
+	open, err := s.openWorkspaces()
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	counts, waiting := floorCounts(dsk, open)
+	runs, err := s.runs(open, now)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	// A question a run's panel puts is not said again in the banner, which
+	// is told of nothing, not of an empty list, when none is left.
+	waiting = slices.DeleteFunc(waiting, func(it waitingItem) bool {
+		return slices.ContainsFunc(runs.Panels, func(v runView) bool { return v.WS == it.WS && v.ID == it.StoryID })
+	})
+	if len(waiting) == 0 {
+		waiting = nil
 	}
 	waitingJSON, err := waitingListJSON(waiting)
 	if err != nil {
@@ -228,7 +241,7 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 		Title:    "The floor",
 		NavFloor: true,
 		Data: floorData{
-			Paused: paused, Desks: dsk, Head: counts, Chat: chat,
+			Paused: paused, Desks: dsk, Head: counts, Chat: chat, Runs: runs,
 			ChatWaiting: s.chatWaiting(chat), Waiting: waiting,
 			WaitingJSON: waitingJSON, ChatJSON: chatJSON, DesksJSON: desksJSON,
 		},
@@ -237,6 +250,8 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 
 // floorData is what the floor template is given.
 type floorData struct {
+	// Runs is the panel of every story a program is working.
+	Runs runsView
 	// Paused is every program that says it cannot work, by name.
 	Paused []pausedProgram
 	Desks  []desk
@@ -361,24 +376,19 @@ type feedRow struct {
 }
 
 // headerCounts are the numbers the floor's header shows: the agents at
-// work, the stories in flight — in progress and in review — across the
-// workspaces the page can read, what waits for the owner: open questions,
-// phases holding proposed stories and proposed stories in no phase, and
-// the alarms raised now.
+// work, the proposals that wait for approval — phases holding proposed
+// stories and proposed stories in no phase — and the alarms raised now.
 type headerCounts struct {
-	AtWork   int
-	InFlight int
-	Waiting  int
-	Alarms   int
+	AtWork  int
+	Waiting int
+	Alarms  int
 }
 
-// floorCounts reads the header's counts from the board: at work from the
-// desks as they stand, the rest from every workspace the page can read. A
-// workspace whose reads refuse — one being joined into another — is left
-// out of every count, and never fails the page. It returns the counts and
-// the waiting list — the stories that wait on an open question — built
-// from the same reads, oldest ask first.
-func (s *site) floorCounts(desks []desk, all []board.Workspace) (headerCounts, []waitingItem, error) {
+// floorCounts counts the header's numbers: at work from the desks as they
+// stand, the rest from every workspace the page can read. It returns the
+// counts and the waiting list — the stories that wait on an open question —
+// built from the same reads, oldest ask first.
+func floorCounts(desks []desk, open []openWorkspace) (headerCounts, []waitingItem) {
 	c := headerCounts{}
 	for _, d := range desks {
 		if d.Dot == "live" {
@@ -387,17 +397,8 @@ func (s *site) floorCounts(desks []desk, all []board.Workspace) (headerCounts, [
 	}
 	var waiting []waitingItem
 	inPhase := map[int]bool{}
-	for _, ws := range all {
-		w, err := s.board.Where(ws.Slug)
-		var be *board.Error
-		if errors.As(err, &be) && (be.Kind == board.NotFound || be.Kind == board.Conflict) {
-			continue
-		}
-		if err != nil {
-			return c, nil, err
-		}
-		c.InFlight += len(w.InProgress) + len(w.InReview)
-		c.Waiting += len(w.Questions)
+	for _, ws := range open {
+		w := ws.where
 		for _, st := range w.Questions {
 			waiting = append(waiting, waitingItem{
 				WS:         ws.Slug,
@@ -436,7 +437,7 @@ func (s *site) floorCounts(desks []desk, all []board.Workspace) (headerCounts, [
 		}
 		return strings.Compare(a.StoryID, b.StoryID)
 	})
-	return c, waiting, nil
+	return c, waiting
 }
 
 // onStory says whether the desk shows the agent's story: only while it is
@@ -558,7 +559,7 @@ func heardAgo(d time.Duration) string {
 // chipLabel is the desk's status chip: waiting for your answer when the
 // story it shows waits on an open question, paused when it is on hold for
 // another reason — neither of them the clock's doing — then working while
-// lines arrive, silent when a job has gone quiet, and resting — the grey dot
+// lines arrive, silent when a job has gone quiet, and free — the grey dot
 // — otherwise.
 func chipLabel(st board.AgentState, dot string, on bool) string {
 	switch {
@@ -571,7 +572,7 @@ func chipLabel(st board.AgentState, dot string, on bool) string {
 	case dot == "silent":
 		return "Silent"
 	default:
-		return "Resting"
+		return "Free"
 	}
 }
 

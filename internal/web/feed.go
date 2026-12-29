@@ -46,6 +46,9 @@ type feedEvent struct {
 // that say they cannot work (pauses, S-170): the opening ends with them when
 // there are any, and then the whole list goes each time it changes. A slow
 // watcher is dropped by the hub and reconnects, as a workspace's feed does.
+// A watcher that asks with ?runs=1, the floor, is also sent the run panels as
+// the server renders them (runs): as the stream opens and whenever a change,
+// an agent's lines, a program coming or going or a silence alters them.
 func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 	all, err := s.board.Workspaces()
 	if err != nil {
@@ -161,6 +164,16 @@ func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 	if !sendPauses() {
 		return
 	}
+	panels := &pusher{}
+	sendRuns := func() {
+		if data := panels.data(); data != nil {
+			fmt.Fprintf(w, "event: runs\ndata: %s\n\n", data)
+		}
+	}
+	if r.URL.Query().Has("runs") {
+		panels.render = s.floorPush
+		sendRuns()
+	}
 	if err := rc.Flush(); err != nil {
 		return
 	}
@@ -177,16 +190,24 @@ func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 			}
 			data, _ := json.Marshal(feedEvent{Workspace: c.Workspace, Kind: c.Kind, ID: c.ID})
 			fmt.Fprintf(w, "event: change\ndata: %s\n\n", data)
+			panels.changed()
 		case _, ok := <-pauseCh:
 			if !ok || !sendPauses() {
 				return // the page reconnects
 			}
+			panels.changed()
+		case <-panels.due:
+			sendRuns()
+		case <-panels.quiet:
+			panels.quiet = nil
+			sendRuns()
 		case st, ok := <-agents:
 			if !ok {
 				return // dropped or shut down: the page reconnects
 			}
 			data, _ := json.Marshal(feedOf(carried(st, slugs)))
 			fmt.Fprintf(w, "event: agent\ndata: %s\n\n", data)
+			panels.changed()
 		case al, ok := <-alarmCh:
 			if !ok {
 				return // dropped or shut down: the page reconnects

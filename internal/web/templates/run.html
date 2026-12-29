@@ -1,0 +1,53 @@
+{{define "runs"}}
+{{range .Panels}}{{template "run" .}}{{else}}
+<section class="run run-quiet">
+  <h2 class="run-now">All quiet</h2>
+  <p class="run-detail">Nothing is running.</p>
+  {{with .Last}}<p class="run-last">Last finished: <a href="/w/{{.WS}}/stories/{{.ID}}">{{.ID}} {{.Title}}</a>, merged at {{.Clock}}</p>{{end}}
+</section>
+{{end}}
+{{end}}
+
+{{define "run"}}
+<section class="run{{if eq .Tone "ask"}} asks{{end}}" data-run="{{.WS}}/{{.ID}}">
+  <div class="run-top">
+    <div class="run-what">
+      <p class="run-title"><a href="/w/{{.WS}}">{{.WSName}}</a> · <a href="/w/{{.WS}}/stories/{{.ID}}">{{.ID}} {{.Title}}</a></p>
+      <h2 class="run-now">{{.Now}}{{if .Since}}{{.Join}}<span data-since="{{.Since}}">{{.Elapsed}}</span>{{end}}</h2>
+      {{with .Detail}}<p class="run-detail">{{.}}</p>{{end}}
+    </div>
+    <div class="run-side">
+      <span class="run-need need-{{.Tone}}">{{.Need}}</span>
+      {{if .Started}}<span class="run-started">Started <span data-since="{{.Started}}">{{.StartedAgo}}</span> ago</span>{{end}}
+      {{with .PRURL}}<a class="run-pr" href="{{.}}">Pull request</a>{{end}}
+    </div>
+  </div>
+  {{with .Question}}
+  <div class="run-question">
+    <p>{{.Text}}</p>
+    <form method="post" action="/w/{{$.WS}}/stories/{{$.ID}}/answer">
+      <input type="hidden" name="question" value="{{.ID}}">
+      {{range $i, $o := .Options}}<button type="submit" name="option" value="{{$i}}">{{$o}}</button>{{end}}
+    </form>
+    <a href="/desk#q-{{.ID}}">Answer in your own words</a>
+  </div>
+  {{end}}
+  <ol class="run-steps" aria-label="Progress">
+    {{range .Steps}}<li class="{{.Class}}"{{if or (eq .Class "now") (eq .Class "ask")}} aria-current="step"{{end}}>{{.Name}}</li>
+    {{end}}
+  </ol>
+  {{if .Rows}}
+  <ol class="run-rows" aria-label="What happened">
+    {{range .Rows}}
+    <li>
+      <span class="run-at">{{.At}}</span>
+      <span class="run-did">{{.What}}<span class="run-who">{{.Who}}</span></span>
+      <span class="run-took">{{if .Since}}<span data-since="{{.Since}}">{{.Took}}</span>{{else}}{{.Took}}{{end}}</span>
+      <span class="run-result {{.Tone}}">{{.Result}}</span>
+    </li>
+    {{end}}
+  </ol>
+  {{end}}
+  {{if .Incomplete}}<p class="run-cut">Older lines were dropped to keep within the size limit, so this history is incomplete.</p>{{end}}
+</section>
+{{end}}

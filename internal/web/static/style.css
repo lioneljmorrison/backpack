@@ -432,6 +432,8 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
   gap: 8px 18px;
   margin: 0 0 16px;
 }
+.floor-head h1 { margin: 0; font-size: 22px; }
+.floor-sentence { flex: 1 1 200px; min-width: 0; font-size: 14px; color: var(--muted); }
 .pulse { width: 120px; height: 24px; flex: none; display: block; }
 .pulse-line { fill: none; stroke: var(--teal); stroke-width: 1.5; }
 .stat { font-size: 12px; color: var(--muted); white-space: nowrap; }
@@ -553,6 +555,86 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
 .feed-text { min-width: 0; overflow-wrap: anywhere; }
 .feed-empty { margin: 0; font-size: 12px; }
 
+/* The run panels: one per story a program is working, above the agents — the
+   status line large, one bar, and every attempt below it, newest first. */
+.runs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; margin: 0 0 20px; }
+.run-slot:not(:empty) { margin: 16px 0; }
+.run {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 20px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.run.asks { border-color: var(--warn); }
+.run p, .run h2 { margin: 0; }
+.run-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 24px; }
+.run-what { flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.run-title { font-size: 13px; color: var(--muted); }
+.run .run-title a { color: var(--muted); }
+.run-now { font-family: var(--display); font-size: 24px; line-height: 1.25; font-weight: 600; }
+.run-now span { white-space: nowrap; }
+.run-detail { color: var(--muted); }
+.run-side { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; font-size: 13px; color: var(--muted); }
+.run-need { font-weight: 600; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line-hover, var(--line)); }
+.need-warn, .need-ask { color: var(--warn); border-color: var(--warn); }
+.need-ask { background: var(--warn-bg); }
+.run-question {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+}
+.run-question p { font-size: 15px; white-space: pre-wrap; }
+.run-question form { display: flex; flex-wrap: wrap; gap: 8px; }
+.run-question button { min-height: 44px; padding: 0 16px; font-weight: 600; background: transparent; color: var(--warn); border-color: var(--warn); }
+.run-question button:first-of-type { background: var(--warn); color: var(--warn-bg); }
+.run-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+.run-steps li { min-width: 0; font-size: 12px; line-height: 1.3; color: var(--muted); overflow-wrap: break-word; }
+.run-steps li::before { content: ""; display: block; height: 6px; border-radius: 3px; margin-bottom: 6px; background: var(--track, var(--sunken)); }
+.run-steps li.done::before { background: var(--teal, var(--good)); }
+.run-steps li.now, .run-steps li.ask { color: var(--text); font-weight: 600; }
+.run-steps li.now::before { background: var(--accent); }
+.run-steps li.ask::before { background: var(--warn); }
+.run-rows { list-style: none; margin: 0; padding: 0; }
+.run-rows li {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 72px minmax(0, 1fr);
+  gap: 2px 16px;
+  align-items: baseline;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.run-at, .run-took { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.run-who { display: block; font-family: var(--mono); font-size: 12px; color: var(--faint, var(--muted)); }
+.run-result { font-size: 13px; }
+.run-result.ok { color: var(--teal, var(--good)); }
+.run-result.bad { color: var(--bad); }
+.run-result.now { color: var(--accent); }
+.run-result.ask { color: var(--warn); }
+.run-cut, .run-last { font-size: 13px; color: var(--muted); }
+.run-quiet { gap: 6px; padding: 28px 24px; }
+.run-quiet .run-now { font-size: 20px; }
+.run-quiet .run-last { margin-top: 10px; }
+
+/* The agents, quieter than the runs above them. */
+.agents-heading { margin: 0 0 10px; font-size: 14px; color: var(--muted); }
+.desk-free { margin: 0; font-size: 13px; color: var(--story, var(--text)); }
 .floor {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
@@ -569,7 +651,8 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
   min-width: 0;
 }
 .desk:hover { border-color: var(--line-hover); }
-.desk-head { display: flex; align-items: center; gap: 10px; }
+/* A long chip goes under the name rather than over it. */
+.desk-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .avatar { position: relative; width: 40px; height: 40px; flex: none; }
 .initials {
   width: 40px;
@@ -587,7 +670,8 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
   background: color-mix(in srgb, var(--agent) 13%, transparent);
   color: var(--agent);
 }
-.desk-head .who { display: grid; min-width: 0; }
+/* The header's .who rule reaches desks too: put the name back by its avatar. */
+.desk-head .who { display: grid; gap: 2px; justify-items: start; min-width: 0; margin: 0; color: var(--text); }
 .desk-head .who strong { font-size: 15px; font-weight: 600; }
 .desk-head .who .muted { font-size: 12px; }
 /* The status chip: the dot's state in words, top right. */
@@ -722,7 +806,7 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
 .shoulder:not([hidden]) .shoulder-lines { flex: 1; height: auto; min-height: 0; }
 .shoulder-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .shoulder-close { flex: none; }
-.shoulder-head .who { display: grid; min-width: 0; }
+.shoulder-head .who { display: grid; justify-items: start; min-width: 0; margin: 0; color: var(--text); }
 .shoulder-head .who-line { font-size: 14px; min-width: 0; overflow-wrap: anywhere; }
 .shoulder-head .chip { margin-left: auto; }
 .shoulder-story { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
@@ -764,6 +848,10 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
 .shoulder-controls input[type="text"] { min-width: 0; width: 120px; }
 
 @media (max-width: 640px) {
+  .run { padding: 16px; }
+  .run-rows li { grid-template-columns: 56px 56px minmax(0, 1fr); }
+  .run-did { grid-column: 2 / -1; }
+  .run-took { grid-column: 2; }
   .floor { grid-template-columns: 1fr; }
   .feed-item { flex-wrap: wrap; }
   /* On a narrow screen the panel is a full-width sheet: it covers the

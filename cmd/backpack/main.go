@@ -412,6 +412,8 @@ func serve(cfg config) error {
 		_, err := b.GiveBack(ws, program)
 		return err
 	}, live.GiveBackAfter)
+	// A page showing a run hears that its program came or went.
+	programs.OnChange(hub.PublishPause)
 	watchHolders(b, programs)
 	tg.Start() // in the background: Backpack serves while Telegram is down
 	idle.Start()

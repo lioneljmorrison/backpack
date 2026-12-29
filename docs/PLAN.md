@@ -828,10 +828,10 @@ is reported and does not stop the rest, as with approving proposals. Both
 pages refresh live. `GET /v1/workspaces/{ws}/phases/{n}` reads one phase.
 
 **The floor** (2026-12-15, S-131; a relay since 2026-12-29, S-175). The home
-page is the floor: a desk for every agent of every program's roster, as it
-stands when the page loads. Each desk shows the agent — its initials in its
+page is the floor: the runs (below), then under "Agents" a desk for every agent
+of every program's roster, as it stands when the page loads. Each desk shows the agent — its initials in its
 own colour with a heartbeat dot on it, its name and role, a status chip
-(Working, Silent, Waiting for your answer, Paused or Resting) and its model in
+(Working, Silent, Waiting for your answer, Paused or Free) and its model in
 mono. **A desk shows a story only while the agent is working on it**: the
 story and workspace, the job in plain words (planning the story, checking the
 tests, building the change), the try when over one, the time on the job,
@@ -842,7 +842,8 @@ long it has been quiet shows only once it has gone quiet ("Nothing heard for
 **A job ends** when the agent's last line is a result or a failure — one rule
 (`board.EndsJob`) for the desk, the count and the alarms. A later line of
 another kind starts a new job; another agent's line ends nobody's. A finished
-agent lets go of the story at once and rests, keeping one small line: what it
+agent lets go of the story at once and is free, "Waiting for the next story",
+keeping one small line: what it
 did last, on which story, how long it took and when (UTC) — or that it failed,
 and that the reason is on the story. A second end, as the planner sends after
 the checker has run, changes nothing but to remember a failure. The job's
@@ -854,8 +855,8 @@ closed, or gone back to the backlog. A story waiting on a question is shown,
 "Waiting for your answer", on the desk of the agent that spoke last on it (the
 one that asked) even though its job has ended. The dot is teal while a job's
 lines arrive, amber when it has gone quiet or waits for your answer, grey
-while resting, paused or not heard from yet. The story's own progress bar is
-not on the desks. A legend under the grid says what the dots mean. The page is
+while free, paused or not heard from yet. The story's own progress bar is
+not on the desks: it is on the story's run panel. A legend under the grid says what the dots mean. The page is
 in the HQ look: a near-black page, desk cards and one blue accent, and it
 works at phone width. The fonts are Inter, Space Grotesk and JetBrains Mono
 where installed, with a system stack behind them — the service loads none of
@@ -876,17 +877,48 @@ quiet on its own, without an event to say so. A story's merge is not announced: 
 learns its story has finished from the agent's next update, or when the page
 is loaded.
 
+**A run is told in one place** (2026-12-29, S-176). People follow a story, not
+an agent. Above the desks, each story a program is working has one panel: its
+title, one status line with how long, a plain sub-line, whether it needs the
+person, when it started, one bar (Plan, Check tests, Build, Review, Pull
+request, Merged) and every attempt below it, newest first, with the job, the
+agent and model, when it began, how long it took and how it ended. The same
+panel is on the story's page. A run is a story in progress that a program
+took, one a program sent to review (it has lines from that program), or one
+put on hold out of either; a story a person works has none. The panel is built
+from the story and its kept lines alone, never the heartbeats, so it reads the
+same after a restart. Attempts follow the desks' rule for where a job starts
+and ends; a stage's own closing line is not an attempt. Nothing is shown as
+running unless it is the newest attempt, has no end, has been heard from in
+the last two minutes, and its program is connected and not paused. Otherwise
+the status line says what is so: nothing heard, contact lost, paused, waiting
+for your answer (with the question's buttons), on hold, checks failed, or the
+pull request waiting. When the size limit has dropped lines the panel says the
+history is incomplete and shows no start time; a story whose lines cannot be
+read says so and the rest of the page loads. A completed story's lines are
+removed, so its page says only that it merged or closed. With no run the floor
+says "All quiet" and names the last story that merged.
+
+The panels are rendered by the server with one template, for the page and for
+the updates: the floor's feed (`/events?runs=1`) and the story's line stream
+(`…/lines?run=1`) push them as lines, changes, pauses and a program coming or
+going alter them, at most once a second, and once more when a quiet run turns
+silent. Nothing is polled; the page only counts the times up. Times of day are
+UTC.
+
 **The floor's header** (2026-12-15, S-133). Above the desks the floor carries
 the company pulse — the lines per minute over the last minute, drawn as a
-line from the line counts the agent updates carry — and the counts: how many
-agents are at work (those with a job running: the desks whose dot is teal),
-how many stories are
-in flight (in progress and in review) across the workspaces the page can
-read, and how many things wait for the owner (open questions, phases
-holding proposed stories, and proposed stories in no phase) — the waiting
+line from the line counts the agent updates carry — a sentence saying how many
+runs are going and what needs the person now ("2 stories running, nothing
+needs you", "1 story running, 1 needs your answer"; since S-176) and, apart
+from that, the counts: how many
+agents are at work (those with a job running: the desks whose dot is teal) and
+how many proposals wait for approval (phases
+holding proposed stories, and proposed stories in no phase) — that
 count is the doorway to the desk
 (S-141, below). The counts update live from the company feed: at
-work is worked out from the desks' dots, and the board's two counts are read
+work is worked out from the desks' dots, the sentence comes with the panels,
+and the approval count is read
 again from the page when the board changes, at most about once a second: a
 burst of changes collapses into one read, and at most one read is in flight.
 The pulse window starts empty on page load — a snapshot carries no lines —

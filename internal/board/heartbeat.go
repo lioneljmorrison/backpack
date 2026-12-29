@@ -79,20 +79,22 @@ func (b *Board) recordHeartbeats(ws, id, actor string, lines []WorkLine, at stri
 	}
 }
 
-// follow moves the heartbeat on by one line about story id, kept at at. A job
-// starts with the first line after an end, with the first line on another
-// story, or with a stage line naming a new stage or try; a first line saying a
+// follow moves the heartbeat on by one line about story id, kept at at, and
+// says whether that line started a job. A job starts with the first line after
+// an end, with the first line on another story, or with a stage line (a program
+// sends one only as it opens a job, so the same stage and try again is a new
+// go after a restart); a first line saying a
 // program "is running the job" starts it too. Its start is left empty when
 // none of those can be told, as for a job first heard part-way. An end after an end changes nothing but that a failure is
 // remembered.
-func (h *Heartbeat) follow(id string, l WorkLine, heard bool, at string) {
+func (h *Heartbeat) follow(id string, l WorkLine, heard bool, at string) (began bool) {
 	newStory := h.Story != id
-	newStage := l.Kind == "stage" && (newStory || l.Stage != h.Stage || l.Try != h.Try)
+	newStage := l.Kind == "stage"
 	ends := EndsJob(l.Kind)
 	if newStory {
 		h.Story, h.Stage, h.Try = id, "", 0
 	}
-	if newStory || (!ends && (h.Ended || newStage)) {
+	if began = newStory || (!ends && (h.Ended || newStage)); began {
 		h.Ended, h.Failed, h.Job, h.JobStart, h.JobEnd = false, false, "", "", ""
 		begins := l.Kind == "step" && runningStep.MatchString(l.Text)
 		if (heard || newStage || begins) && !ends {
@@ -115,4 +117,5 @@ func (h *Heartbeat) follow(id string, l WorkLine, heard bool, at string) {
 		}
 		h.Failed = h.Failed || l.Kind == "failure"
 	}
+	return began
 }
