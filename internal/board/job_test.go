@@ -165,3 +165,26 @@ func TestAgentJobAnswersTheNameAndTheJob(t *testing.T) {
 		t.Fatalf("an unknown agent is %q on %q", name, job)
 	}
 }
+
+// A program's "is running the job" line goes out as the job begins, so an
+// agent first heard through it has a known start. A later attempt's line does
+// not restart the time, nor does one give a start to a job first heard
+// part-way.
+func TestTheRunningTheJobLineStartsAJobNotHeardOfBefore(t *testing.T) {
+	b, _, id := streamBoard(t)
+	running := jobLine("a1", "step", "codex is running the check_tests job on some-model")
+	post(t, b, id, running)
+	first := stateOfAgent(t, b, "prog", "a1")
+	if first.JobStart == "" || first.Job != "checking the tests" {
+		t.Fatalf("the job's start is unknown: %+v", first)
+	}
+	post(t, b, id, jobLine("a1", "output", "Looking"), running)
+	if st := stateOfAgent(t, b, "prog", "a1"); st.JobStart != first.JobStart {
+		t.Fatalf("a second attempt restarted the time: %q then %q", first.JobStart, st.JobStart)
+	}
+	post(t, b, id, jobLine("a2", "command", "go test ./invoices"),
+		jobLine("a2", "step", "claude is running the check_tests job on some-model"))
+	if st := stateOfAgent(t, b, "prog", "a2"); st.JobStart != "" {
+		t.Fatalf("a job first heard part-way was given a start: %+v", st)
+	}
+}

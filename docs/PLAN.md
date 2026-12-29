@@ -847,8 +847,9 @@ did last, on which story, how long it took and when (UTC) — or that it failed,
 and that the reason is on the story. A second end, as the planner sends after
 the checker has run, changes nothing but to remember a failure. The job's
 start is the first line after the last end, on a new story, or of a new stage
-or try; when the board cannot know it (the first line heard since a restart)
-no time is shown. A desk also rests when its story has merged, released or
+or try, or the program's "is running the job" line, which goes out as a job
+begins; when the board cannot know it (first heard part-way, as after a
+restart) no time is shown. A desk also rests when its story has merged, released or
 closed, or gone back to the backlog. A story waiting on a question is shown,
 "Waiting for your answer", on the desk of the agent that spoke last on it (the
 one that asked) even though its job has ended. The dot is teal while a job's
