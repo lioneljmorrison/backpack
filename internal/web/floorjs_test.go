@@ -1683,8 +1683,10 @@ if (scenario === "header") {
   // when the job ends, and the story again when the next begins.
   const sec = restShoulder("a1", ["earlier"]);
   emit("agents", [state({ agent_id: "a1" })]);
-  fire(deskOf("a1"), "click", { target: deskOf("a1").querySelector(".who") });
+  // The job begins while the panel is closed: opening it shows the desk as
+  // it is now, not as the page loaded.
   emit("agent", a1({ taken: true }));
+  fire(deskOf("a1"), "click", { target: deskOf("a1").querySelector(".who") });
   const actions = () => (sec.querySelector(".shoulder-controls").children || [])
     .filter((c) => c.getAttribute && c.getAttribute("action")).map((f) => f.getAttribute("action"));
   check(actions().length === 5 && actions().every((a) => a.indexOf("/w/demo/stories/S-1/") === 0),
@@ -1702,6 +1704,12 @@ if (scenario === "header") {
     sec.querySelector(".shoulder-rest") === null && actions().length === 5,
     "the next job did not come back to the panel");
   check(lineSource() !== null && lineSource().url === "/w/demo/stories/S-1/lines", "the panel did not subscribe again");
+  // The job ends while the panel is closed: it opens at rest.
+  fire(deskOf("a1"), "click", { target: deskOf("a1").querySelector(".who") });
+  emit("agent", a1({ taken: true, ended: true, job_end: iso(fakeNow) }));
+  fire(deskOf("a1"), "click", { target: deskOf("a1").querySelector(".who") });
+  check(sec.getAttribute("data-story") === "" && actions().length === 0 && lineSource() === null,
+    "a panel closed while the job ended opens with the story");
 } else if (scenario === "reconnect") {
   emit("agents", [a1({}), state({ agent_id: "a2", name: "Bob", role: "reviewer" })]);
   emit("agent", a1({ text: "Wrote the tests" }));

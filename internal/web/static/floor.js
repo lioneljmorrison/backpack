@@ -420,6 +420,9 @@ document.addEventListener("DOMContentLoaded", () => {
       if (sec.getAttribute("data-story")) wireEarlier(lines, sec);
     }
     if (sec.getAttribute("data-story")) openLines(sec);
+    // A closed panel follows nothing: it catches up with its desk on the open.
+    const st = states.get(id);
+    if (st) followPanel(st);
   }
 
   // wireEarlier loads the earlier page when the panel's lines are scrolled
