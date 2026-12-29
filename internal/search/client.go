@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -77,12 +79,29 @@ func (c client) upsert(ctx context.Context, name string, d doc) error {
 	return err
 }
 
-// importDocs upserts many documents in one request. Typesense answers each
-// line separately, so a 200 can still carry failures.
+// Typesense embeds a batch at a time, and writes to every other collection
+// can wait for it. Measured with 160 long entries: its default batch of 40
+// held another write for 9 s, near the limit for syncing one change, and took
+// twice as long overall as batches of 5. Small requests also mean a stopped
+// import leaves it little to finish.
+const (
+	importRequest = 10
+	importBatch   = 5
+)
+
+// importDocs upserts many documents, a few in each request.
 func (c client) importDocs(ctx context.Context, name string, ds []doc) error {
-	if len(ds) == 0 {
-		return nil
+	for some := range slices.Chunk(ds, importRequest) {
+		if err := c.importSome(ctx, name, some); err != nil {
+			return err
+		}
 	}
+	return nil
+}
+
+// importSome is one import request. Typesense answers each line separately,
+// so a 200 can still carry failures.
+func (c client) importSome(ctx context.Context, name string, ds []doc) error {
 	var body bytes.Buffer
 	enc := json.NewEncoder(&body)
 	for _, d := range ds {
@@ -90,8 +109,8 @@ func (c client) importDocs(ctx context.Context, name string, ds []doc) error {
 			return err
 		}
 	}
-	out, err := c.do(ctx, http.MethodPost, "/collections/"+url.PathEscape(name)+"/documents/import?action=upsert",
-		body.Bytes())
+	out, err := c.do(ctx, http.MethodPost, "/collections/"+url.PathEscape(name)+"/documents/import?action=upsert&batch_size="+
+		strconv.Itoa(importBatch), body.Bytes())
 	if err != nil {
 		return err
 	}

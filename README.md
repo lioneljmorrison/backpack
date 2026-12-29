@@ -85,7 +85,11 @@ nonempty to empty, naming each missing input and where to supply it, without
 changing the stack or starting a stopped tunnel. Keep real values in the
 environment or `.env.deploy`, never in a tracked file.
 
-The search index is rebuilt from the board at every start. The first start on
+The search index is rebuilt from the board at every start, in the background:
+the board answers at once, and search comes back one workspace at a time. A
+search in the workspace being rebuilt says search is unavailable; the others
+answer from the index they had. The log says `search: index rebuilt` when all
+are done; run `make reindex` only after that. The first start on
 a new Typesense volume also downloads the small embedding model search uses
 for matching by meaning. It runs inside the stack, so nothing tracked is sent
 anywhere. If Typesense is down when the board changes, the change still saves

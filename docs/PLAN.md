@@ -1558,7 +1558,14 @@ un-hidden by attribute, and a transform-based slide would fight that.
 - **Rebuilt at every start and on demand** (`backpack reindex`). A rebuild
   drops and recreates the collection, so a change to the search schema
   applies at the next start whatever was there before: that is its
-  migration.
+  migration. The start's rebuild runs behind the open port, one workspace at
+  a time, each with its own ten-minute limit, in small imports so
+  that writes to other workspaces get their turn. While a workspace is being
+  rebuilt a search there is unavailable, never partial, and a change to it is
+  kept and replayed at the end, so a write never waits. A rebuild that fails
+  or is stopped part-way drops the half-filled collection. `backpack reindex`
+  is a separate process that knows nothing of this, so run it only after the
+  log says `search: index rebuilt`.
 
 **Drag cards between columns** (settled 2026-10-13, S-18):
 - **A proposal can be put on hold.** Proposed → On hold, with a reason like

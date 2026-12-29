@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lioneljmorrison/backpack/internal/board"
 	"github.com/lioneljmorrison/backpack/internal/falkor/falkortest"
@@ -256,7 +257,7 @@ func TestRebuildIndexesABoardIntoAnEmptyStore(t *testing.T) {
 	b, x := newBoard(t)
 	workspace(t, b, "demo")
 	addStory(t, b, "demo", board.NewStory{Title: "Export invoices"})
-	if err := x.RebuildAll(ctx); err != nil {
+	if err := x.RebuildAll(ctx, time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	wantIDs(t, x, "demo", "invoices", "S-1")
@@ -417,7 +418,7 @@ func TestDropRemovesOnlyTheNamedWorkspacesCollection(t *testing.T) {
 	b, x, ts := newTarget(t)
 	workspace(t, b, "demo-api")
 	workspace(t, b, "demo-web")
-	if err := x.RebuildAll(ctx); err != nil {
+	if err := x.RebuildAll(ctx, time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	if err := x.Drop(ctx, "demo-api"); err != nil {

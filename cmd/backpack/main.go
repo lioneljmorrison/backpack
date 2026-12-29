@@ -42,9 +42,14 @@ const usage = `usage:
   backpack join --abort --into <slug>
 `
 
-// rebuildTimeout bounds loading the search model and a full rebuild of the
-// index. On a new Typesense volume, loading the model downloads it.
-const rebuildTimeout = 2 * time.Minute
+const (
+	// warmTimeout bounds loading the search model. On a new Typesense volume
+	// that downloads it.
+	warmTimeout = 2 * time.Minute
+	// rebuildTimeout bounds rebuilding one workspace's index. It is there for
+	// a Typesense that hangs, so it is far more than a large board needs.
+	rebuildTimeout = 10 * time.Minute
+)
 
 type config struct {
 	Addr         string
@@ -137,9 +142,9 @@ func reindex(cfg config, args []string, out, errOut io.Writer) int {
 		return report(errOut, err)
 	}
 	x := search.New(cfg.TypesenseURL, cfg.TypesenseKey, cfg.CollectionPrefix, b)
-	ctx, cancel := context.WithTimeout(context.Background(), rebuildTimeout)
-	defer cancel()
 	if *ws != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), rebuildTimeout)
+		defer cancel()
 		if err := x.Rebuild(ctx, *ws); err != nil {
 			return report(errOut, err)
 		}
@@ -150,7 +155,7 @@ func reindex(cfg config, args []string, out, errOut io.Writer) int {
 	if err != nil {
 		return report(errOut, err)
 	}
-	if err := x.RebuildAll(ctx); err != nil {
+	if err := x.RebuildAll(context.Background(), rebuildTimeout); err != nil {
 		return report(errOut, err)
 	}
 	fmt.Fprintf(out, "reindexed %d workspace(s)\n", len(all))
@@ -437,7 +442,18 @@ func serve(cfg config) error {
 	tg.Start() // in the background: Backpack serves while Telegram is down
 	idle.Start()
 	notables.Fill()
-	rebuild(x)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// Search is rebuilt in the background, so the board answers at once. The
+	// rebuild reads the board: it ends before the database is closed.
+	rebuilt := make(chan struct{})
+	go func() {
+		defer close(rebuilt)
+		rebuild(ctx, x)
+	}()
+	defer func() {
+		stop()
+		<-rebuilt
+	}()
 	checks := map[string]health.Check{
 		"falkordb":  func(context.Context) error { return falkor.Ping(db) },
 		"typesense": health.Typesense(cfg.TypesenseURL),
@@ -456,8 +472,6 @@ func serve(cfg config) error {
 	srv.RegisterOnShutdown(programs.Close)
 	srv.RegisterOnShutdown(hub.Close)
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
 	log.Printf("backpack listening on %s", cfg.Addr)
@@ -492,20 +506,28 @@ func newAPIHandler(cfg config, checks map[string]health.Check, lookup auth.Looku
 }
 
 // rebuild loads the search model, then refills every workspace's search
-// index from the board. The board works without search, so a failure is
-// logged and the service starts anyway.
-func rebuild(x *search.Index) {
-	ctx, cancel := context.WithTimeout(context.Background(), rebuildTimeout)
+// index from the board. The board works without search, so a failure is only
+// logged. It ends early when ctx does: the service is stopping, and the next
+// start rebuilds again.
+func rebuild(ctx context.Context, x *search.Index) {
+	warm, cancel := context.WithTimeout(ctx, warmTimeout)
 	defer cancel()
-	if err := x.Warm(ctx); err != nil {
+	err := x.Warm(warm)
+	if err != nil && ctx.Err() == nil {
 		log.Printf("search: loading the model failed, search is unavailable until a reindex: %v", err)
 		return
 	}
-	if err := x.RebuildAll(ctx); err != nil {
-		log.Printf("search: rebuild failed, search may be incomplete until a reindex: %v", err)
-		return
+	if err == nil {
+		err = x.RebuildAll(ctx, rebuildTimeout)
 	}
-	log.Print("search: index rebuilt")
+	switch {
+	case ctx.Err() != nil:
+		log.Print("search: rebuild stopped with the service; the next start rebuilds again")
+	case err != nil:
+		log.Printf("search: rebuild failed, search may be incomplete until a reindex: %v", err)
+	default:
+		log.Print("search: index rebuilt")
+	}
 }
 
 // watchHolders gives every program holding a story a fresh 15 minutes to
