@@ -27,7 +27,7 @@ var modelJobs = map[string]string{
 	"check_tests":    "checking the tests",
 	"find_defects":   "looking for defects",
 	"check_claim":    claimJob,
-	"decide":         "deciding a question",
+	"decide":         judgeJob,
 	"write_question": "writing a question",
 	"rescue":         "working out a rescue",
 }
@@ -39,6 +39,23 @@ const sendJob = "sending the task to the builder"
 // claimJob is a model reading a builder's claim that the tests cannot be
 // passed.
 const claimJob = "checking the builder's claim"
+
+// judgeJob is a second model deciding whether a build can merge. Its program
+// calls the job "decide".
+const judgeJob = "judging the build"
+
+// wordsNow is a job's words, lower case, as they are read now. A program not
+// yet updated says the judging as deciding a question, though none is asked,
+// and either half may be updated first.
+func wordsNow(said string) string {
+	if rest, ok := strings.CutPrefix(said, "deciding a question"); ok {
+		return judgeJob + rest
+	}
+	if rest, ok := strings.CutPrefix(said, "decided a question"); ok {
+		return "judged the build" + rest
+	}
+	return said
+}
 
 // jobsDone is each job as it is said once it has ended, before the story's id.
 var jobsDone = map[string]string{
@@ -54,7 +71,7 @@ var jobsDone = map[string]string{
 	"arranging the merge":            "arranged the merge of",
 	"looking for defects":            "looked for defects in",
 	claimJob:                         "checked the builder's claim on",
-	"deciding a question":            "decided a question on",
+	judgeJob:                         "judged the build for",
 	"writing a question":             "wrote a question on",
 	"working out a rescue":           "worked out a rescue for",
 }
@@ -86,7 +103,7 @@ func jobNamed(l WorkLine) string {
 		}
 		what, _, _ = strings.Cut(what, ",")
 		if what != "" {
-			what = strings.ToLower(what[:1]) + what[1:]
+			what = wordsNow(strings.ToLower(what[:1]) + what[1:])
 		}
 		if _, known := jobsDone[what]; known {
 			return what
