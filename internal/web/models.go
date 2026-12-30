@@ -66,6 +66,9 @@ type modelsRow struct {
 	// Points is the total of risk, time and cost and each of them, empty when
 	// the row has none.
 	Points string
+	// Away is why a model in use can't be asked now, empty when nothing says
+	// so; AwayTone is that tag's colour and AwayReason the source's own words.
+	Away, AwayTone, AwayReason string
 }
 
 // askedRank is where each group comes among the models in use, and askedTag
@@ -113,6 +116,34 @@ func modelRow(s board.Score) modelsRow {
 		r.Average = fmt.Sprintf("%.0f min", s.AverageSeconds/60)
 	}
 	return r
+}
+
+// markAway says on a row whose source can't be reached, or can't be asked yet:
+// it is closed, or a window that is still running is at its stop.
+func (r *modelsRow) markAway(src board.Source, now time.Time) {
+	atStop := func(w board.SourceWindow) bool {
+		_, _, reset := windowPace(w, now)
+		return !reset && w.Share >= w.Stop
+	}
+	switch {
+	case src.Unreachable:
+		r.Away, r.AwayTone, r.AwayReason = "Not reachable", "warn", src.Reason
+	case src.State == "closed" || slices.ContainsFunc(src.Windows, atStop):
+		r.Away = "Resting"
+	}
+}
+
+// markAway marks each row in use from the source of its name among those the
+// same program reports. A source nobody reported marks nothing.
+func markAway(jobs []modelsJob, sources []board.Source, now time.Time) {
+	for i := range jobs {
+		for j := range jobs[i].Used {
+			row := &jobs[i].Used[j]
+			if at := slices.IndexFunc(sources, func(s board.Source) bool { return s.Name == row.Source }); at >= 0 {
+				row.markAway(sources[at], now)
+			}
+		}
+	}
 }
 
 // shortModel is a model id's last part, without a "free" ending; the whole id
@@ -182,12 +213,22 @@ type modelsData struct {
 	Programs []modelsProgram
 }
 
-// models renders the models page: each program's scorecard.
+// models renders the models page: each program's scorecard, with what its
+// sources say of the models in use.
 func (s *site) models(w http.ResponseWriter, r *http.Request) {
 	list, err := s.board.ProgramScorecards()
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	reported, err := s.board.ProgramSources()
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	sources := make(map[string][]board.Source, len(reported))
+	for _, p := range reported {
+		sources[p.Actor] = p.Sources
 	}
 	// The board's order is unspecified; the actor keeps the page stable.
 	slices.SortFunc(list, func(a, b board.ProgramScorecard) int { return cmp.Compare(a.Actor, b.Actor) })
@@ -198,6 +239,7 @@ func (s *site) models(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		m := modelsProgram{Actor: p.Actor, SentAt: p.SentAt, Jobs: modelJobBlocks(p.Scores)}
+		markAway(m.Jobs, sources[p.Actor], now)
 		if t, err := time.Parse(time.RFC3339, p.SentAt); err == nil {
 			m.SentAgo = heardAgo(now.Sub(t))
 		}

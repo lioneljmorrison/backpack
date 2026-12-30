@@ -94,13 +94,14 @@ func decodeSources(w http.ResponseWriter, r *http.Request) ([]board.Source, erro
 	return sources, nil
 }
 
-// decodeSource reads one source object from dec. Its six members are all
-// required; agents and windows are arrays read in the same order.
+// decodeSource reads one source object from dec. Its members are all required
+// but unreachable; agents and windows are arrays read in the same order.
 func decodeSource(dec *json.Decoder) (board.Source, error) {
 	var s board.Source
 	textFields := map[string]*string{
 		"name": &s.Name, "state": &s.State, "reason": &s.Reason,
 	}
+	flags := map[string]*bool{"free": &s.Free, "unreachable": &s.Unreachable}
 	seen, err := readJSONFields(dec, func(name string) error {
 		if !sourceField[name] {
 			return fmt.Errorf("unknown field %q", name)
@@ -120,9 +121,9 @@ func decodeSource(dec *json.Decoder) (board.Source, error) {
 		if isNull(v) {
 			return fmt.Errorf("%s cannot be null", name)
 		}
-		if name == "free" {
-			if err := json.Unmarshal(v, &s.Free); err != nil {
-				return errors.New("free must be a boolean")
+		if flag := flags[name]; flag != nil {
+			if err := json.Unmarshal(v, flag); err != nil {
+				return fmt.Errorf("%s must be a boolean", name)
 			}
 			return nil
 		}
@@ -150,6 +151,7 @@ func decodeSource(dec *json.Decoder) (board.Source, error) {
 
 var sourceField = map[string]bool{
 	"name": true, "state": true, "reason": true, "free": true, "agents": true, "windows": true,
+	"unreachable": true,
 }
 
 // decodeSourceAgents reads the agents array from dec's current position: an

@@ -18,6 +18,9 @@ type Source struct {
 	Free    bool           `json:"free"`
 	Agents  []string       `json:"agents"`
 	Windows []SourceWindow `json:"windows"`
+	// Unreachable is whether the program can't get to the source at all. Only
+	// a closed source may be.
+	Unreachable bool `json:"unreachable,omitempty"`
 }
 
 // SourceWindow is one reading window of a source: the share of the source it
@@ -62,6 +65,9 @@ func (b *Board) ValidateSources(actor string, sources []Source) error {
 		case "open", "closed", "standby":
 		default:
 			return refuse(Invalid, "state must be open, closed or standby")
+		}
+		if s.Unreachable && s.State != "closed" {
+			return refuse(Invalid, "unreachable can only be true when state is closed")
 		}
 		if err := plainText(s.Reason); err != nil {
 			return refuse(Invalid, "reason cannot contain control or invisible formatting characters")
