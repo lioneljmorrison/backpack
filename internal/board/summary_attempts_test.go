@@ -157,7 +157,7 @@ func TestOverlappingAttemptsKeepTheirOwnTimes(t *testing.T) {
 		"12|decider|failure|Deciding a question failed after 10 min with m2: no quota",
 	}
 	got := attemptsSection(t, buildStreamSummary(attemptRunData(t, lines...), len(lines), true))
-	if want := "looking for defects with m1 done in 7m0s, deciding a question with m2 failed after 10m0s"; got != want {
+	if want := "looking for defects with m1 done in 7m0s, judging the build with m2 failed after 10m0s"; got != want {
 		t.Fatalf("attempts: %s\nwant:     %s", got, want)
 	}
 }

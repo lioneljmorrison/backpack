@@ -130,7 +130,7 @@ func (b *Board) Run(ws, id string) (RunHistory, error) {
 // jobSaid is the job an attempt's own end line names, such as "Checked the
 // tests in 17 min with m" or "Checking the tests failed after 20 s with m".
 func jobSaid(text string) string {
-	low := strings.ToLower(text)
+	low := wordsNow(strings.ToLower(text))
 	for job, done := range jobsDone {
 		done = strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(done, " for"), " in"), " on")
 		if strings.HasPrefix(low, done+" in ") || strings.HasPrefix(low, job+" failed after ") ||
