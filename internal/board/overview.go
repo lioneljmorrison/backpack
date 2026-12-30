@@ -114,6 +114,10 @@ type Where struct {
 	// had its goal or plan changed, in delivery order.
 	UpstreamChanged []Story `json:"upstream_changed"`
 
+	// Queued is the stories marked to build that no one has taken, as
+	// queuedStories orders them. It is the floor's, not the answer's.
+	Queued []Story `json:"-"`
+
 	// several is true when the workspace has more than one repository, which
 	// is when the text says which repository each story is in.
 	several bool
@@ -186,6 +190,7 @@ func (b *Board) WhereFor(ws, repo string) (Where, error) {
 		}
 	}
 	w.Next = upNext(ss, w.Phase, repo)
+	w.Queued = queuedStories(ss, w.Phase)
 	return w, nil
 }
 

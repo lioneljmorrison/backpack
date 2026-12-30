@@ -223,7 +223,10 @@ it tries again, and is not called quiet. The same panel is on the story's
 page, and both update as the run goes. A sentence over them says how many runs
 are going and what needs you. A story a person paused says so on its panel
 and by whom, with **Resume** there, on the floor and on the story's page, and
-the sentence counts it ("1 paused by you"). Below are the agents, a desk for each. A desk
+the sentence counts it ("1 paused by you"). Under the runs, **Queued** lists the stories set to build
+automatically that no program has taken, five at most and then how many more:
+each says it is next in line in its project, which story it comes after, or
+what blocks it, and that no engine is connected when none is. Below are the agents, a desk for each A desk
 shows a story only while the agent is working on it: the job in plain words,
 the time on it and its latest line. When the job ends (its last line is a
 result or a failure) the agent is free, keeping one line about what it did

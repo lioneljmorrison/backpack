@@ -295,3 +295,45 @@ func TestJobsComeInDeliveryOrderCurrentPhaseFirstAndNameTheirRepo(t *testing.T) 
 		t.Fatalf("no repo on %+v", got.Build[0])
 	}
 }
+
+// Where lists what is queued to be built, by the rule the job list takes it
+// by, then the marked stories still blocked. It is for the floor alone, so
+// the API's answer does not carry it.
+func TestWhereQueuesTheMarkedStoriesInTheOrderTheyAreTaken(t *testing.T) {
+	b := twoPhases(t)
+	for _, n := range []board.NewStory{
+		{Title: "outside"},          // S-1
+		{Title: "inside", Phase: 1}, // S-2
+		{Title: "blocked"},          // S-3
+		{Title: "unmarked"},         // S-4
+		{Title: "taken"},            // S-5
+		{Title: "inside 2", Phase: 1},
+	} {
+		if s := addStory(t, b, n); s.ID != "S-4" {
+			mark(t, b, s.ID)
+		}
+	}
+	depend(t, b, "S-3", "S-1")
+	if _, err := take(b, "prog", "S-5"); err != nil {
+		t.Fatal(err)
+	}
+	w, err := b.Where("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, s := range w.Queued {
+		got = append(got, s.ID)
+	}
+	if want := []string{"S-2", "S-6", "S-1", "S-3"}; !slices.Equal(got, want) {
+		t.Fatalf("queued = %v, want %v", got, want)
+	}
+	wantJobs(t, b, "prog", []string{"S-2", "S-6", "S-1"}, []string{"S-5"})
+	data, err := json.Marshal(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.ToLower(string(data)), `"queued"`) {
+		t.Fatalf("the answer carries the queue: %s", data)
+	}
+}

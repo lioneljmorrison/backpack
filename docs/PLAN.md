@@ -1020,6 +1020,18 @@ the updates: the floor's feed (`/events?runs=1`) and the story's line stream
 going alter them, at most once a second, and once more when a quiet run turns
 silent or a wait's time is two minutes past. Nothing is polled; the page only counts the times up.
 
+**What is queued is listed under the runs** (2026-12-30, S-233). A story set to
+build automatically had nowhere to show until a program took it, so the second
+of two requests looked lost. The floor now lists the backlog stories marked to
+build, by the same rule as a program's job list, so the two cannot disagree,
+with the blocked ones after them. Each says one thing: "Next in line.", "After
+S-2." or "Waits for S-3.", and "No engine is connected." when no program has a
+jobs connection to its workspace. The order is one workspace's, so each has its
+own next, and every next is listed before any second. Five show, then how many
+more. The list is part of the pushed panels and is read with them in one read
+of each workspace, so a story taken leaves it in the push that brings its run.
+The answer of "where are we" is unchanged.
+
 **Times on the pages** (2026-12-30, S-214) are on the reader's own clock. The
 server writes each in UTC inside a `<time datetime>` that carries the exact
 instant, and one script (`times.js`) rewrites it in the browser's zone as the

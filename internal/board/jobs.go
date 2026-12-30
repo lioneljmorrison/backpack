@@ -51,9 +51,33 @@ type JobList struct {
 	SourceLimits []SourceLimit `json:"source_limits"`
 }
 
+// queuedStories is the backlog stories marked for automatic building: those a
+// program may take, in the order it takes them (current phase first, then
+// rank, the order Next uses), then the blocked ones. The job list and the
+// floor both read it, so they cannot disagree.
+func queuedStories(ss []Story, cur *Phase) []Story {
+	turn := func(s Story) int {
+		switch {
+		case s.Blocked:
+			return 2
+		case cur != nil && s.Phase == cur.Number:
+			return 0
+		}
+		return 1
+	}
+	var out []Story
+	for _, s := range ss {
+		if s.AutoBuild && s.Status == Backlog {
+			out = append(out, s)
+		}
+	}
+	// A stable sort keeps rank inside each.
+	slices.SortStableFunc(out, func(a, b Story) int { return turn(a) - turn(b) })
+	return out
+}
+
 // Jobs lists the build jobs waiting in workspace ws (backlog stories marked
-// for automatic building and not blocked, current phase first, then rank, the
-// order Next uses), the stories program holds, the stories it sent to review
+// for automatic building and not blocked, in queuedStories' order), the stories program holds, the stories it sent to review
 // in rank order, and — when program answers chat — the company conversation's
 // waiting questions.
 func (b *Board) Jobs(ws, program string) (JobList, error) {
@@ -70,8 +94,6 @@ func (b *Board) Jobs(ws, program string) (JobList, error) {
 		return JobList{}, err
 	}
 	out := JobList{Build: []Job{}, Taken: []string{}, Review: []ReviewJob{}, Instructions: []Instruction{}, Chat: []ChatJob{}}
-	cur := currentPhase(ps)
-	waiting := func(s Story) bool { return s.AutoBuild && isReady(s, "") }
 	for _, s := range ss {
 		if s.Status == InProgress && s.TakenBy == program {
 			out.Taken = append(out.Taken, s.ID)
@@ -80,25 +102,10 @@ func (b *Board) Jobs(ws, program string) (JobList, error) {
 			out.Review = append(out.Review, ReviewJob{Story: s.ID, ChecksFailed: s.ChecksFailed})
 		}
 	}
-	// The current phase's jobs lead; slices.SortStableFunc keeps rank inside each.
-	var jobs []Story
-	for _, s := range ss {
-		if waiting(s) {
-			jobs = append(jobs, s)
+	for _, s := range queuedStories(ss, currentPhase(ps)) {
+		if isReady(s, "") {
+			out.Build = append(out.Build, Job{Story: s.ID, Repo: s.Repo})
 		}
-	}
-	inCur := func(s Story) bool { return cur != nil && s.Phase == cur.Number }
-	slices.SortStableFunc(jobs, func(a, b Story) int {
-		switch {
-		case inCur(a) == inCur(b):
-			return 0
-		case inCur(a):
-			return -1
-		}
-		return 1
-	})
-	for _, s := range jobs {
-		out.Build = append(out.Build, Job{Story: s.ID, Repo: s.Repo})
 	}
 	// The instructions of the stories this program holds, in post order.
 	res, err := g.ROQuery(`
