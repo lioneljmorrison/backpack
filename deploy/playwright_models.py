@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""The models page, painted at desktop and phone width (S-190, S-191).
+"""The models page, painted at desktop and phone width (S-190, S-191, S-194).
 
 Run against a throwaway stack with a token of its own: the run sends its own
-scorecard, which replaces that token's whole list, and it expects no other
-program to have sent one. Every name in the fixture is invented.
+scorecard and source readings, which replace that token's whole lists, and it
+expects no other program to have sent one. Every name in the fixture is invented.
 
     BACKPACK_URL=http://127.0.0.1:<port> BACKPACK_TOKEN=<token> \
         SHOTS=<folder> python3 deploy/playwright_models.py
@@ -14,12 +14,15 @@ asked last; at 390 px model and label on one line with the bar and details
 under them; the fold closed at first; a very long model name wrapping inside
 its row; and no sideways scrolling at either width. Then a scorecard that says
 where each model comes: the rows painted in that order, each with its place,
-its reason and its points unclipped. SHOTS, when set, gets the screenshots.
+its reason and its points unclipped. Last, sources that can't be reached or
+are at their stop: the rows painted with "Not reachable" and its reason, or
+"Resting", on a line of their own. SHOTS, when set, gets the screenshots.
 """
 import json
 import os
 import sys
 import urllib.request
+from datetime import datetime, timedelta, timezone
 
 from playwright.sync_api import sync_playwright
 
@@ -157,6 +160,123 @@ def check_placed(page, width):
         fail("%d px: the build block changed: %r" % (width, build))
 
 
+def source(name, state="open", reason="", unreachable=False, share=None):
+    windows = []
+    if share is not None:
+        reset = datetime.now(timezone.utc) + timedelta(hours=2)
+        windows = [{"name": "session", "share": share, "stop": 80, "length": "5h",
+                    "reset_at": reset.strftime("%Y-%m-%dT%H:%M:%SZ")}]
+    s = {"name": name, "state": state, "reason": reason, "free": True,
+         "agents": [], "windows": windows}
+    if unreachable:
+        s["unreachable"] = True
+    return s
+
+
+OFF = "The box under the desk is not answering."
+LONG_REASON = ("Cannot connect: " + "unbroken" * 12 + " and then ordinary words " + "to the end " * 8).strip()
+
+SOURCES = [
+    source("local-box", "closed", OFF, unreachable=True),
+    source("far-service", "closed", LONG_REASON, unreachable=True),
+    source("spent-service", share=80),
+    source("shut-service", "closed", "Closed for the night."),
+    source("fine-service", share=20),
+]
+
+AWAY = [
+    row("write_tests", "fine-service", "model-fine", (10, 10), seconds=240),
+    row("write_tests", "shut-service", "model-shut", (3, 4), seconds=30),
+    row("write_tests", "unreported-service", "model-unreported", group="unproven"),
+    row("write_tests", "local-box", "model-old", (1, 3), "unreliable", False, 600),
+    placed("check_tests", "spent-service", "model-spent", 1, (3, 2, 0),
+           "New here, so it gets a turn before the others.", group="unproven"),
+    placed("check_tests", "local-box", "model-local", 2, (1, 1, 0),
+           "Free, quick and nearly always usable.", recent=(9, 10), seconds=54),
+    placed("check_tests", "far-service", "model-far", 3, (2, 3, 0),
+           "Failing at this job.", recent=(0, 10), group="unreliable", seconds=540),
+    row("build", "local-box", "model-local", group=""),
+    row("build", "fine-service", "model-fine", (7, 9), "", seconds=400),
+]
+
+# Each model in use, as (job, name): the tag and reason it paints, or None.
+MARKS = {
+    ("Write tests", "model-fine"): None,
+    ("Write tests", "model-shut"): ("Resting", ""),
+    ("Write tests", "model-unreported"): None,
+    ("Check tests", "model-spent"): ("Resting", ""),
+    ("Check tests", "model-local"): ("Not reachable", OFF),
+    ("Check tests", "model-far"): ("Not reachable", LONG_REASON),
+    ("Build", "model-local"): ("Not reachable", OFF),
+    ("Build", "model-fine"): None,
+}
+
+WARN = "rgb(245, 179, 66)"  # --warn #f5b342
+
+AWAY_JS = """() => [...document.querySelectorAll('.score-row')]
+    .filter(r => r.checkVisibility())
+    .map(r => {
+        const box = e => { if (!e || !e.checkVisibility()) return null;
+            const b = e.getBoundingClientRect();
+            return {x: b.left, y: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height}; };
+        const q = s => r.querySelector(s), away = q('.score-away'), tag = q('.score-away .tag');
+        const reason = q('.score-away .muted');
+        return {
+            job: r.closest('.score-job').querySelector('h2').textContent,
+            name: q('.score-model strong').textContent,
+            folded: !!r.closest('details'),
+            tag: tag ? tag.innerText.trim() : '', tagColor: tag && getComputedStyle(tag).color,
+            reason: reason ? reason.innerText.trim() : '',
+            label: q('.score-when').innerText.trim(), note: q('.score-note') ? q('.score-note').innerText.trim() : '',
+            row: box(r), model: box(q('.score-model')), when: box(q('.score-when')),
+            hit: box(q('.score-hit')), rest: box(q('.score-rest')), why: box(q('.score-why')),
+            away: box(away), tagBox: box(tag),
+            clipped: !!away && away.scrollWidth > away.clientWidth + 1,
+        };
+    })"""
+
+
+def check_away(page, width):
+    rows = page.evaluate(AWAY_JS)
+    used = {(r["job"], r["name"]): r for r in rows if not r["folded"]}
+    if set(used) != set(MARKS):
+        fail("%d px: the rows in use are %r" % (width, sorted(used)))
+    for key, want in MARKS.items():
+        r, who = used[key], "%d px, %s / %s" % ((width,) + key)
+        if want is None:
+            if r["away"]:
+                fail("%s: is marked %r" % (who, r["tag"]))
+            continue
+        if (r["tag"], r["reason"]) != want or not r["away"] or r["away"]["h"] < 15 or r["tagBox"]["w"] < 40:
+            fail("%s: paints %r, want %r: %r" % (who, (r["tag"], r["reason"]), want, r["away"]))
+        if r["clipped"] or r["away"]["x"] < r["row"]["x"] - 0.5 or r["away"]["r"] > r["row"]["r"] + 0.5:
+            fail("%s: the line runs out of its row: %r" % (who, r["away"]))
+        above = [r["model"], r["hit"], r["rest"]] + ([r["when"]] if width > 640 else [])
+        if r["away"]["y"] < max(b["b"] for b in above if b) - 0.5:
+            fail("%s: the line is not under the record" % who)
+        if width > 640 and abs(r["away"]["x"] - r["model"]["x"]) > 1:
+            fail("%s: the line does not start at the model's column" % who)
+        if r["why"] and r["why"]["y"] < r["away"]["b"] - 0.5:
+            fail("%s: the note is not under the line" % who)
+        if (r["tagColor"] == WARN) != (r["tag"] == "Not reachable"):
+            fail("%s: %r is painted %s" % (who, r["tag"], r["tagColor"]))
+    # The place, the tag and the note of a marked row still paint.
+    spent = used[("Check tests", "model-spent")]
+    if "#1" not in spent["label"] or "Gets a turn" not in spent["label"] or not spent["note"]:
+        fail("%d px: the mark took the place, tag or note away: %r" % (width, spent))
+    # With no place, a marked row does not also say when it is asked.
+    for key, label in ((("Write tests", "model-shut"), ""), (("Write tests", "model-fine"), "Asked first"),
+                       (("Write tests", "model-unreported"), "Asked next")):
+        if used[key]["label"] != label:
+            fail("%d px: %s is labelled %r, want %r" % (width, key[1], used[key]["label"], label))
+    xs = {round(r["model"]["x"]) for r in rows}
+    if len(xs) != 1:
+        fail("%d px: the model column starts at %s" % (width, sorted(xs)))
+    old = [r for r in rows if r["folded"]]
+    if [(r["name"], r["label"], r["away"]) for r in old] != [("model-old", "Not used", None)]:
+        fail("%d px: the folded row paints %r" % (width, old))
+
+
 # Every visible row's cells and bar, as painted.
 ROWS_JS = """() => [...document.querySelectorAll('.score-row')]
     .filter(r => r.checkVisibility())
@@ -180,13 +300,17 @@ ROWS_JS = """() => [...document.querySelectorAll('.score-row')]
     })"""
 
 
-def send(scores):
-    req = urllib.request.Request(URL + "/v1/programs/scorecard", method="PUT",
-                                 data=json.dumps({"scores": scores}).encode())
+def put(what, body):
+    req = urllib.request.Request(URL + "/v1/programs/" + what, method="PUT",
+                                 data=json.dumps(body).encode())
     req.add_header("Authorization", "Bearer " + TOKEN)
     with urllib.request.urlopen(req) as resp:
         if resp.status != 204:
-            fail("sending the scorecard answered %d, want 204" % resp.status)
+            fail("sending the %s answered %d, want 204" % (what, resp.status))
+
+
+def send(scores):
+    put("scorecard", {"scores": scores})
 
 
 def shot(page, name):
@@ -265,6 +389,7 @@ def main():
         browser = p.chromium.launch()
         for width, height in ((1280, 900), (390, 844)):
             send([])
+            put("sources", {"sources": []})
             page = browser.new_page(viewport={"width": width, "height": height})
             page.goto(URL + "/sign-in")
             page.fill("input[name=token]", TOKEN)
@@ -333,6 +458,16 @@ def main():
             no_sideways_scroll(page, "%d px: the placed page" % width)
             shot(page, "models-placed-%d" % width)
             print("ok at %d px: the placed page" % width)
+
+            put("sources", {"sources": SOURCES})
+            send(AWAY)
+            page.goto(URL + "/models")
+            for summary in page.locator(".score-job summary").all():
+                summary.click()
+            check_away(page, width)
+            no_sideways_scroll(page, "%d px: the page with sources away" % width)
+            shot(page, "models-away-%d" % width)
+            print("ok at %d px: the models that are away" % width)
             page.close()
         browser.close()
     print("PASS")

@@ -34,6 +34,7 @@
     {{else if not .Tries}}<span class="score-n muted">No tries recorded</span>{{end}}
   </span>
   <span class="score-rest muted">{{if .Tries}}{{with .Average}}{{.}} on average · {{end}}{{.Tries}} {{if eq .Tries 1}}try{{else}}tries{{end}} in all{{end}}</span>
+  {{with .Away}}<span class="score-away"><span class="tag{{with $.AwayTone}} {{.}}{{end}}">{{.}}</span>{{with $.AwayReason}} <span class="muted">{{.}}</span>{{end}}</span>{{end}}
   {{if or .Note .Points}}<span class="score-why">{{with .Note}}<span class="score-note">{{.}}</span>{{end}}{{with .Points}} <span class="score-points muted">{{.}}</span>{{end}}</span>{{end}}
 </li>
 {{end}}

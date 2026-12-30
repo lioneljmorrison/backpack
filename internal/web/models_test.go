@@ -288,3 +288,134 @@ func TestAScorecardWithoutPlacesReadsAsBefore(t *testing.T) {
 	wantAll(t, page, oldOrder, `<span class="score-when tag good">Asked first</span>`)
 	wantNone(t, page, "score-place", "score-why", "fewest points")
 }
+
+// A row in use says when the model can't be asked now (S-194), from the
+// sources the same program reports.
+
+// sentSource is a source a program reported, open with nothing used.
+func sentSource(name, state, reason string, windows ...board.SourceWindow) board.Source {
+	return board.Source{Name: name, State: state, Reason: reason, Windows: windows}
+}
+
+// used is a window at share of its source with a stop, resetting after modelsAt
+// by the given time.
+func used(share, stop float64, resetsIn time.Duration) board.SourceWindow {
+	return board.SourceWindow{
+		Name: "w", Share: share, Stop: stop, Length: "5h",
+		ResetAt: modelsAt.Add(resetsIn).Format(time.RFC3339),
+	}
+}
+
+func cutOff(name, reason string) board.Source {
+	s := sentSource(name, "closed", reason)
+	s.Unreachable = true
+	return s
+}
+
+// modelsPageWith sends prog's sources and scorecard and answers the page.
+func modelsPageWith(t *testing.T, sources []board.Source, scores ...board.Score) string {
+	t.Helper()
+	h, b, _, _ := payrollSite(t)
+	setSources(t, b.SetSources("prog", sources))
+	setSources(t, b.SetScorecard("prog", scores))
+	w := getAt(h, "/models", modelsAt)
+	wantPage(t, w)
+	return w.Body.String()
+}
+
+const (
+	notReachable = `<span class="tag warn">Not reachable</span>`
+	resting      = `<span class="tag">Resting</span>`
+)
+
+func TestAModelThatCantBeReachedSaysSoWithTheReason(t *testing.T) {
+	page := modelsPageWith(t, []board.Source{cutOff("s", "The <b>box</b> is off.")},
+		untried("decide", "s", "m", "ok"))
+	wantAll(t, page,
+		`<span class="score-away">`+notReachable+` <span class="muted">The &lt;b&gt;box&lt;/b&gt; is off.</span></span>`,
+		"No tries recorded")
+	wantNone(t, page, "Resting", "<b>box")
+
+	silent := modelsPageWith(t, []board.Source{cutOff("s", "")}, tried("decide", "s", "m"))
+	wantAll(t, silent, `<span class="score-away">`+notReachable+`</span>`)
+}
+
+func TestAModelWhoseSourceIsClosedOrAtItsStopIsResting(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		source board.Source
+		rests  bool
+	}{
+		{"closed", sentSource("s", "closed", "why it closed"), true},
+		{"at the stop", sentSource("s", "open", "", used(80, 80, time.Hour)), true},
+		{"past the stop", sentSource("s", "open", "", used(10, 80, time.Hour), used(90, 80, time.Hour)), true},
+		{"standing by at the stop", sentSource("s", "standby", "", used(100, 80, time.Hour)), true},
+		{"under the stop", sentSource("s", "open", "", used(79.9, 80, time.Hour)), false},
+		{"standing by", sentSource("s", "standby", "between shifts"), false},
+		{"open", sentSource("s", "open", ""), false},
+		// The reading is older than the window it was taken in.
+		{"a window already reset", sentSource("s", "open", "", used(90, 80, -time.Minute)), false},
+		{"closed with a window already reset", sentSource("s", "closed", "", used(90, 80, -time.Minute)), true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			page := modelsPageWith(t, []board.Source{c.source}, tried("decide", "s", "m"))
+			wantNone(t, page, "Not reachable", "why it closed", "between shifts")
+			if c.rests {
+				wantAll(t, page, `<span class="score-away">`+resting+`</span>`)
+			} else {
+				wantNone(t, page, "Resting", "score-away")
+			}
+		})
+	}
+}
+
+func TestOnlyARowsOwnSourceMarksIt(t *testing.T) {
+	h, b, _, _ := payrollSite(t)
+	setSources(t, b.SetSources("other", []board.Source{cutOff("s", "not this program's")}))
+	setSources(t, b.SetSources("prog", []board.Source{cutOff("elsewhere", "not this source")}))
+	setSources(t, b.SetScorecard("prog", []board.Score{tried("decide", "s", "m")}))
+	w := getAt(h, "/models", modelsAt)
+	wantPage(t, w)
+	wantNone(t, w.Body.String(), "Not reachable", "Resting", "score-away", "not this")
+}
+
+// A row with no place that can't be asked does not also say when it is asked.
+func TestAMarkedRowWithNoPlaceDoesNotSayWhenItIsAsked(t *testing.T) {
+	for _, group := range []string{"ok", "unproven", "unreliable"} {
+		s := tried("decide", "s", "m")
+		s.Group = group
+		for _, source := range []board.Source{cutOff("s", "gone"), sentSource("s", "closed", "")} {
+			page := modelsPageWith(t, []board.Source{source}, s)
+			wantAll(t, page, `<span class="score-when"></span>`, "score-away")
+			wantNone(t, page, "Asked first", "Asked next", "Asked last")
+		}
+	}
+	// A placed row keeps its place and its tag.
+	placed := withPlace(tried("decide", "s", "m"), 1, 1, 1, 0, "")
+	placed.Group = "unreliable"
+	wantAll(t, modelsPageWith(t, []board.Source{cutOff("s", "gone")}, placed),
+		`<span class="score-place">#1</span> <span class="tag bad">Asked last</span>`, notReachable)
+}
+
+func TestAModelNotUsedIsNotMarkedAsWell(t *testing.T) {
+	old := tried("decide", "s", "old-model")
+	old.InUse = false
+	page := modelsPageWith(t, []board.Source{cutOff("s", "gone")}, old)
+	wantAll(t, page, "Not used")
+	wantNone(t, page, "Not reachable", "score-away", "gone")
+}
+
+func TestTheMarkKeepsThePlaceTheNoteAndThePoints(t *testing.T) {
+	builder := tried("build", "s", "builder")
+	builder.Group = ""
+	page := modelsPageWith(t, []board.Source{cutOff("s", "gone")},
+		withPlace(tried("decide", "s", "placed"), 1, 1, 1, 0, "Free and quick."), builder)
+	wantAll(t, page, `<span class="score-place">#1</span>`, "Free and quick.", "2 points: risk 1, time 1, cost 0")
+	if n := strings.Count(page, notReachable); n != 2 {
+		t.Errorf("Not reachable %d times, want on the placed row and the build row: %s", n, page)
+	}
+	// The build block comes first; each mark is in its own row, ahead of the note.
+	wantOrder(t, page, ">builder<", "Not reachable", ">placed<")
+	_, placed, _ := strings.Cut(page, ">placed<")
+	wantOrder(t, placed, "Not reachable", "Free and quick.")
+}

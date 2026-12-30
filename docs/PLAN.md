@@ -762,7 +762,9 @@ now sends its whole current list of sources with `PUT /v1/programs/sources
 {sources: [...]}` and its own token; each source has a `name`, a `state`
 (`open`, `closed` or `standby`), a one-line `reason`, whether it is `free`,
 the `agents` watching it and its `windows` — each window a `name`, a `share`,
-a `reset_at`, a `length` and a `stop`. Sending again replaces the whole list,
+a `reset_at`, a `length` and a `stop`. A closed source may also say it is
+`unreachable` (S-194, optional, false when absent): the program can't get to it
+at all. `true` with any other state is refused. Sending again replaces the whole list,
 and a source left out is gone; an empty list is kept, and the program is
 still listed. Validation: names nonempty, one line, at most 40 characters and
 unique; agents must be ids on the program's current staff roster — an absent
@@ -1223,6 +1225,19 @@ models with fewer points. The total is risk + time + cost, which is the order
 for a small story; a hard one counts risk twice, and the page says so above.
 A scorecard without places looks as it did. Builds send no points. Moving a
 model by hand is another story.
+
+**Models: cut off, resting or not used** (2026-12-30, S-194). A disconnected
+model used to read only "No tries recorded", like one nobody had tried. A row
+in use now takes a line from the sources the same program reports, joined by
+the source's name: "Not reachable" with the source's reason when it is
+`unreachable`; otherwise "Resting" when it is closed, or a window of it is at
+or past its stop. A window that has already reset by the time the page is drawn
+counts for nothing, as on the payroll page, since that reading is old. A source
+nobody reported marks nothing, and a model not used keeps only "Not used". A
+marked row with no place drops "Asked first", "next" or "last", which would
+contradict the mark: the program gives a model it can't reach no place. A
+placed row keeps its place and tag.
+Payroll is unchanged: it shows such a source as closed, with its reason.
 
 **The idle-capacity alarm** (2026-12-16, S-145). Free capacity that sits idle
 raises an alarm: a source that is open and free while none of its agents holds
