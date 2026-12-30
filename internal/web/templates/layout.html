@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} · Backpack</title>
 <link rel="stylesheet" href="{{static "style.css"}}">
+<script src="{{static "times.js"}}" defer blocking="render"></script>
 {{if .Live}}<script src="{{static "live.js"}}" defer></script>{{end}}
 {{block "head" .}}{{end}}
 </head>
@@ -31,6 +32,7 @@
   </form>
   {{end}}
 </header>
+<noscript><p class="muted utc-note">Times are in UTC.</p></noscript>
 <main{{if .Live}} data-live="{{if .WS}}/w/{{.WS.Slug}}/events{{else}}/events{{end}}" data-live-kinds="{{.Live}}"{{end}}>
 {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
 {{template "content" .}}

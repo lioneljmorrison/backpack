@@ -3,7 +3,7 @@
 <section class="run run-quiet">
   <h2 class="run-now">All quiet</h2>
   <p class="run-detail">Nothing is running.</p>
-  {{with .Last}}<p class="run-last">Last finished: <a href="/w/{{.WS}}/stories/{{.ID}}">{{.ID}} {{.Title}}</a>, merged at {{.Clock}}</p>{{end}}
+  {{with .Last}}<p class="run-last">Last finished: <a href="/w/{{.WS}}/stories/{{.ID}}">{{.ID}} {{.Title}}</a>, merged at <time datetime="{{.At}}" data-time="clock">{{.Clock}}</time></p>{{end}}
 </section>
 {{end}}
 {{end}}
@@ -13,7 +13,7 @@
   <div class="run-top">
     <div class="run-what">
       <p class="run-title"><a href="/w/{{.WS}}">{{.WSName}}</a> · <a href="/w/{{.WS}}/stories/{{.ID}}">{{.ID}} {{.Title}}</a></p>
-      <h2 class="run-now">{{.Now}}{{if .Since}}{{.Join}}<span data-since="{{.Since}}">{{.Elapsed}}</span>{{end}}</h2>
+      <h2 class="run-now">{{.Now}}{{with .Until}} <time datetime="{{.At}}" data-time="clock">{{.Text}}</time>{{end}}{{if .Since}}{{.Join}}<span data-since="{{.Since}}">{{.Elapsed}}</span>{{end}}</h2>
       {{with .Detail}}<p class="run-detail">{{.}}</p>{{end}}
     </div>
     <div class="run-side">
@@ -46,10 +46,10 @@
   <ol class="run-rows" aria-label="What happened">
     {{range .Rows}}
     <li>
-      <span class="run-at">{{.At}}</span>
+      <span class="run-at">{{with .At}}<time datetime="{{.At}}" data-time="clock">{{.Text}}</time>{{end}}</span>
       <span class="run-did">{{.What}}<span class="run-who">{{.Who}}</span></span>
       <span class="run-took">{{if .Since}}<span data-since="{{.Since}}">{{.Took}}</span>{{else}}{{.Took}}{{end}}</span>
-      <span class="run-result {{.Tone}}">{{.Result}}</span>
+      <span class="run-result {{.Tone}}">{{.Result}}{{with .Heard}} <time datetime="{{.At}}" data-time="hm">{{.Text}}</time>{{end}}</span>
     </li>
     {{end}}
   </ol>

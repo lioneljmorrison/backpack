@@ -900,7 +900,7 @@ long it has been quiet shows only once it has gone quiet ("Nothing heard for
 another kind starts a new job; another agent's line ends nobody's. A finished
 agent lets go of the story at once and is free, "Waiting for the next story",
 keeping one small line: what it
-did last, on which story, how long it took and when (UTC) — or that it failed,
+did last, on which story, how long it took and when — or that it failed,
 and that the reason is on the story. A second end, as the planner sends after
 the checker has run, changes nothing but to remember a failure. The job's
 start is the first line after the last end, on a new story, or of a new stage
@@ -983,8 +983,16 @@ The panels are rendered by the server with one template, for the page and for
 the updates: the floor's feed (`/events?runs=1`) and the story's line stream
 (`…/lines?run=1`) push them as lines, changes, pauses and a program coming or
 going alter them, at most once a second, and once more when a quiet run turns
-silent or a wait's time is two minutes past. Nothing is polled; the page only counts the times up. Times of day are
-UTC.
+silent or a wait's time is two minutes past. Nothing is polled; the page only counts the times up.
+
+**Times on the pages** (2026-12-30, S-214) are on the reader's own clock. The
+server writes each in UTC inside a `<time datetime>` that carries the exact
+instant, and one script (`times.js`) rewrites it in the browser's zone as the
+page loads and as anything is added to it, keeping the form: date and time, the
+hour and minute alone, or, on a run's rows, the hour and minute with the day
+when that is not the reader's today. Without scripts the page says its times
+are UTC. Times inside text a program or a person wrote stay as written, as
+does Backpack's own stored work summary.
 
 **The floor's header** (2026-12-15, S-133). Above the desks the floor carries
 the company pulse — the lines per minute over the last minute, drawn as a

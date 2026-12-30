@@ -127,7 +127,8 @@ def main():
 
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+        # clock() below is UTC, and pages show the reader's own zone.
+        ctx = browser.new_context(viewport={"width": 1280, "height": 900}, timezone_id="UTC")
         errors = []
 
         def open_page(path, width=1280, height=900):
