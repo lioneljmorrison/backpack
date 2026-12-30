@@ -1,0 +1,49 @@
+{{define "content"}}
+<p class="muted"><a href="/">← The floor</a></p>
+<h1>Services</h1>
+{{range .Data}}
+<article class="pay-card">
+  <header class="pay-head">
+    <span class="service-health"><span class="tag{{with .Tone}} {{.}}{{end}}">{{.Health}}</span></span>
+    <strong>{{.Name}}</strong>
+    <span class="muted service-program">{{.Actor}}</span>
+    {{if .Free}}<span class="tag">free</span>{{else}}<span class="tag">paid</span>{{end}}
+  </header>
+  {{with .Reason}}<p class="muted service-reason">{{.}}</p>{{end}}
+  <p class="muted service-read">Last report <time datetime="{{.ReadAt}}">{{when .ReadAt}}</time>
+    {{- if .Connected}}{{with .ReadAgo}} · {{.}}{{end}}
+    {{- else}}. {{.Actor}} is not connected: this is its reading from {{with .ReadAgo}}{{.}}{{else}}an unknown time{{end}}.{{end}}</p>
+  {{with .Agents}}<p class="muted">Used by {{range $i, $a := .}}{{if $i}}, {{end}}{{$a}}{{end}}</p>{{end}}
+  {{if .Windows}}
+  <ul class="pay-windows">
+    {{$ago := .ReadAgo}}
+    {{range .Windows}}
+    <li class="pay-window">
+      <span class="pay-window-name">{{.Name}}</span>
+      {{if .Stale}}
+      <span class="muted">{{with $ago}}Read {{.}} — {{end}}this window has already reset</span>
+      {{else}}
+      <span class="pay-bar" role="img" aria-label="{{printf "%.0f" .Share}}% used, stop at {{printf "%.0f" .Stop}}%{{if .HasPace}}, pace {{printf "%.0f" .Pace}}%{{end}}">
+        <span class="pay-fill" style="width: {{printf "%.1f" .Share}}%"></span>
+        <span class="pay-stop" style="left: {{printf "%.1f" .Stop}}%"></span>
+        {{if .HasPace}}<span class="pay-pace" style="left: {{printf "%.1f" .Pace}}%"></span>{{end}}
+      </span>
+      <span class="muted pay-reset">resets <time datetime="{{.ResetAt}}">{{when .ResetAt}}</time></span>
+      {{end}}
+    </li>
+    {{end}}
+  </ul>
+  {{end}}
+  {{if .Refused}}
+  {{if .Asked}}<p class="refused-asked">Asked the engine to try again{{if not .Connected}}: it will when it connects{{end}}.</p>
+  {{- else}}<form method="post" action="/programs/try-source">
+    <input type="hidden" name="program" value="{{.Actor}}">
+    <input type="hidden" name="source" value="{{.Name}}">
+    <button type="submit" aria-label="Try {{.Name}} again">Try again</button>
+  </form>{{end}}
+  {{end}}
+</article>
+{{else}}
+<p class="muted">No program has reported its sources yet.</p>
+{{end}}
+{{end}}

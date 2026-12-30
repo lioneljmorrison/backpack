@@ -213,6 +213,17 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	counts.Alarms = len(raised) + len(s.idle.List()) + len(paused)
+	cards, err := s.serviceCards(now)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	attention := 0
+	for _, c := range cards {
+		if c.needsAttention() {
+			attention++
+		}
+	}
 	// The company-wide conversation, as the panel shows it. A read that
 	// refuses leaves the panel empty: the page never fails because of the
 	// chat.
@@ -241,7 +252,7 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 		Title:    "The floor",
 		NavFloor: true,
 		Data: floorData{
-			Paused: paused, Desks: dsk, Head: counts, Chat: chat, Runs: runs,
+			Paused: paused, Desks: dsk, Attention: attention, Head: counts, Chat: chat, Runs: runs,
 			ChatWaiting: s.chatWaiting(chat), Waiting: waiting,
 			WaitingJSON: waitingJSON, ChatJSON: chatJSON, DesksJSON: desksJSON,
 		},
@@ -256,6 +267,8 @@ type floorData struct {
 	Paused []pausedProgram
 	Desks  []desk
 	Head   headerCounts
+	// Attention is how many services need the person or can't be reached.
+	Attention int
 	// Chat is the company-wide conversation, oldest first, as the panel
 	// shows it. ChatJSON is the same conversation for the panel's open
 	// re-read, as JSON safe to place in the page's script tag.

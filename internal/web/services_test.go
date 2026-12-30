@@ -11,10 +11,10 @@ import (
 	"github.com/lioneljmorrison/backpack/internal/falkor/falkortest"
 )
 
-// The payroll page (S-144) is a card per source a program reports: its
-// state and reason, whether it is free, the agents that use it, and one bar
-// per window — the share used, the stop and the pace marks — grouped per
-// program with the time its readings were read. A reading whose window has
+// The Services page (S-144, S-206) is a card per source a program reports: its
+// health and reason, whether it is free, the agents that use it, and one bar
+// per window — the share used, the stop and the pace marks — with its
+// program and the time that program's readings were read. A reading whose window has
 // already reset shows its age instead of a bar a capped pace would mislead.
 
 // payrollSite serves the pages over an empty board, holding the connection
@@ -47,7 +47,7 @@ func readAt(t *testing.T, db *falkordb.FalkorDB, prefix, actor, at string) {
 	}
 }
 
-func TestThePayrollPageShowsACardPerSource(t *testing.T) {
+func TestTheServicesPageShowsACardPerSource(t *testing.T) {
 	h, b, _, _ := payrollSite(t)
 	setSources(t, b.SetSources("prog", []board.Source{{
 		Name: "Main account", State: "open", Reason: "In use", Free: true,
@@ -58,8 +58,8 @@ func TestThePayrollPageShowsACardPerSource(t *testing.T) {
 		}},
 	}}))
 
-	wantPage(t, getAt(h, "/payroll", time.Date(2026, 12, 16, 11, 0, 0, 0, time.UTC)),
-		"Main account", "open", "In use", "free",
+	wantPage(t, getAt(h, "/services", time.Date(2026, 12, 16, 11, 0, 0, 0, time.UTC)),
+		"Main account", "Last read", "In use", "free",
 		"a1", "a2",
 		"5-hour window",
 		// The bar: the share used filled, the stop mark at its place.
@@ -79,7 +79,7 @@ func TestPaceIsTheShareOfTheWindowAlreadyGone(t *testing.T) {
 	}}))
 
 	// The window runs 10:00–12:00; at 11:00 half of it is gone.
-	page := getAt(h, "/payroll", time.Date(2026, 12, 16, 11, 0, 0, 0, time.UTC)).Body.String()
+	page := getAt(h, "/services", time.Date(2026, 12, 16, 11, 0, 0, 0, time.UTC)).Body.String()
 	if !strings.Contains(page, `left: 50.0%`) {
 		t.Errorf("the pace mark is not at half the window: %s", page)
 	}
@@ -116,7 +116,7 @@ func TestAStaleReadingIsShownWithItsAge(t *testing.T) {
 	readAt(t, db, prefix, "prog", "2026-12-16T09:00:00Z")
 
 	// At 12:00 the window has reset and the reading is 3 hours old.
-	page := getAt(h, "/payroll", time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)).Body.String()
+	page := getAt(h, "/services", time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)).Body.String()
 	if !strings.Contains(page, "Read 3h ago") || !strings.Contains(page, "already reset") {
 		t.Errorf("the stale reading does not show its age: %s", page)
 	}
@@ -126,43 +126,50 @@ func TestAStaleReadingIsShownWithItsAge(t *testing.T) {
 	}
 }
 
-func TestThePayrollPageGroupsByProgramAndSaysWhenItWasRead(t *testing.T) {
+func TestEachCardNamesItsProgramAndSaysWhenItWasRead(t *testing.T) {
 	h, b, db, prefix := payrollSite(t)
 	setSources(t, b.SetSources("beta", []board.Source{{Name: "Beta source", State: "open"}}))
 	setSources(t, b.SetSources("alpha", []board.Source{{Name: "Alpha source", State: "open"}}))
 	readAt(t, db, prefix, "alpha", "2026-12-16T09:30:00Z")
 
-	page := getAt(h, "/payroll", time.Date(2026, 12, 16, 11, 0, 0, 0, time.UTC)).Body.String()
+	page := getAt(h, "/services", time.Date(2026, 12, 16, 11, 0, 0, 0, time.UTC)).Body.String()
 	if !strings.Contains(page, "alpha") || !strings.Contains(page, "beta") {
-		t.Errorf("a program's group is missing: %s", page)
+		t.Errorf("a program's card is missing: %s", page)
 	}
 	if !before(page, "alpha", "beta") {
-		t.Error("the groups are not in a stable order")
+		t.Error("the cards are not in a stable order")
 	}
 	if !strings.Contains(page, "2026-12-16 09:30") {
 		t.Errorf("the time alpha's readings were read is not shown: %s", page)
 	}
 }
 
-func TestThePayrollPageSaysSoWhenNothingIsReported(t *testing.T) {
+func TestTheServicesPageSaysSoWhenNothingIsReported(t *testing.T) {
 	h, b, _, _ := payrollSite(t)
-	if page := getAt(h, "/payroll", time.Now()).Body.String(); !strings.Contains(page, "No program has reported") {
-		t.Errorf("an empty payroll page does not say so: %s", page)
+	if page := getAt(h, "/services", time.Now()).Body.String(); !strings.Contains(page, "No program has reported") {
+		t.Errorf("an empty services page does not say so: %s", page)
 	}
 	// A program that reported an empty list is kept on the board, but the
 	// page has nothing to show it.
 	setSources(t, b.SetSources("prog", []board.Source{}))
-	if page := getAt(h, "/payroll", time.Now()).Body.String(); !strings.Contains(page, "No program has reported") {
-		t.Errorf("a payroll page with only empty readings does not say so: %s", page)
+	if page := getAt(h, "/services", time.Now()).Body.String(); !strings.Contains(page, "No program has reported") {
+		t.Errorf("a services page with only empty readings does not say so: %s", page)
 	}
 }
 
-// The floor leads to the payroll page, as the waiting count leads to the
+// The floor leads to the Services page, as the waiting count leads to the
 // desk.
-func TestTheFloorLeadsToThePayrollPage(t *testing.T) {
+func TestTheFloorLeadsToTheServicesPage(t *testing.T) {
 	h, _ := withDemo(t)
 	page := get(h, "/", "bp_good").Body.String()
-	if !strings.Contains(page, `href="/payroll"`) {
-		t.Errorf("the floor does not lead to the payroll page: %s", page)
+	wantAll(t, page, `href="/services">services</a>`)
+	wantNone(t, page, "payroll", "attention")
+}
+
+func TestTheOldAddressGoesToTheNewOne(t *testing.T) {
+	h, _, _, _ := payrollSite(t)
+	w := get(h, "/payroll", "bp_good")
+	if w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != "/services" {
+		t.Errorf("status %d to %q", w.Code, w.Header().Get("Location"))
 	}
 }

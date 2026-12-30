@@ -7,7 +7,7 @@
   <span class="stat" data-stat="at-work"><strong class="n-at">{{.Head.AtWork}}</strong> at work</span>
   <a class="stat" data-stat="waiting" href="/desk"><strong class="n-wait">{{.Head.Waiting}}</strong> waiting for your approval</a>
   <span class="stat" data-stat="alarms"><strong class="n-alarm">{{.Head.Alarms}}</strong> alarms</span>
-  <a class="stat" href="/payroll">payroll</a>
+  <a class="stat" href="/services">services{{with .Attention}} <span class="tag warn">{{.}} {{if eq . 1}}needs{{else}}need{{end}} attention</span>{{end}}</a>
   <a class="stat" href="/models">models</a>
 </div>
 <button class="chat-toggle" data-chat-toggle aria-label="Ask the company">Ask<span class="chat-badge" data-chat-badge hidden>0</span></button>

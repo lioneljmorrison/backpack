@@ -32,5 +32,5 @@ func (s *site) tryAgain(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *site) trySource(w http.ResponseWriter, r *http.Request) {
-	s.done(w, r, "/models", s.board.TrySource(r.PostFormValue("program"), r.PostFormValue("source")))
+	s.done(w, r, "/services", s.board.TrySource(r.PostFormValue("program"), r.PostFormValue("source")))
 }

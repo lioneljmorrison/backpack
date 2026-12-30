@@ -1190,7 +1190,8 @@ refill publishes nothing to anyone; alarms are not in the list; an event
 from a workspace the connection does not know rides with its slug until the
 connection reconnects.
 
-**Payroll: a card per source** (2026-12-16, S-144). `/payroll` shows the
+**Payroll: a card per source** (2026-12-16, S-144; now Services, see S-206
+below). `/payroll` showed the
 readings the programs report (S-143), so the owner can see them: a card per
 source, grouped per program with the time the board read its readings. A
 card carries the source's state and one-line reason, whether it is free or
@@ -1207,7 +1208,7 @@ page says so. It is linked from the floor's header and carries a way back to
 the floor; one navigation on every page is S-146's.
 
 **Models: a block per job** (2026-12-29, S-190). `/models`, linked from the
-floor beside "payroll", shows the scorecards programs send, so the owner can
+floor beside "payroll" (now "services"), shows the scorecards programs send, so the owner can
 see how each model has done at each job. The jobs come in a fixed order
 (write tests, check tests, build, find defects, decide, rescue, write a
 question), then any other under its own name. A row carries when the model is
@@ -1246,7 +1247,7 @@ nobody reported marks nothing, and a model not used keeps only "Not used". A
 marked row with no place drops "Asked first", "next" or "last", which would
 contradict the mark: the program gives a model it can't reach no place. A
 placed row keeps its place and tag.
-Payroll is unchanged: it shows such a source as closed, with its reason.
+The Services page (then Payroll) marks a source by the same rule (S-206).
 
 **A service that refuses the engine** (2026-12-30, S-203). A spent allowance
 fixes itself; a refusal needs a person. When a source becomes `refused`, one
@@ -1255,16 +1256,16 @@ key or usage policy, and gives the reason. The write that replaces the list
 also returns the list it replaced, so the lists that follow, sent about every
 minute, say nothing, after a restart too. When the source is sent as not
 refused, or left out, the message is edited to show it cleared, unless Backpack
-restarted since it was sent; a later refusal is a new message. It goes to Telegram and the Models page only, not to the
+restarted since it was sent; a later refusal is a new message. It goes to Telegram and the Services and Models pages only, not to the
 floor's alarm count. With Telegram off or failing, the page shows the mark and
 the request succeeds. A message not yet delivered when Backpack stops is lost.
 
 **Try again for a refused service** (2026-12-30, S-204). Only the person knows
-the cause is fixed. The Models page lists each program's refused sources once,
-above the jobs, each with **Try again**: one source usually serves models in
-several jobs, and a refused source with no model in use has no row to carry a
-button. Like a paused program's, it is a web action only: it takes a signed-in
-browser session, a bearer token is turned away, and no API route or MCP tool
+the cause is fixed. The source's card on the Services page carries **Try
+again** (it was first a "Refused services" list on the Models page; S-206 moved
+it): one source usually serves models in several jobs, and a refused source
+with no model in use has no row to carry a button. Like a paused program's, it
+is a web action only: it takes a signed-in browser session, a bearer token is turned away, and no API route or MCP tool
 does it. A second press, and a press for a source that is not
 refused or not known, change nothing and say so.
 
@@ -1292,6 +1293,22 @@ nothing more, so a lost request is covered by the next minute's list. Backpack
 settles and reads the replaced requests in the query that replaces the list.
 Both halves of a change are needed: a Backpack without this story refuses a
 list carrying `tried` as an unknown field.
+
+**Payroll becomes Services** (2026-12-30, S-206). The person wants one place
+to see whether each subscription and service is healthy. `/payroll` is now
+`/services` and redirects there, and the floor's link says how many are "Needs
+you" or "Not reachable", counted as the floor is loaded. The cards are one list
+ordered by health (Needs you, Not reachable, Allowance used up, Closed,
+Working, On standby, Not checked yet), then name, then program: grouped per
+program, one program's "Needs you" could sit below another's "Working". The
+first four marks come from one rule shared with the Models page. "Working" is
+only said of an open source whose program is connected now; otherwise the card
+says "Last read" with the age. The engine sends `standby` both for a source it
+has not read and for a paid emergency source that is off, told apart only by
+the reason text: "no reading yet" is "Not checked yet", any other is "On
+standby", which is not counted. The time a card gives is the program's last
+report, the only time sent; there is none per source. Pausing and editing
+services are later stories.
 
 **The idle-capacity alarm** (2026-12-16, S-145). Free capacity that sits idle
 raises an alarm: a source that is open and free while none of its agents holds

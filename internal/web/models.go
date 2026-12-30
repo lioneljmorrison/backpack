@@ -14,7 +14,7 @@ import (
 
 // The models page (S-190) is the scorecard each program sends: a block per
 // job, a row per service and model. The ones in use come first, in the order
-// they are asked, and the rest are folded away. Like the payroll page it
+// they are asked, and the rest are folded away. Like the Services page it
 // watches nothing: a reload shows the latest list.
 
 // modelJobNames is each job the page knows, in the order it shows them. A job
@@ -118,24 +118,36 @@ func modelRow(s board.Score) modelsRow {
 	return r
 }
 
-// markAway says on a row why its model can't be asked: its service refused
-// the program and a person is needed, its source can't be reached, a window that is still running is at its stop, or the source is
-// closed for another reason, in its own words. A marked row with no place also
-// stops saying when it is asked, which would contradict it.
-func (r *modelsRow) markAway(src board.Source, now time.Time) {
+// awayMark says why a source can't be asked now, and the colour of saying so:
+// its service refused the program and a person is needed, it can't be reached,
+// a window that is still running is at its stop, or it is closed for another
+// cause. It is empty when nothing says so. The Models and Services pages both
+// mark a source by it, so they cannot disagree.
+func awayMark(src board.Source, now time.Time) (mark, tone string) {
 	atStop := func(w board.SourceWindow) bool {
 		_, _, reset := windowPace(w, now)
 		return !reset && w.Share >= w.Stop
 	}
 	switch {
 	case src.Refused:
-		r.Away, r.AwayTone, r.AwayReason = "Needs you", "warn", src.Reason
+		return "Needs you", "warn"
 	case src.Unreachable:
-		r.Away, r.AwayTone, r.AwayReason = "Not reachable", "warn", src.Reason
+		return "Not reachable", "warn"
 	case slices.ContainsFunc(src.Windows, atStop):
-		r.Away = "Allowance used up"
+		return "Allowance used up", ""
 	case src.State == "closed":
-		r.Away, r.AwayReason = "Closed", src.Reason
+		return "Closed", ""
+	}
+	return "", ""
+}
+
+// markAway says on a row why its model can't be asked, with the source's own
+// words unless its allowance says it all. A marked row with no place also
+// stops saying when it is asked, which would contradict it.
+func (r *modelsRow) markAway(src board.Source, now time.Time) {
+	r.Away, r.AwayTone = awayMark(src, now)
+	if r.Away != "" && r.Away != "Allowance used up" {
+		r.AwayReason = src.Reason
 	}
 	if r.Away != "" && r.Place == nil {
 		r.When, r.Tone = "", ""
@@ -215,21 +227,11 @@ func modelJobBlocks(scores []board.Score) []modelsJob {
 	return jobs
 }
 
-// modelsData is the models page: the sources that need a person, the
-// programs' scorecards, and whether any of them says where a model comes.
+// modelsData is the models page: the programs' scorecards, and whether any of
+// them says where a model comes.
 type modelsData struct {
-	Refused  []refusedSource
 	Placed   bool
 	Programs []modelsProgram
-}
-
-// refusedSource is a source whose service turned its program away: one Try
-// again, however many jobs its models do.
-type refusedSource struct {
-	Actor, Source, Reason string
-	// Asked says a person's request waits for the program, and Connected
-	// whether the program is there to hear it.
-	Asked, Connected bool
 }
 
 // models renders the models page: each program's scorecard, with what its
@@ -245,23 +247,14 @@ func (s *site) models(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	// The board's order is unspecified; the actor keeps the page stable.
-	slices.SortFunc(reported, func(a, b board.ProgramSources) int { return cmp.Compare(a.Actor, b.Actor) })
-	var refused []refusedSource
 	sources := make(map[string][]board.Source, len(reported))
 	for _, p := range reported {
 		sources[p.Actor] = p.Sources
-		for _, src := range p.Sources {
-			if src.Refused {
-				refused = append(refused, refusedSource{Actor: p.Actor, Source: src.Name, Reason: src.Reason,
-					Asked: slices.Contains(p.Asked, src.Name), Connected: s.programs != nil && s.programs.Connected(p.Actor)})
-			}
-		}
 	}
 	// The board's order is unspecified; the actor keeps the page stable.
 	slices.SortFunc(list, func(a, b board.ProgramScorecard) int { return cmp.Compare(a.Actor, b.Actor) })
 	now := deskNow(r)
-	data := modelsData{Refused: refused, Programs: make([]modelsProgram, 0, len(list))}
+	data := modelsData{Programs: make([]modelsProgram, 0, len(list))}
 	for _, p := range list {
 		if len(p.Scores) == 0 {
 			continue

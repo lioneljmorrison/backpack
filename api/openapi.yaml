@@ -3248,8 +3248,8 @@ components:
           description: >-
             Optional, and false when absent: the program can't get to the
             source at all. True only with state closed; true with any other
-            state is refused (400), naming the field. The Models page marks the
-            source's models "Not reachable".
+            state is refused (400), naming the field. The Services and Models
+            pages mark the source and its models "Not reachable".
           example: false
         refused:
           type: boolean
@@ -3257,8 +3257,8 @@ components:
             Optional, and false when absent: the service turned the program
             away (signed out, key rejected, use not allowed) and a person is
             needed. True only with state closed and never with unreachable;
-            otherwise refused (400), naming the field. The Models page marks
-            the source's models "Needs you", and when a source becomes refused
+            otherwise refused (400), naming the field. The Services and Models
+            pages mark the source and its models "Needs you", and when a source becomes refused
             one Telegram message, if set up, names it and the reason. The
             known secret shapes are cut from a refused source's reason before
             it is kept, and it is held to 2000 characters.

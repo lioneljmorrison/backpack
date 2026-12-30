@@ -270,34 +270,45 @@ alarms, which update live too. The waiting count links to the desk
 the same buttons and free text as a story's page — every phase holding
 proposed stories, and every proposed story in no phase, oldest first,
 updating live from the company feed.
-A payroll link in the header leads to `/payroll`: a card per source a
-program reports, grouped per program with the time its readings were
-read — its state and reason, whether it is free or paid, the agents that
-use it, and a bar per window with the share used, the stop and the pace
-(the share of the window already gone). A window that has already reset
-shows the reading's age instead of a bar that could mislead. The page
-reloads for the latest readings; they change only when a program sends
-them.
+A services link in the header leads to `/services` (`/payroll`, its old
+address, goes there), and says how many services need attention when any do:
+those marked "Needs you" or "Not reachable", as counted when the page was
+loaded. The page is one card per source each program reports, with its health
+in words and colour: "Needs you", "Not reachable", "Allowance used up",
+"Closed", "Working", "On standby" or "Not checked yet" (no reading yet). Those
+that need you come first, then by name, each naming its program. "Working"
+means the source is reported open and its program is connected now; if the
+program is not connected an open source says "Last read" with the age instead,
+and every card says how old its reading is. A card also has the source's
+reason, when the program last reported (one time for all its sources), free or
+paid, the agents that use it, and a bar per window with the share used, the
+stop, the pace (the share of the window already gone) and when it resets. A
+window that has already reset shows the reading's age instead of a bar that
+could mislead. The page reloads for the latest readings; they change only when
+a program sends them.
+
+A source marked "Needs you" is one the program reports the service turned away
+(`refused` in `PUT /v1/programs/sources`: signed out, key rejected, use not
+allowed). With Telegram set up, one message then names the program's source and
+the reason; it is not repeated while the source stays refused, and the
+key-shaped text in the reason is cut before it is kept. Once the cause is
+fixed, press **Try again** on its card (one button a service, however many jobs
+its models do). The card says the engine was asked until the engine reports
+back: the service is either no longer refused, or "Needs you" again with the
+button and one new message. The request is kept until then, so an engine that
+is not running gets it when it connects. It needs an engine that answers it
+(see `try_sources` in `api/openapi.yaml`).
+
 A models link beside it leads to `/models`: a block per job showing how each
 model from each service has done — when it is asked (first, next or last), a
 bar for its last 10 tries, the average time and the tries in all. Models not
 used now are folded away. A model in use says "Needs you", with the source's
-reason, when the program reports that the service turned it away (`refused` in
-`PUT /v1/programs/sources`: signed out, key rejected, use not allowed). With
-Telegram set up, one message then names the program's source and the reason;
-it is not repeated while the source stays refused, and the key-shaped text in
-the reason is cut before it is kept. Once the cause is fixed, press **Try
-again** beside the service under "Refused services" at the top of the page (one
-button a service, however many jobs its models do). The page says the engine
-was asked until the engine reports back: the service is either no longer
-refused, or "Needs you" again with the button and one new message. The request
-is kept until then, so an engine that is not running gets it when it connects.
-It needs an engine that answers it (see `try_sources` in
-`api/openapi.yaml`). It says "Not reachable", with the
-source's reason, when the program reports it can't get to the model's source
-(`unreachable` in `PUT /v1/programs/sources`); "Allowance used up" when a
-window of that source is at its stop; and "Closed", with the source's reason,
-when it is closed for another cause. Such a row with no place says nothing of
+reason, when the program reports that the service turned it away, and the line
+leads to the Services page. It says "Not reachable", with the source's reason,
+when the program reports it can't get to the model's source (`unreachable` in
+`PUT /v1/programs/sources`); "Allowance used up" when a window of that source
+is at its stop; and "Closed", with the source's reason, when it is closed for
+another cause. Such a row with no place says nothing of
 when it is asked. "Usable" means the answer could be read, not that
 it was right. Where a program also sends its order, the models come in it, each
 with its place, the reason and its points for risk, time and cost (fewest goes
