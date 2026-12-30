@@ -1,0 +1,37 @@
+{{define "content"}}
+<p class="muted"><a href="/">← The floor</a></p>
+<h1>Models</h1>
+<p class="muted">How each model has done at each job, from its last 10 tries. “Usable” means the answer could be read, not that it was right. Among models marked the same, free ones are asked first, then whoever has the most allowance to spare. A model never checks its own work.</p>
+{{range .Data}}
+{{range .Jobs}}
+<section class="score-job">
+  <h2>{{.Name}}</h2>
+  {{if .Builds}}<p class="muted">Builders are chosen by how often their builds pass review first time.</p>{{end}}
+  {{with .Used}}<ul class="score-list">{{range .}}{{template "score-row" .}}{{end}}</ul>{{end}}
+  {{with .Unused}}
+  <details>
+    <summary class="muted">Tried before, not used now ({{len .}})</summary>
+    <ul class="score-list">{{range .}}{{template "score-row" .}}{{end}}</ul>
+  </details>
+  {{end}}
+</section>
+{{end}}
+<p class="muted score-sent">{{.Actor}} · sent <time datetime="{{.SentAt}}">{{when .SentAt}}</time>{{with .SentAgo}} · {{.}}{{end}}</p>
+{{else}}
+<p class="muted">No program has sent its scorecard yet.</p>
+{{end}}
+{{end}}
+
+{{define "score-row"}}
+<li class="score-row">
+  <span class="score-when{{if .When}} tag{{with .Tone}} {{.}}{{end}}{{end}}">{{.When}}</span>
+  <span class="score-model"><strong title="{{.Model}}">{{.Short}}</strong> <span class="muted">{{.Source}}</span></span>
+  <span class="score-hit">
+    {{if .RecentTries}}
+    <span class="score-bar{{if .Poor}} poor{{end}}" role="img" aria-label="{{.RecentUsable}} of the last {{.RecentTries}} usable"><span style="width: {{printf "%.0f" .Percent}}%"></span></span>
+    <span class="score-n">{{.RecentUsable}} of last {{.RecentTries}}</span>
+    {{else if not .Tries}}<span class="score-n muted">No tries recorded</span>{{end}}
+  </span>
+  <span class="score-rest muted">{{if .Tries}}{{with .Average}}{{.}} on average · {{end}}{{.Tries}} {{if eq .Tries 1}}try{{else}}tries{{end}} in all{{end}}</span>
+</li>
+{{end}}

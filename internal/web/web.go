@@ -84,6 +84,7 @@ func New(lookup auth.LookupFunc, b *board.Board, x *search.Index, hub *live.Hub,
 	signedIn.HandleFunc("GET /{$}", s.floor)
 	signedIn.HandleFunc("GET /desk", s.desk)
 	signedIn.HandleFunc("GET /payroll", s.payroll)
+	signedIn.HandleFunc("GET /models", s.models)
 	signedIn.HandleFunc("GET /workspaces", s.workspaces)
 	signedIn.HandleFunc("GET /activity", s.activity)
 	signedIn.HandleFunc("GET /events", s.companyFeed)
@@ -101,7 +102,7 @@ func New(lookup auth.LookupFunc, b *board.Board, x *search.Index, hub *live.Hub,
 }
 
 func parse(a *assets) map[string]*template.Template {
-	names := []string{"signin", "floor", "desk", "payroll", "workspaces", "activity", "board", "story", "phases", "phase", "releases", "release", "ideas", "search", "newstory"}
+	names := []string{"signin", "floor", "desk", "payroll", "models", "workspaces", "activity", "board", "story", "phases", "phase", "releases", "release", "ideas", "search", "newstory"}
 	pages := make(map[string]*template.Template, len(names))
 	for _, name := range names {
 		pages[name] = template.Must(template.New("").Funcs(funcs).Funcs(template.FuncMap{"static": a.url}).ParseFS(files, "templates/layout.html", "templates/attachments.html", "templates/run.html", "templates/"+name+".html"))
