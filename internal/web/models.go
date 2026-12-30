@@ -119,7 +119,8 @@ func modelRow(s board.Score) modelsRow {
 }
 
 // markAway says on a row whose source can't be reached, or can't be asked yet:
-// it is closed, or a window that is still running is at its stop.
+// it is closed, or a window that is still running is at its stop. A marked row
+// with no place also stops saying when it is asked, which would contradict it.
 func (r *modelsRow) markAway(src board.Source, now time.Time) {
 	atStop := func(w board.SourceWindow) bool {
 		_, _, reset := windowPace(w, now)
@@ -130,6 +131,9 @@ func (r *modelsRow) markAway(src board.Source, now time.Time) {
 		r.Away, r.AwayTone, r.AwayReason = "Not reachable", "warn", src.Reason
 	case src.State == "closed" || slices.ContainsFunc(src.Windows, atStop):
 		r.Away = "Resting"
+	}
+	if r.Away != "" && r.Place == nil {
+		r.When, r.Tone = "", ""
 	}
 }
 

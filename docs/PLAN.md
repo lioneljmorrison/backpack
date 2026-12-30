@@ -1224,7 +1224,10 @@ the source's name: "Not reachable" with the source's reason when it is
 `unreachable`; otherwise "Resting" when it is closed, or a window of it is at
 or past its stop. A window that has already reset by the time the page is drawn
 counts for nothing, as on the payroll page, since that reading is old. A source
-nobody reported marks nothing, and a model not used keeps only "Not used".
+nobody reported marks nothing, and a model not used keeps only "Not used". A
+marked row with no place drops "Asked first", "next" or "last", which would
+contradict the mark: the program gives a model it can't reach no place. A
+placed row keeps its place and tag.
 Payroll is unchanged: it shows such a source as closed, with its reason.
 
 **The idle-capacity alarm** (2026-12-16, S-145). Free capacity that sits idle

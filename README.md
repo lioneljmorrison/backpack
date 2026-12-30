@@ -284,7 +284,8 @@ bar for its last 10 tries, the average time and the tries in all. Models not
 used now are folded away. A model in use says "Not reachable", with the
 source's reason, when the program reports it can't get to the model's source
 (`unreachable` in `PUT /v1/programs/sources`), and "Resting" when that source
-is closed or at a stop. "Usable" means the answer could be read, not that
+is closed or at a stop. Such a row with no place says nothing of when it is
+asked. "Usable" means the answer could be read, not that
 it was right. Where a program also sends its order, the models come in it, each
 with its place, the reason and its points for risk, time and cost (fewest goes
 first, for a small story). A program sends the list with `PUT /v1/programs/scorecard`, and

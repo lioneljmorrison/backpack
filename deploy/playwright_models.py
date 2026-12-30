@@ -264,6 +264,14 @@ def check_away(page, width):
     spent = used[("Check tests", "model-spent")]
     if "#1" not in spent["label"] or "Gets a turn" not in spent["label"] or not spent["note"]:
         fail("%d px: the mark took the place, tag or note away: %r" % (width, spent))
+    # With no place, a marked row does not also say when it is asked.
+    for key, label in ((("Write tests", "model-shut"), ""), (("Write tests", "model-fine"), "Asked first"),
+                       (("Write tests", "model-unreported"), "Asked next")):
+        if used[key]["label"] != label:
+            fail("%d px: %s is labelled %r, want %r" % (width, key[1], used[key]["label"], label))
+    xs = {round(r["model"]["x"]) for r in rows}
+    if len(xs) != 1:
+        fail("%d px: the model column starts at %s" % (width, sorted(xs)))
     old = [r for r in rows if r["folded"]]
     if [(r["name"], r["label"], r["away"]) for r in old] != [("model-old", "Not used", None)]:
         fail("%d px: the folded row paints %r" % (width, old))

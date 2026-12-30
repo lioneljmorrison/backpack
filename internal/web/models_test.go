@@ -333,7 +333,7 @@ func TestAModelThatCantBeReachedSaysSoWithTheReason(t *testing.T) {
 		untried("decide", "s", "m", "ok"))
 	wantAll(t, page,
 		`<span class="score-away">`+notReachable+` <span class="muted">The &lt;b&gt;box&lt;/b&gt; is off.</span></span>`,
-		"No tries recorded", "Asked first")
+		"No tries recorded")
 	wantNone(t, page, "Resting", "<b>box")
 
 	silent := modelsPageWith(t, []board.Source{cutOff("s", "")}, tried("decide", "s", "m"))
@@ -377,6 +377,24 @@ func TestOnlyARowsOwnSourceMarksIt(t *testing.T) {
 	w := getAt(h, "/models", modelsAt)
 	wantPage(t, w)
 	wantNone(t, w.Body.String(), "Not reachable", "Resting", "score-away", "not this")
+}
+
+// A row with no place that can't be asked does not also say when it is asked.
+func TestAMarkedRowWithNoPlaceDoesNotSayWhenItIsAsked(t *testing.T) {
+	for _, group := range []string{"ok", "unproven", "unreliable"} {
+		s := tried("decide", "s", "m")
+		s.Group = group
+		for _, source := range []board.Source{cutOff("s", "gone"), sentSource("s", "closed", "")} {
+			page := modelsPageWith(t, []board.Source{source}, s)
+			wantAll(t, page, `<span class="score-when"></span>`, "score-away")
+			wantNone(t, page, "Asked first", "Asked next", "Asked last")
+		}
+	}
+	// A placed row keeps its place and its tag.
+	placed := withPlace(tried("decide", "s", "m"), 1, 1, 1, 0, "")
+	placed.Group = "unreliable"
+	wantAll(t, modelsPageWith(t, []board.Source{cutOff("s", "gone")}, placed),
+		`<span class="score-place">#1</span> <span class="tag bad">Asked last</span>`, notReachable)
 }
 
 func TestAModelNotUsedIsNotMarkedAsWell(t *testing.T) {
