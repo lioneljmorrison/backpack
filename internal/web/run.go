@@ -30,19 +30,20 @@ var runStepNames = []string{"Plan", "Check tests", "Build", "Review", "Pull requ
 
 // jobPast is each job as a finished attempt's row says it.
 var jobPast = map[string]string{
-	"planning the story":             "Planned the story",
-	"writing the tests":              "Wrote the tests",
-	"writing and checking the tests": "Wrote and checked the tests",
-	"checking the tests":             "Checked the tests",
-	"building the change":            "Built the change",
-	"running the checks":             "Ran the checks",
-	"reviewing the build":            "Reviewed the build",
-	"publishing the pull request":    "Published the pull request",
-	"arranging the merge":            "Arranged the merge",
-	"looking for defects":            "Looked for defects",
-	"deciding a question":            "Decided a question",
-	"writing a question":             "Wrote a question",
-	"working out a rescue":           "Worked out a rescue",
+	"planning the story":              "Planned the story",
+	"sending the task to the builder": "Sent the task to the builder",
+	"writing the tests":               "Wrote the tests",
+	"writing and checking the tests":  "Wrote and checked the tests",
+	"checking the tests":              "Checked the tests",
+	"building the change":             "Built the change",
+	"running the checks":              "Ran the checks",
+	"reviewing the build":             "Reviewed the build",
+	"publishing the pull request":     "Published the pull request",
+	"arranging the merge":             "Arranged the merge",
+	"looking for defects":             "Looked for defects",
+	"deciding a question":             "Decided a question",
+	"writing a question":              "Wrote a question",
+	"working out a rescue":            "Worked out a rescue",
 }
 
 // runView is what the run template is given.

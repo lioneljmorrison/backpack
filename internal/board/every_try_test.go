@@ -19,18 +19,18 @@ var firstTry = []string{
 	"checker|step|claude is running the check_tests job on m2",
 	"checker|result|Checked the tests in 2 min with m2",
 	"checker|result|Planning the story, try 1 finished",
-	"checker|failure|Planning the story, try 1 failed: the task could not be delivered",
+	"checker|failure|Planning the story, try 1 failed: send-task could not deliver or prove the task after 3 tries; the checked folder is kept for the next try",
 }
 
 var sendRetries = []string{
 	"planner|stage|plan:2 Planning the story, try 2",
 	onlySend,
 	"checker|result|Planning the story, try 2 finished",
-	"checker|failure|Planning the story, try 2 failed: the task could not be delivered",
+	"checker|failure|Planning the story, try 2 failed: send-task could not deliver or prove the task after 3 tries; the checked folder is kept for the next try",
 	"planner|stage|plan:3 Planning the story, try 3",
 	onlySend,
 	"checker|result|Planning the story, try 3 finished",
-	"checker|failure|Planning the story, try 3 failed: the task could not be delivered",
+	"checker|failure|Planning the story, try 3 failed: send-task could not deliver or prove the task after 3 tries; the checked folder is kept for the next try",
 }
 
 var sendsAtLast = []string{
@@ -51,7 +51,7 @@ func joined(parts ...[]string) []string {
 var firstTryRows = []string{
 	"planner: writing the tests #1 m1 done",
 	"checker: checking the tests #1 m2 done",
-	"planner: planning the story #1  failed",
+	"planner: sending the task to the builder #1  failed",
 }
 
 // Every try is one row, with its own ending: a check that passed is done, a
@@ -60,9 +60,9 @@ var firstTryRows = []string{
 func TestEveryTryIsOneRowWithItsEnding(t *testing.T) {
 	h := WalkRun(runLines(joined(firstTry, sendRetries, sendsAtLast)...), true)
 	wantRows(t, h, append(append([]string{}, firstTryRows...),
-		"planner: planning the story #2  failed",
-		"planner: planning the story #3  failed",
-		"planner: planning the story #4  done")...)
+		"planner: sending the task to the builder #2  failed",
+		"planner: sending the task to the builder #3  failed",
+		"planner: sending the task to the builder #4  done")...)
 	for i, try := range []string{"1", "2", "3"} {
 		if r := h.Attempts[i+2].Reason; !strings.HasPrefix(r, "Planning the story, try "+try+" failed: ") {
 			t.Errorf("try %s: reason %q", try, r)
@@ -132,7 +132,7 @@ func TestASendSaidAsAStepIsOneRow(t *testing.T) {
 		{sendRetries[0], onlySend, sending, failed},
 	} {
 		h := WalkRun(runLines(joined(firstTry, more)...), true)
-		wantRows(t, h, append(append([]string{}, firstTryRows...), "planner: planning the story #2  failed")...)
+		wantRows(t, h, append(append([]string{}, firstTryRows...), "planner: sending the task to the builder #2  failed")...)
 		if h.Step != 1 {
 			t.Errorf("%v: step %d, want 1", more, h.Step)
 		}
@@ -147,7 +147,7 @@ func TestALaterStageFailureIsNotHiddenByAnEarlierOne(t *testing.T) {
 			"planner|stage|plan:" + n + " Planning the story, try " + n,
 			"planner|step|claude is running the write_tests job on m1",
 			"planner|result|Wrote the tests in 2 min with m1",
-			"checker|failure|the task could not be delivered",
+			"checker|failure|send-task could not deliver or prove the task after 3 tries; the checked folder is kept for the next try",
 		}
 	}
 	h := WalkRun(runLines(joined(firstTry, try("2"), try("3"))...), true)
@@ -216,7 +216,7 @@ func TestAFirstSendSaidAsAStepIsOneRow(t *testing.T) {
 		} {
 			lines := joined(firstTry[:5], []string{sending, beat}, end.lines)
 			wantRows(t, WalkRun(runLines(lines...), true),
-				append(append([]string{}, passed...), "planner: planning the story #1  "+end.outcome)...)
+				append(append([]string{}, passed...), "planner: sending the task to the builder #1  "+end.outcome)...)
 		}
 	}
 }
@@ -224,5 +224,56 @@ func TestAFirstSendSaidAsAStepIsOneRow(t *testing.T) {
 // A first send that is interrupted leaves the check that passed as done.
 func TestAnInterruptedFirstSendLeavesTheCheckDone(t *testing.T) {
 	h := WalkRun(runLines(joined(firstTry[:5], []string{"checker|failure|The job was interrupted"})...), true)
-	wantRows(t, h, firstTryRows...)
+	wantRows(t, h, append(append([]string{}, firstTryRows[:2]...), "planner: planning the story #1  failed")...)
+}
+
+// A stage that fails for any other reason after a check that passed is not
+// called a send.
+func TestAnotherPlanningFailureKeepsItsName(t *testing.T) {
+	h := WalkRun(runLines(joined(firstTry[:6], []string{
+		"checker|failure|Planning the story, try 1 failed: the task folder could not be written",
+	})...), true)
+	wantRows(t, h, append(append([]string{}, firstTryRows[:2]...), "planner: planning the story #1  failed")...)
+}
+
+// An agent's desk says the send too, from the lines that tell of one: the beat
+// and the end of a try that only sends, and a send's own failure.
+func TestADeskSaysTheSend(t *testing.T) {
+	desk := func(specs ...[]string) map[string]Heartbeat {
+		b := &Board{heartbeats: map[heartbeatKey]Heartbeat{}}
+		for _, l := range runLines(joined(specs...)...) {
+			b.recordHeartbeats("lantern", "S-1", "prog", []WorkLine{l}, l.At)
+		}
+		out := map[string]Heartbeat{}
+		for _, h := range b.Heartbeats() {
+			out[h.AgentID] = h
+		}
+		return out
+	}
+	const send = "sending the task to the builder"
+	got := desk(firstTry, sendsAtLast[:3])
+	if h := got["checker"]; h.Job != send || h.Ended {
+		t.Errorf("the beat of a send: %+v", h)
+	}
+	if h := got["planner"]; h.Job != "planning the story" {
+		t.Errorf("the planner's desk claims a send it did not make: %+v", h)
+	}
+	if h := desk(firstTry, sendsAtLast)["checker"]; h.Job != send || !h.Ended || h.Failed {
+		t.Errorf("a send over: %+v", h)
+	}
+	// The failure after a check that passed is the send's, not the check's,
+	// and the check's times are not the send's.
+	h := desk(firstTry)["checker"]
+	if h.Job != send || !h.Failed || h.JobStart != "" || h.JobEnd != "2026-12-29T14:06:00Z" {
+		t.Errorf("a first send that failed: %+v", h)
+	}
+	// Writing afresh ends the send: the next beat is planning again.
+	got = desk(firstTry, sendsAtLast[:2], []string{
+		"planner|step|claude is running the write_tests job on m1",
+		"planner|result|Wrote the tests in 1 min with m1",
+		"checker|still_running|Still working: Planning the story, try 4",
+	})
+	if h := got["checker"]; h.Job != "planning the story" {
+		t.Errorf("after writing afresh: %+v", h)
+	}
 }

@@ -237,8 +237,8 @@ func TestTheSummaryCountsEveryTryOnce(t *testing.T) {
 	}
 	got := buildStreamSummary([]byte(kept.String()), len(ls), true)
 	want := "; attempts: writing the tests with m1 done in 2m0s, checking the tests with m2 done in 1m0s, " +
-		"planning the story failed after 6m0s, planning the story failed after 3m0s, " +
-		"planning the story failed after 3m0s, planning the story done in 3m0s;"
+		"sending the task to the builder failed after 6m0s, sending the task to the builder failed after 3m0s, " +
+		"sending the task to the builder failed after 3m0s, sending the task to the builder done in 3m0s;"
 	if !strings.Contains(got, want) {
 		t.Fatalf("summary %q\nwant it to hold %q", got, want)
 	}

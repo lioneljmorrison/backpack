@@ -951,6 +951,9 @@ ended, while another agent is at work, is the program's beat for that stage and
 starts no attempt. A job that ended well and was then followed by its stage
 failing stays done, and the failure is a row of its own under the agent that
 opened the stage. A try that only sends a task already written and checked is
+named "Sending the task to the builder" ("Sent" once over), on its row, the
+status line, the desk and the finished summary, as is a send that fails after a
+check that passed; any other planning failure keeps its name. It is
 one attempt from where the send is said to the stage's end, and the bar stays
 on Check tests, where the planning stage's still-working line, under any agent,
 is no job; writing the tests again takes it back to Plan. A go is numbered (second attempt, and
