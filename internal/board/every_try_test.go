@@ -179,3 +179,50 @@ func TestASendLineWithNoStageLineIsStillShown(t *testing.T) {
 		"checker|failure|Planning the story, try 2 failed: no host",
 	), true), "planner:  #1  done", "checker: checking the tests #1 m2 failed")
 }
+
+// A first send that is slow is beaten under the checker, whose job is over:
+// the beat is no job of its own, and the stage's end is still said once.
+func TestTheStagesBeatUnderTheCheckerIsNoRow(t *testing.T) {
+	beat := "checker|still_running|Still working: Planning the story, try 1"
+	passed := firstTryRows[:2]
+	wantRows(t, WalkRun(runLines(joined(firstTry[:5], []string{beat})...), true), passed...)
+	wantRows(t, WalkRun(runLines(joined(firstTry[:5], []string{beat, firstTry[5]})...), true), passed...)
+	wantRows(t, WalkRun(runLines(joined(firstTry[:5], []string{beat, firstTry[5], firstTry[6]})...), true), firstTryRows...)
+}
+
+// During a quiet check the same beat leaves the check named as it is.
+func TestTheStagesBeatDoesNotRenameTheCheck(t *testing.T) {
+	h := WalkRun(runLines(joined(firstTry[:4], []string{"checker|still_running|Still working: Planning the story, try 1"})...), true)
+	wantRows(t, h, "planner: writing the tests #1 m1 done", "checker: checking the tests #1 m2 open")
+	if h.Step != 1 {
+		t.Fatalf("step %d, want 1", h.Step)
+	}
+}
+
+// A send said as a step after the check, on a first try, is one row of its
+// own under the stage's opener, whichever agent the lines come under.
+func TestAFirstSendSaidAsAStepIsOneRow(t *testing.T) {
+	passed := firstTryRows[:2]
+	for _, agent := range []string{"planner", "checker"} {
+		sending := agent + "|step|Sending the task to the build machine"
+		beat := agent + "|still_running|Still working: Planning the story, try 1"
+		for _, end := range []struct {
+			lines   []string
+			outcome string
+		}{
+			{[]string{agent + "|result|Planning the story, try 1 finished"}, "done"},
+			{[]string{firstTry[5], firstTry[6]}, "failed"},
+			{nil, "open"},
+		} {
+			lines := joined(firstTry[:5], []string{sending, beat}, end.lines)
+			wantRows(t, WalkRun(runLines(lines...), true),
+				append(append([]string{}, passed...), "planner: planning the story #1  "+end.outcome)...)
+		}
+	}
+}
+
+// A first send that is interrupted leaves the check that passed as done.
+func TestAnInterruptedFirstSendLeavesTheCheckDone(t *testing.T) {
+	h := WalkRun(runLines(joined(firstTry[:5], []string{"checker|failure|The job was interrupted"})...), true)
+	wantRows(t, h, firstTryRows...)
+}

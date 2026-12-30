@@ -951,8 +951,9 @@ ended, while another agent is at work, is the program's beat for that stage and
 starts no attempt. A job that ended well and was then followed by its stage
 failing stays done, and the failure is a row of its own under the agent that
 opened the stage. A try that only sends a task already written and checked is
-one attempt from its stage line to the stage's end, and the bar stays on Check
-tests; writing the tests again takes it back to Plan. A go is numbered (second attempt, and
+one attempt from where the send is said to the stage's end, and the bar stays
+on Check tests, where the planning stage's still-working line, under any agent,
+is no job; writing the tests again takes it back to Plan. A go is numbered (second attempt, and
 so on) only when the one before it at the same job, or the same piece, did not
 succeed. When the lines name pieces (S-184), the step they are on has a
 segment for each in place of its one bar, teal when done, blue while worked
