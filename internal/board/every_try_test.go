@@ -1,0 +1,181 @@
+package board
+
+import (
+	"strings"
+	"testing"
+)
+
+// Everything here is invented: the agents, the models and the lines. They
+// have the shapes a program's engine sends when a checked task cannot be
+// delivered and later tries only send it again. The planner opens the stage;
+// the stage's closing and failure lines arrive under the checker.
+
+const onlySend = "planner|result|The tests are already written; only the send is left"
+
+var firstTry = []string{
+	"planner|stage|plan:1 Planning the story, try 1",
+	"planner|step|claude is running the write_tests job on m1",
+	"planner|result|Wrote the tests in 2 min with m1",
+	"checker|step|claude is running the check_tests job on m2",
+	"checker|result|Checked the tests in 2 min with m2",
+	"checker|result|Planning the story, try 1 finished",
+	"checker|failure|Planning the story, try 1 failed: the task could not be delivered",
+}
+
+var sendRetries = []string{
+	"planner|stage|plan:2 Planning the story, try 2",
+	onlySend,
+	"checker|result|Planning the story, try 2 finished",
+	"checker|failure|Planning the story, try 2 failed: the task could not be delivered",
+	"planner|stage|plan:3 Planning the story, try 3",
+	onlySend,
+	"checker|result|Planning the story, try 3 finished",
+	"checker|failure|Planning the story, try 3 failed: the task could not be delivered",
+}
+
+var sendsAtLast = []string{
+	"planner|stage|plan:4 Planning the story, try 4",
+	onlySend,
+	"checker|still_running|Still working: Planning the story, try 4",
+	"checker|result|Planning the story, try 4 finished",
+}
+
+func joined(parts ...[]string) []string {
+	var out []string
+	for _, p := range parts {
+		out = append(out, p...)
+	}
+	return out
+}
+
+var firstTryRows = []string{
+	"planner: writing the tests #1 m1 done",
+	"checker: checking the tests #1 m2 done",
+	"planner: planning the story #1  failed",
+}
+
+// Every try is one row, with its own ending: a check that passed is done, a
+// send that failed is the stage's row, and a try that only sends again is one
+// row and not two.
+func TestEveryTryIsOneRowWithItsEnding(t *testing.T) {
+	h := WalkRun(runLines(joined(firstTry, sendRetries, sendsAtLast)...), true)
+	wantRows(t, h, append(append([]string{}, firstTryRows...),
+		"planner: planning the story #2  failed",
+		"planner: planning the story #3  failed",
+		"planner: planning the story #4  done")...)
+	for i, try := range []string{"1", "2", "3"} {
+		if r := h.Attempts[i+2].Reason; !strings.HasPrefix(r, "Planning the story, try "+try+" failed: ") {
+			t.Errorf("try %s: reason %q", try, r)
+		}
+	}
+	// The send that worked took from its stage line to the stage's end.
+	if a := h.Attempts[5]; a.Start != "2026-12-29T14:15:00Z" || a.End != "2026-12-29T14:18:00Z" {
+		t.Fatalf("the last try: %+v", a)
+	}
+}
+
+// While a try only sends, its one row is still open, the bar stays on Check
+// tests and the tries left are kept; the stage's beat moves nothing.
+func TestATryThatOnlySendsStaysOnCheckTests(t *testing.T) {
+	for _, more := range [][]string{sendsAtLast[:2], sendsAtLast[:3]} {
+		ls := runLines(joined(firstTry, sendRetries, more)...)
+		stage := len(firstTry) + len(sendRetries)
+		ls[stage] = tries(ls[stage], 5, 2)
+		h := WalkRun(ls, true)
+		if h.Step != 1 {
+			t.Errorf("%d lines: step %d, want 1", len(more), h.Step)
+		}
+		wantStep(t, h, nil, &StepTries{Allowed: 5, Left: 2})
+		if a := h.Attempts[len(h.Attempts)-1]; a.Outcome != AttemptOpen || a.AgentID != "planner" {
+			t.Errorf("%d lines: the last try %+v", len(more), a)
+		}
+		if n := len(h.Attempts); n != 6 {
+			t.Errorf("%d lines: %d rows, want 6", len(more), n)
+		}
+	}
+}
+
+// The stage's beat during a first send that is slow moves the bar nowhere.
+func TestTheStagesBeatDoesNotMoveTheBarBack(t *testing.T) {
+	h := WalkRun(runLines(joined(firstTry[:5], []string{"planner|still_running|Still working: Planning the story, try 1"})...), true)
+	if h.Step != 1 {
+		t.Fatalf("step %d, want 1", h.Step)
+	}
+}
+
+// Writing the tests again is going back a step, and so is the bar: after a
+// failed build, and when the kept task is refused and written afresh.
+func TestARetryThatGoesBackTakesTheBarBack(t *testing.T) {
+	rewrite := "planner|step|claude is running the write_tests job on m1"
+	h := WalkRun(runLines(joined(firstTry[:6], []string{
+		"builder|stage|build:1 Building the change, try 1",
+		"builder|failure|Building the change, try 1 failed: the build did not pass",
+		"planner|stage|plan:1 Planning the story, try 1",
+	})...), true)
+	if h.Step != 0 {
+		t.Fatalf("after a failed build: step %d, want 0", h.Step)
+	}
+	h = WalkRun(runLines(joined(firstTry, sendsAtLast[:2], []string{rewrite})...), true)
+	if h.Step != 0 {
+		t.Fatalf("written afresh: step %d, want 0", h.Step)
+	}
+	wantRows(t, h, append(append([]string{}, firstTryRows...), "planner: writing the tests #1 m1 open")...)
+}
+
+// A program that says the send as a step of its own, with or without the
+// older words before it, still has one row for the try.
+func TestASendSaidAsAStepIsOneRow(t *testing.T) {
+	sending := "planner|step|Sending the task to the build machine"
+	failed := "planner|failure|Planning the story, try 2 failed: the send script is missing"
+	for _, more := range [][]string{
+		{sendRetries[0], sending, failed},
+		{sendRetries[0], onlySend, sending, failed},
+	} {
+		h := WalkRun(runLines(joined(firstTry, more)...), true)
+		wantRows(t, h, append(append([]string{}, firstTryRows...), "planner: planning the story #2  failed")...)
+		if h.Step != 1 {
+			t.Errorf("%v: step %d, want 1", more, h.Step)
+		}
+	}
+}
+
+// A stage that fails again after an earlier failure is still said, however
+// many rows came between.
+func TestALaterStageFailureIsNotHiddenByAnEarlierOne(t *testing.T) {
+	try := func(n string) []string {
+		return []string{
+			"planner|stage|plan:" + n + " Planning the story, try " + n,
+			"planner|step|claude is running the write_tests job on m1",
+			"planner|result|Wrote the tests in 2 min with m1",
+			"checker|failure|the task could not be delivered",
+		}
+	}
+	h := WalkRun(runLines(joined(firstTry, try("2"), try("3"))...), true)
+	failed := 0
+	for _, a := range h.Attempts {
+		if a.Outcome == AttemptFailed {
+			failed++
+		}
+	}
+	if failed != 3 {
+		t.Fatalf("%d failed rows, want 3:\n  %s", failed, strings.Join(rowsOf(h), "\n  "))
+	}
+}
+
+// Two endings in the same second are both kept.
+func TestTwoEndingsInOneSecondAreBothKept(t *testing.T) {
+	ls := runLines(firstTry...)
+	for i := 4; i < len(ls); i++ {
+		ls[i].At = ls[4].At
+	}
+	wantRows(t, WalkRun(ls, true), firstTryRows...)
+}
+
+// Lines with no stage line, as older programs sent, are read as before.
+func TestASendLineWithNoStageLineIsStillShown(t *testing.T) {
+	wantRows(t, WalkRun(runLines(
+		onlySend,
+		"checker|step|claude is running the check_tests job on m2",
+		"checker|failure|Planning the story, try 2 failed: no host",
+	), true), "planner:  #1  done", "checker: checking the tests #1 m2 failed")
+}

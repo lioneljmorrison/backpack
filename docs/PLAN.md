@@ -948,7 +948,11 @@ and ends. A stage that opens and closes is an attempt, unless other agents'
 work in between was what it did (the plan's stage round the check of the
 tests): then only that work is listed. A still-working line from an agent whose job has
 ended, while another agent is at work, is the program's beat for that stage and
-starts no attempt. A go is numbered (second attempt, and
+starts no attempt. A job that ended well and was then followed by its stage
+failing stays done, and the failure is a row of its own under the agent that
+opened the stage. A try that only sends a task already written and checked is
+one attempt from its stage line to the stage's end, and the bar stays on Check
+tests; writing the tests again takes it back to Plan. A go is numbered (second attempt, and
 so on) only when the one before it at the same job, or the same piece, did not
 succeed. When the lines name pieces (S-184), the step they are on has a
 segment for each in place of its one bar, teal when done, blue while worked
@@ -957,7 +961,8 @@ status line and the rows name the task, then "Checking everything together".
 When they give tries, hearts beside the status show those left on the step;
 with none left the panel says "No tries left", and says it needs the person
 only when something already does (a question, a hold). Both belong to one bar
-step and are not carried to the next, and with neither the panel shows no
+step and are not carried to the next (but Plan and Check tests are one stage
+with one count of tries), and with neither the panel shows no
 segments or hearts: it makes up no number. A desk names the piece in place of
 its job while the job is part of the build. Nothing is shown as
 running unless it is the newest attempt, has no end, has been heard from in
