@@ -31,9 +31,14 @@ var modelJobs = map[string]string{
 	"rescue":         "working out a rescue",
 }
 
+// sendJob is what a try does when it only delivers a task already written and
+// checked: nothing is being planned.
+const sendJob = "sending the task to the builder"
+
 // jobsDone is each job as it is said once it has ended, before the story's id.
 var jobsDone = map[string]string{
 	"planning the story":             "planned",
+	sendJob:                          "sent the task to the builder for",
 	"writing the tests":              "wrote the tests for",
 	"writing and checking the tests": "wrote and checked the tests for",
 	"checking the tests":             "checked the tests for",

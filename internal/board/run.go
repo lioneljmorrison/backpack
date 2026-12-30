@@ -90,9 +90,25 @@ var (
 	stoppedLine = regexp.MustCompile(`\bstopped after \d+ (?:s|min)\b`)
 	// closingLine ends a whole stage, under the agent that opened it.
 	closingLine = regexp.MustCompile(`^(?:.+, try \d+ finished|The job was interrupted)$`)
-	retryLine   = regexp.MustCompile(`^Trying another model: (\S+?), (?:(second|third|fourth|fifth) attempt|attempt (\d+))$`)
-	nthWords    = map[string]int{"second": 2, "third": 3, "fourth": 4, "fifth": 5}
+	// tryFailed ends a whole stage in failure, whichever agent's line it is on.
+	tryFailed = regexp.MustCompile(`^.+, try \d+ failed: `)
+	// sendLine says a try has nothing left to do but deliver a task already
+	// written and checked: the engine's words today, and those it is to say.
+	sendLine = regexp.MustCompile(`^(?:The tests are already written; only the send is left$|Sending the task to the build machine)`)
+	// sendFailed is the engine's own words for a send that did not work.
+	sendFailed = regexp.MustCompile(`^.+, try \d+ failed: send-task could not deliver or prove the task\b`)
+	retryLine  = regexp.MustCompile(`^Trying another model: (\S+?), (?:(second|third|fourth|fifth) attempt|attempt (\d+))$`)
+	nthWords   = map[string]int{"second": 2, "third": 3, "fourth": 4, "fifth": 5}
 )
+
+// openStage is a program's newest stage, as its stage line opened it.
+type openStage struct {
+	key       heartbeatKey // the agent that opened it
+	stage, at string
+	from      int      // how many rows there were before it
+	row       *Attempt // its opener's attempt
+	sending   bool     // only the send is left of it
+}
 
 // Run reads a story's run from its kept lines. It reads no graph.
 func (b *Board) Run(ws, id string) (RunHistory, error) {
@@ -146,10 +162,44 @@ func WalkRun(lines []WorkLine, complete bool) RunHistory {
 	beats := map[heartbeatKey]*Heartbeat{}
 	current := map[heartbeatKey]*Attempt{}
 	stageAt := map[heartbeatKey]string{} // each agent's latest stage line
+	stages := map[string]*openStage{}    // each program's newest stage
 	for _, l := range lines {
 		k := heartbeatKey{l.Actor, l.AgentID}
 		if l.Kind == "stage" {
 			stageAt[k] = l.At
+			stages[l.Actor] = &openStage{key: k, stage: l.Stage, at: l.At, from: len(rows)}
+		}
+		job := jobNamed(l)
+		// Once the tests are being checked, the planning stage's own beat, under
+		// whichever agent, is no job and says nothing of where the run is.
+		if job == stageJobs["plan"] && h.Step == 1 {
+			continue
+		}
+		// A send is one attempt, open until the stage ends: the line saying only
+		// the send is left does not end it, and the stage's end is its end,
+		// whichever agent's line that comes on.
+		sent := false
+		st := stages[l.Actor]
+		if st != nil && st.row != nil {
+			switch {
+			case st.stage == "plan" && (l.Kind == "step" || l.Kind == "result") && sendLine.MatchString(l.Text):
+				bare := st.row == rows[len(rows)-1] && st.row.End == "" && st.row.Model == "" && st.row.Job == stageJobs["plan"]
+				if !st.sending && !bare {
+					// Said after jobs of this try: the send is a row of its own.
+					st.row = &Attempt{Actor: l.Actor, AgentID: st.key.agent,
+						Start: l.At, Outcome: AttemptOpen}
+					rows = append(rows, st.row)
+					current[st.key] = st.row
+				}
+				st.sending, st.row.work, st.row.Note, st.row.Job = true, true, l.Text, sendJob
+				h.Step = 1 // the tests are checked; the tries stay as said
+				continue
+			case !st.sending:
+			case l.Kind == "step" && runningStep.MatchString(l.Text):
+				st.sending = false // it is writing afresh
+			case EndsJob(l.Kind) && (k == st.key || closingLine.MatchString(l.Text) || tryFailed.MatchString(l.Text)):
+				k, sent = st.key, true
+			}
 		}
 		beat, heard := beats[k]
 		if !heard {
@@ -164,7 +214,6 @@ func WalkRun(lines []WorkLine, complete bool) RunHistory {
 		}
 		// What the line says of the step is read before any line is passed
 		// over: a stage's closing line may be the one with the new count.
-		job := jobNamed(l)
 		step := h.Step
 		if n, ok := stageSteps[l.Stage]; ok && l.Kind == "stage" {
 			step = n
@@ -173,7 +222,12 @@ func WalkRun(lines []WorkLine, complete bool) RunHistory {
 			step = n
 		}
 		if step != h.Step {
-			h.Step, h.Pieces, h.Tries = step, nil, nil
+			// Planning and checking the tests are one stage with one count of
+			// tries.
+			if h.Step < 0 || h.Step > 1 || step > 1 {
+				h.Tries = nil
+			}
+			h.Step, h.Pieces = step, nil
 		}
 		if p := l.stepPieces(); p != nil {
 			h.Pieces = p
@@ -208,17 +262,28 @@ func WalkRun(lines []WorkLine, complete bool) RunHistory {
 			a.Pieces = h.Pieces
 			rows = append(rows, a)
 			current[k] = a
+			if l.Kind == "stage" {
+				st.row = a
+			}
 		} else if ends && (a.End != "" || !a.work) && a != rows[len(rows)-1] && !endedWith.MatchString(l.Text) {
 			// The stage closes after other agents' work: nothing to add, unless
 			// it failed and none of that work says why.
-			later := rows[slices.Index(rows, a)+1:]
+			from := slices.Index(rows, a) + 1
+			if st != nil {
+				from = max(from, st.from)
+			}
+			later := rows[from:]
 			if l.Kind == "failure" && !slices.ContainsFunc(later, func(r *Attempt) bool {
 				return r.Outcome == AttemptFailed || r.Outcome == AttemptStopped
 			}) {
-				rows = append(rows, &Attempt{Actor: l.Actor, AgentID: l.AgentID, Job: stageJobs[beat.Stage],
-					Start: l.At, End: l.At, Outcome: AttemptFailed, Reason: l.Text, work: true,
-					stageFailed: true, stageStart: stageAt[k]})
+				rows = append(rows, stageFailure(l, st, beat.Stage, stageAt[k]))
 			}
+			continue
+		} else if st != nil && !sent && a == rows[len(rows)-1] && a.Outcome == AttemptDone &&
+			a.Job != stageJobs[st.stage] && l.Kind == "failure" &&
+			(tryFailed.MatchString(l.Text) || closingLine.MatchString(l.Text)) {
+			// The job ended well and the stage then failed: each is said.
+			rows = append(rows, stageFailure(l, st, beat.Stage, stageAt[k]))
 			continue
 		}
 		if job == "" && ends {
@@ -241,6 +306,12 @@ func WalkRun(lines []WorkLine, complete bool) RunHistory {
 			}
 		case ends:
 			a.end(l, beat.JobEnd, closing)
+			if sent {
+				a.End = l.At
+			}
+			if a.Job == stageJobs["plan"] && sendFailed.MatchString(l.Text) {
+				a.Job = sendJob
+			}
 		case l.Kind != "stage" && l.Kind != "still_running":
 			a.work = true
 		}
@@ -250,6 +321,22 @@ func WalkRun(lines []WorkLine, complete bool) RunHistory {
 	}
 	h.Attempts = attemptsShown(rows)
 	return h
+}
+
+// stageFailure is the row for a stage that failed beyond the jobs done in it,
+// under the agent that opened it; with no stage line kept, under the agent
+// that said so.
+func stageFailure(l WorkLine, st *openStage, stage, stageStart string) *Attempt {
+	agent := l.AgentID
+	if st != nil {
+		agent, stage, stageStart = st.key.agent, st.stage, st.at
+	}
+	job := stageJobs[stage]
+	if sendFailed.MatchString(l.Text) {
+		job = sendJob
+	}
+	return &Attempt{Actor: l.Actor, AgentID: agent, Job: job, Start: l.At, End: l.At,
+		Outcome: AttemptFailed, Reason: l.Text, work: true, stageFailed: true, stageStart: stageStart}
 }
 
 // othersAtWork says whether an agent other than k has an open attempt with

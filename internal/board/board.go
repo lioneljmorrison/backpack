@@ -174,6 +174,9 @@ type Board struct {
 	// request handlers, read from the live feed and the pages.
 	heartbeatsMu sync.Mutex
 	heartbeats   map[heartbeatKey]Heartbeat
+	// sending holds the program's stories whose try has only the send left,
+	// under heartbeatsMu.
+	sending map[[2]string]bool
 	// heartbeatSeq counts the kept lines, under heartbeatsMu.
 	heartbeatSeq uint64
 }
