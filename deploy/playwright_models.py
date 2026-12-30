@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The models page, painted at desktop and phone width (S-190, S-191, S-194,
-S-203, S-205).
+S-203, S-204,
+S-205).
 
 Run against a throwaway stack with a token of its own: the run sends its own
 scorecard and source readings, which replace that token's whole lists, and it
@@ -18,11 +19,15 @@ where each model comes: the rows painted in that order, each with its place,
 its reason and its points unclipped. Last, sources that can't be reached, are
 at their stop, are closed or refused the program: the rows painted with "Needs
 you" or "Not reachable" and its reason, "Allowance used up", or "Closed" and
-any reason, on a line of their own. SHOTS, when set, gets the screenshots.
+any reason, on a line of their own. Then Try again is really pressed for a
+refused service: the page says the engine was asked, the run reads the request
+off the job stream as the engine would (in a workspace it makes, "painted"),
+answers it, and the button is back. SHOTS, when set, gets the screenshots.
 """
 import json
 import os
 import sys
+import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
@@ -335,6 +340,109 @@ def send(scores):
     put("scorecard", {"scores": scores})
 
 
+def jobs_request():
+    """The requests to try a source in the job list, as the engine reads them."""
+    req = urllib.request.Request(URL + "/v1/workspaces/painted/jobs")
+    req.add_header("Authorization", "Bearer " + TOKEN)
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        for line in resp:
+            if line.startswith(b"data: "):
+                return json.loads(line[6:]).get("try_sources", [])
+    fail("the job stream sent no list")
+
+
+def make_workspace():
+    req = urllib.request.Request(URL + "/v1/workspaces", method="POST",
+                                 data=json.dumps({"slug": "painted", "name": "Painted"}).encode())
+    req.add_header("Authorization", "Bearer " + TOKEN)
+    try:
+        urllib.request.urlopen(req).close()
+    except urllib.error.HTTPError as e:
+        if e.code != 409:
+            raise
+
+
+# The refused services' block, as painted.
+REFUSED_JS = """() => [...document.querySelectorAll('.refused-source')].map(r => {
+    const box = e => { if (!e || !e.checkVisibility()) return null;
+        const b = e.getBoundingClientRect();
+        return {x: b.left, y: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height}; };
+    const button = r.querySelector('button'), tag = r.querySelector('.tag'),
+        asked = r.querySelector('.refused-asked');
+    return {
+        name: r.querySelector('strong').innerText, row: box(r), tag: box(tag),
+        tagColor: tag && getComputedStyle(tag).color, button: box(button),
+        buttonBg: button && getComputedStyle(button).backgroundColor,
+        asked: asked ? asked.innerText.trim() : '', askedBox: box(asked),
+        clipped: [...r.querySelectorAll('p')].some(e => e.scrollWidth > e.clientWidth + 1),
+    };
+})"""
+
+
+def check_refused(page, width, want):
+    """want maps each refused source to what its "asked" line says, or None for
+    a button to press."""
+    rows = {r["name"]: r for r in page.evaluate(REFUSED_JS)}
+    if set(rows) != set(want):
+        fail("%d px: the refused services are %r, want %r" % (width, sorted(rows), sorted(want)))
+    for name, asked in want.items():
+        r, who = rows[name], "%d px, refused %s" % (width, name)
+        if r["clipped"] or r["row"]["r"] > width or not r["tag"] or r["tagColor"] != WARN:
+            fail("%s: paints %r" % (who, r))
+        if asked is None:
+            b = r["button"]
+            if not b or b["h"] < 44 or b["w"] < 60 or b["x"] < r["row"]["x"] or b["r"] > r["row"]["r"] + 0.5 \
+                    or r["asked"] or r["buttonBg"] in (None, "rgba(0, 0, 0, 0)"):
+                fail("%s: the button paints as %r" % (who, r))
+        elif r["button"] or r["asked"] != asked or not r["askedBox"]:
+            fail("%s: paints %r, want %r and no button" % (who, r["asked"], asked))
+
+
+def check_try_again(page, width):
+    """Press Try again, answer it as the engine, and see the button come back."""
+    make_workspace()
+    check_refused(page, width, {"locked-service": None, "barred-service": None})
+    above = page.locator(".refused-source").first.bounding_box()["y"]
+    if above > page.locator(".score-list .score-row").first.bounding_box()["y"]:
+        fail("%d px: the refused services are not above the jobs" % width)
+    shot(page, "refused-%d" % width)
+    page.get_by_role("button", name="Try locked-service again").click()
+    page.wait_for_url(URL + "/models")
+    waiting = "Asked the engine to try again: it will when it connects."
+    check_refused(page, width, {"locked-service": waiting, "barred-service": None})
+    no_sideways_scroll(page, "%d px: the page after a press" % width)
+    shot(page, "refused-asked-%d" % width)
+
+    asked = jobs_request()
+    if [a["source"] for a in asked] != ["locked-service"]:
+        fail("%d px: the engine is handed %r" % (width, asked))
+    put("sources", {"sources": SOURCES})  # the minute's resend settles nothing
+    page.goto(URL + "/models")
+    check_refused(page, width, {"locked-service": waiting, "barred-service": None})
+    again = [dict(s, tried=asked[0]["id"], reason="Still not signed in.")
+             if s["name"] == "locked-service" else s for s in SOURCES]
+    put("sources", {"sources": again})
+    page.goto(URL + "/models")
+    check_refused(page, width, {"locked-service": None, "barred-service": None})
+    if jobs_request():
+        fail("%d px: the answered request is still in the job list" % width)
+    if not page.get_by_text("Still not signed in.").first.is_visible():
+        fail("%d px: the new reason is not painted" % width)
+    shot(page, "refused-again-%d" % width)
+
+    # The page is now out of date: the service reopens before the press.
+    put("sources", {"sources": [s for s in SOURCES if s["name"] != "locked-service"]
+                    + [source("locked-service")]})
+    page.get_by_role("button", name="Try locked-service again").click()
+    page.wait_for_url(URL + "/models")
+    said = page.get_by_text("locked-service is not refused for painter: there is nothing to try")
+    if not said.is_visible():
+        fail("%d px: a press on an old page says nothing" % width)
+    check_refused(page, width, {"barred-service": None})
+    no_sideways_scroll(page, "%d px: the page after a press too late" % width)
+    shot(page, "refused-late-%d" % width)
+
+
 def shot(page, name):
     if SHOTS:
         page.screenshot(path=os.path.join(SHOTS, name + ".png"), full_page=True)
@@ -490,6 +598,8 @@ def main():
             no_sideways_scroll(page, "%d px: the page with sources away" % width)
             shot(page, "models-away-%d" % width)
             print("ok at %d px: the models that are away" % width)
+            check_try_again(page, width)
+            print("ok at %d px: Try again, pressed" % width)
             page.close()
         browser.close()
     print("PASS")

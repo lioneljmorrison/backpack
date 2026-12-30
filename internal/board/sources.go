@@ -26,6 +26,9 @@ type Source struct {
 	// Refused is whether the service turned the program away, so that a person
 	// is needed. Only a closed source that can be reached may be.
 	Refused bool `json:"refused,omitempty"`
+	// Tried is the id of a person's request to try the source again, sent back
+	// by a program that has checked it since. It settles that request.
+	Tried string `json:"tried,omitempty"`
 }
 
 // SourceWindow is one reading window of a source: the share of the source it
@@ -44,6 +47,8 @@ type ProgramSources struct {
 	Actor   string   `json:"actor"`
 	Sources []Source `json:"sources"`
 	ReadAt  string   `json:"read_at"`
+	// Asked names the sources a person has asked the program to try again.
+	Asked []string `json:"-"`
 }
 
 // ValidateSources checks a whole list of readings before it is written,
@@ -79,6 +84,11 @@ func (b *Board) ValidateSources(actor string, sources []Source) error {
 		}
 		if s.Refused && s.Unreachable {
 			return refuse(Invalid, "refused cannot be true together with unreachable")
+		}
+		if s.Tried != "" {
+			if err := validateStaffText("tried", s.Tried, staffTextMax); err != nil {
+				return err
+			}
 		}
 		if err := plainText(s.Reason); err != nil {
 			return refuse(Invalid, "reason cannot contain control or invisible formatting characters")
@@ -135,7 +145,8 @@ func (b *Board) OnSources(f func(actor string, sources []Source)) { b.onSources 
 
 // OnRefusal sets the function told of a source that has become refused
 // (s.Refused is true) or has stopped being, or has left the list while
-// refused (s.Refused is false). Sending a refused source again tells nothing.
+// refused (s.Refused is false). Sending a refused source again tells nothing,
+// unless it answers a person's request to try the source again.
 // Set it before the board is shared, and never call back into the board.
 func (b *Board) OnRefusal(f func(actor string, s Source)) { b.onRefusal = f }
 
@@ -145,6 +156,10 @@ func (b *Board) OnRefusal(f func(actor string, s Source)) { b.onRefusal = f }
 // request carried. A refused source's reason has the known secret shapes cut
 // before it is kept. The same query answers the list it replaced, which is
 // how a refusal is told apart from one already known, a restart included.
+//
+// A person's request to try a source again is settled here, in the same
+// query: it stays only while the list has the source refused and does not
+// send the request's id back as the source's Tried.
 func (b *Board) SetSources(actor string, sources []Source) error {
 	sources = slices.Clone(sources) // the caller's list is left as it is
 	for i := range sources {
@@ -156,17 +171,40 @@ func (b *Board) SetSources(actor string, sources []Source) error {
 	if err != nil {
 		return fmt.Errorf("encode sources: %w", err)
 	}
+	refused, tried := []string{}, []string{}
+	for _, s := range sources {
+		if !s.Refused {
+			continue
+		}
+		refused = append(refused, s.Name)
+		if s.Tried != "" {
+			tried = append(tried, tryEntry(s.Name, s.Tried))
+		}
+	}
 	res, err := b.system.Query(`
 		MERGE (p:ProgramSources {actor: $actor})
-		WITH p, coalesce(p.sources, '[]') AS before
-		SET p.sources = $sources, p.read_at = $read_at
-		RETURN before`,
-		map[string]any{"actor": actor, "sources": text, "read_at": now()}, nil)
+		WITH p, coalesce(p.sources, '[]') AS before, coalesce(p.tries, []) AS tries
+		SET p.sources = $sources, p.read_at = $read_at, p.refused = $refused,
+			p.tries = [t IN tries WHERE substring(t, $at) IN $refused AND NOT t IN $tried]
+		RETURN before, tries`,
+		map[string]any{"actor": actor, "sources": text, "read_at": now(), "refused": refused, "tried": tried, "at": tryAt}, nil)
 	if err != nil {
 		return fmt.Errorf("set sources for %s: %w", actor, err)
 	}
 	if res.Next() {
-		b.announceRefusals(actor, str(res.Record(), "before"), sources)
+		answered, settled := map[string]bool{}, false
+		for _, t := range strs(res.Record(), "tries") {
+			switch {
+			case slices.Contains(tried, t):
+				answered[t[tryAt:]], settled = true, true
+			case !slices.Contains(refused, t[tryAt:]):
+				settled = true
+			}
+		}
+		b.announceRefusals(actor, str(res.Record(), "before"), sources, answered)
+		if settled {
+			b.announcePause(actor) // the program's job stream drops the request
+		}
 	}
 	// The live trackers start and stop their timers from events only, so a
 	// change to a source list announces the new one.
@@ -175,9 +213,10 @@ func (b *Board) SetSources(actor string, sources []Source) error {
 }
 
 // announceRefusals tells of each source whose refusal differs between the
-// replaced list, as kept, and the new one. The list is already written, so a
+// replaced list, as kept, and the new one, and of each still refused after a
+// person's request was answered. The list is already written, so a
 // replaced one that cannot be read is logged, never a failed request.
-func (b *Board) announceRefusals(actor, before string, sources []Source) {
+func (b *Board) announceRefusals(actor, before string, sources []Source, answered map[string]bool) {
 	if b.onRefusal == nil {
 		return
 	}
@@ -193,7 +232,7 @@ func (b *Board) announceRefusals(actor, before string, sources []Source) {
 		}
 	}
 	for _, s := range sources {
-		if _, ok := was[s.Name]; ok != s.Refused {
+		if _, ok := was[s.Name]; ok != s.Refused || answered[s.Name] {
 			b.onRefusal(actor, s)
 		}
 		delete(was, s.Name)
@@ -215,7 +254,7 @@ func (b *Board) announceSources(actor string, sources []Source) {
 // ProgramSources lists every actor that submitted readings, including those
 // with an empty list. The order of programs is unspecified.
 func (b *Board) ProgramSources() ([]ProgramSources, error) {
-	res, err := b.system.ROQuery(`MATCH (p:ProgramSources) RETURN p.actor AS actor, p.sources AS sources, p.read_at AS read_at`, nil, nil)
+	res, err := b.system.ROQuery(`MATCH (p:ProgramSources) RETURN p.actor AS actor, p.sources AS sources, p.read_at AS read_at, p.tries AS tries`, nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("list program sources: %w", err)
 	}
@@ -230,7 +269,11 @@ func (b *Board) ProgramSources() ([]ProgramSources, error) {
 		if sources == nil {
 			sources = []Source{}
 		}
-		out = append(out, ProgramSources{Actor: actor, Sources: sources, ReadAt: str(r, "read_at")})
+		var asked []string
+		for _, t := range strs(r, "tries") {
+			asked = append(asked, t[tryAt:])
+		}
+		out = append(out, ProgramSources{Actor: actor, Sources: sources, ReadAt: str(r, "read_at"), Asked: asked})
 	}
 	return out, nil
 }

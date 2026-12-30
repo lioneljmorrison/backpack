@@ -286,7 +286,14 @@ reason, when the program reports that the service turned it away (`refused` in
 `PUT /v1/programs/sources`: signed out, key rejected, use not allowed). With
 Telegram set up, one message then names the program's source and the reason;
 it is not repeated while the source stays refused, and the key-shaped text in
-the reason is cut before it is kept. It says "Not reachable", with the
+the reason is cut before it is kept. Once the cause is fixed, press **Try
+again** beside the service under "Refused services" at the top of the page (one
+button a service, however many jobs its models do). The page says the engine
+was asked until the engine reports back: the service is either no longer
+refused, or "Needs you" again with the button and one new message. The request
+is kept until then, so an engine that is not running gets it when it connects.
+It needs an engine that answers it (see `try_sources` in
+`api/openapi.yaml`). It says "Not reachable", with the
 source's reason, when the program reports it can't get to the model's source
 (`unreachable` in `PUT /v1/programs/sources`); "Allowance used up" when a
 window of that source is at its stop; and "Closed", with the source's reason,

@@ -1259,6 +1259,40 @@ restarted since it was sent; a later refusal is a new message. It goes to Telegr
 floor's alarm count. With Telegram off or failing, the page shows the mark and
 the request succeeds. A message not yet delivered when Backpack stops is lost.
 
+**Try again for a refused service** (2026-12-30, S-204). Only the person knows
+the cause is fixed. The Models page lists each program's refused sources once,
+above the jobs, each with **Try again**: one source usually serves models in
+several jobs, and a refused source with no model in use has no row to carry a
+button. Like a paused program's, it is a web action only: it takes a signed-in
+browser session, a bearer token is turned away, and no API route or MCP tool
+does it. A second press, and a press for a source that is not
+refused or not known, change nothing and say so.
+
+The request follows a paused program's **Try again**: a state the program reads
+on its job stream, never an event. One request a program and source, each with
+an id, kept on the program's sources node, so it survives a restart and an
+engine that connects later still gets it. The job list carries
+`try_sources: [{source, id}]`, the same in every workspace's list; a program
+that does not know the field ignores it.
+
+The list of sources is resent about every minute while a source stays refused,
+so a resend settles nothing. The program settles a request with its sources
+list:
+
+- the source is sent not `refused` (open, standby, closed for another cause or
+  `unreachable`), or left out: settled; or
+- the source is sent `refused` with `tried` set to the request's `id`: the
+  program checked it after getting the request and it still refuses. Settled,
+  the page shows the button again and, with Telegram set up, one new message is
+  sent. The earlier message stays as it is.
+
+The program sends `tried` only for a check it made after receiving that id, and
+may keep sending it while the source stays refused: an id already settled says
+nothing more, so a lost request is covered by the next minute's list. Backpack
+settles and reads the replaced requests in the query that replaces the list.
+Both halves of a change are needed: a Backpack without this story refuses a
+list carrying `tried` as an unknown field.
+
 **The idle-capacity alarm** (2026-12-16, S-145). Free capacity that sits idle
 raises an alarm: a source that is open and free while none of its agents holds
 a story, and some workspace has a story waiting to be built — in the backlog,

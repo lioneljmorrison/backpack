@@ -407,6 +407,14 @@ paths:
         `try_again` is true when a person asked this paused program to check
         again whether it can work, and stays until the program answers with
         `PUT /v1/programs/pause`; otherwise it is left out.
+        `try_sources` lists the refused sources a person asked this program to
+        check again, each with the request's `id`; it is left out when there
+        are none, and is the same in every workspace's list. Check each
+        source's usage once, then say so on `PUT /v1/programs/sources`: send
+        the source not `refused` if it answers, or `refused` with `tried` set
+        to the id if it still refuses. A request stands until then; a list
+        with the source still `refused` and no `tried`, or another request's,
+        settles nothing.
 
         **The list is the state, not an event.** Never act on "a job arrived":
         read the list, and take a story with
@@ -2593,6 +2601,15 @@ components:
           description: Instructions on the stories this program holds, in post order
           items: { $ref: "#/components/schemas/Instruction" }
         try_again: { type: boolean, description: "True when a person asked this paused program to check again; left out otherwise" }
+        try_sources:
+          type: array
+          description: "Refused sources a person asked this program to check again, oldest request first; each stands until the program's sources list settles it. Left out when none"
+          items:
+            type: object
+            required: [source, id]
+            properties:
+              source: { type: string, description: "The source's name, as the program sent it" }
+              id: { type: string, description: "Names this request; send it back as the source's `tried` when the source was checked and still refuses" }
         chat:
           type: array
           description: >-
@@ -3202,8 +3219,8 @@ components:
       required: [name, state, reason, free, agents, windows]
       additionalProperties: false
       description: >-
-        One of a program's sources; every member but unreachable and refused
-        is required. Text
+        One of a program's sources; every member but unreachable, refused and
+        tried is required. Text
         follows the board's plain-text rule: printable Unicode characters and
         horizontal tabs are allowed, while controls such as NUL and
         non-printable Unicode characters such as U+2028 are rejected. Text is
@@ -3246,6 +3263,18 @@ components:
             known secret shapes are cut from a refused source's reason before
             it is kept, and it is held to 2000 characters.
           example: false
+        tried:
+          type: string
+          maxLength: 40
+          pattern: '^[^\r\n]+$'
+          description: >-
+            Optional: the `id` of a request in the job list's `try_sources`
+            that the program has acted on, having checked this source since it
+            received it. With refused true it settles that request, and the
+            refusal is told again; with any other id, or once settled, it says
+            nothing. May be sent on every later list while the source stays
+            refused.
+          example: 9f2a1c4b7d0e8a31
         reason:
           type: string
           description: >-
