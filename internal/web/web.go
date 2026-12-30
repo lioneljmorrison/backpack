@@ -83,7 +83,9 @@ func New(lookup auth.LookupFunc, b *board.Board, x *search.Index, hub *live.Hub,
 	signedIn := http.NewServeMux()
 	signedIn.HandleFunc("GET /{$}", s.floor)
 	signedIn.HandleFunc("GET /desk", s.desk)
-	signedIn.HandleFunc("GET /payroll", s.payroll)
+	signedIn.HandleFunc("GET /services", s.services)
+	// The page was Payroll until S-206.
+	signedIn.Handle("GET /payroll", http.RedirectHandler("/services", http.StatusMovedPermanently))
 	signedIn.HandleFunc("GET /models", s.models)
 	signedIn.HandleFunc("GET /workspaces", s.workspaces)
 	signedIn.HandleFunc("GET /activity", s.activity)
@@ -102,7 +104,7 @@ func New(lookup auth.LookupFunc, b *board.Board, x *search.Index, hub *live.Hub,
 }
 
 func parse(a *assets) map[string]*template.Template {
-	names := []string{"signin", "floor", "desk", "payroll", "models", "workspaces", "activity", "board", "story", "phases", "phase", "releases", "release", "ideas", "search", "newstory"}
+	names := []string{"signin", "floor", "desk", "services", "models", "workspaces", "activity", "board", "story", "phases", "phase", "releases", "release", "ideas", "search", "newstory"}
 	pages := make(map[string]*template.Template, len(names))
 	for _, name := range names {
 		pages[name] = template.Must(template.New("").Funcs(funcs).Funcs(template.FuncMap{"static": a.url}).ParseFS(files, "templates/layout.html", "templates/attachments.html", "templates/run.html", "templates/"+name+".html"))

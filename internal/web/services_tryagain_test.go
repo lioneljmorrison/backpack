@@ -12,7 +12,8 @@ import (
 	"github.com/lioneljmorrison/backpack/internal/live"
 )
 
-// Try again for a refused source, on the Models page (S-204). Everything here
+// Try again for a refused source, on its card on the Services page (S-204,
+// S-206). Everything here
 // is invented.
 
 const tryForm = `action="/programs/try-source"`
@@ -25,7 +26,7 @@ func refusedIn(t *testing.T, b *board.Board, name string) {
 func pressSource(t *testing.T, h http.Handler, source string) string {
 	t.Helper()
 	w := post(h, "example.com", "/programs/try-source", "bp_good", url.Values{"program": {"prog"}, "source": {source}})
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/models" {
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/services" {
 		t.Fatalf("status %d to %q", w.Code, w.Header().Get("Location"))
 	}
 	for _, c := range w.Result().Cookies() {
@@ -39,10 +40,10 @@ func pressSource(t *testing.T, h http.Handler, source string) string {
 
 // One button a source, however many jobs its models are in, and for a program
 // with no scorecard too.
-func TestTryAgainOnTheModelsPage(t *testing.T) {
+func TestTryAgainOnTheServicesPage(t *testing.T) {
 	h, b, _, _ := payrollSite(t)
 	refusedIn(t, b, "claude")
-	body := func() string { return get(h, "/models", "bp_good").Body.String() }
+	body := func() string { return get(h, "/services", "bp_good").Body.String() }
 	wantAll(t, body(), tryForm, `name="source" value="claude"`, "Signed &lt;b&gt;out&lt;/b&gt;.")
 	setSources(t, b.SetScorecard("prog", []board.Score{tried("decide", "claude", "m"), tried("rescue", "claude", "m")}))
 	if n := strings.Count(body(), tryForm); n != 1 {
@@ -95,7 +96,7 @@ func TestAConnectedEngineIsNotSaidToBeAway(t *testing.T) {
 	h := New(known, b, nil, nil, nil, nil, nil, programs)
 	refusedIn(t, b, "claude")
 	setSources(t, b.TrySource("prog", "claude"))
-	page := get(h, "/models", "bp_good").Body.String()
+	page := get(h, "/services", "bp_good").Body.String()
 	wantAll(t, page, "Asked the engine to try again.")
 	wantNone(t, page, "when it connects", tryForm)
 }
