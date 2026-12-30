@@ -23,8 +23,9 @@ document.addEventListener("DOMContentLoaded", () => {
     return e;
   }
 
-  // whenAt is the event's time as the page says it: the UTC date and the
-  // minute, or the value itself when it is not a time.
+  // whenAt is the event's time as the server writes it: the UTC date and the
+  // minute, or the value itself when it is not a time. times.js puts what is
+  // painted on the reader's clock.
   function whenAt(at) {
     const t = new Date(at);
     if (isNaN(t.getTime())) return String(at == null ? "" : at);

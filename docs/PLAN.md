@@ -468,7 +468,28 @@ panel shows what is sent and the last outcome — right on every page load, and
 live while the panel is open: the story's own lines stream also sends an
 `instruction` event carrying the story's current view whenever a change to
 the story leaves that view different from the last sent, so no new push
-machinery exists.
+machinery exists. A stream opened on a story already told something starts
+with that view, so a panel rendered earlier catches up.
+
+**Pause or Resume (S-216).** The desk offers one of the two: Pause while the
+story runs, Resume once a pause was asked. An open pause or resume says which
+was last asked; when the program takes one, the story keeps it
+(`instr_paused`), so a refusal needs nothing put back. Leaving In progress
+(a move, a question, a give-back) forgets it. A pause taken before the story
+kept this shows Pause.
+
+**A paused run (S-228).** The story also keeps who asked (`instr_paused_by`,
+set and cleared with `instr_paused`; the name on the instruction is the
+person's, the one on its outcome the program's). While a story in progress is
+paused, its run says "Paused by you" (or by whom), asks for the person, offers
+**Resume** and is counted in the floor's sentence as paused, not as waiting for
+an answer. While a step still runs, or before the program confirms, it says
+"Pausing after this step". A held story is never called quiet; a running step
+that goes quiet still is. A question, a program that cannot work and lost
+contact keep the lead, with the pause said beside them. A question clears the
+kept pause, so only a pause not yet confirmed stands beside one, with no Resume
+to offer. A resume from the pages is refused, in the same query, on a story
+not paused; the API's is taken as before.
 
 **A program that vanishes.** Backpack counts a program as present while it has
 a jobs connection open on the workspace (one name may have several). When its
@@ -900,7 +921,7 @@ long it has been quiet shows only once it has gone quiet ("Nothing heard for
 another kind starts a new job; another agent's line ends nobody's. A finished
 agent lets go of the story at once and is free, "Waiting for the next story",
 keeping one small line: what it
-did last, on which story, how long it took and when (UTC) — or that it failed,
+did last, on which story, how long it took and when — or that it failed,
 and that the reason is on the story. A second end, as the planner sends after
 the checker has run, changes nothing but to remember a failure. The job's
 start is the first line after the last end, on a new story, or of a new stage
@@ -948,23 +969,44 @@ and ends. A stage that opens and closes is an attempt, unless other agents'
 work in between was what it did (the plan's stage round the check of the
 tests): then only that work is listed. A still-working line from an agent whose job has
 ended, while another agent is at work, is the program's beat for that stage and
-starts no attempt. A go is numbered (second attempt, and
+starts no attempt. A job that ended well and was then followed by its stage
+failing stays done, and the failure is a row of its own under the agent that
+opened the stage. A try that only sends a task already written and checked is
+named "Sending the task to the builder" ("Sent" once over), on its row, the
+status line, the desk and the finished summary, as is a send that fails after a
+check that passed; any other planning failure keeps its name. It is
+one attempt from where the send is said to the stage's end, and the bar stays
+on Check tests, where the planning stage's still-working line, under any agent,
+is no job; writing the tests again takes it back to Plan. Any other step said
+while the send is open, such as why it is being sent again, is part of that one
+attempt and is the note under the status. A go is numbered (second attempt, and
 so on) only when the one before it at the same job, or the same piece, did not
-succeed. When the lines name pieces (S-184), the step they are on has a
+succeed; goes that only stopped (every service paused or full) used no try and
+are passed over. A model reading a builder's claim that the tests cannot be
+passed is a row of its own, "Checking the builder's claim", under whoever does
+it, with the bar still on Build. When the lines name pieces (S-184), the step they are on has a
 segment for each in place of its one bar, teal when done, blue while worked
 and amber when the run has stopped or gone quiet, with "2 of 4" under it; the
 status line and the rows name the task, then "Checking everything together".
 When they give tries, hearts beside the status show those left on the step;
 with none left the panel says "No tries left", and says it needs the person
 only when something already does (a question, a hold). Both belong to one bar
-step and are not carried to the next, and with neither the panel shows no
+step and are not carried to the next (but Plan and Check tests are one stage
+with one count of tries), and with neither the panel shows no
 segments or hearts: it makes up no number. A desk names the piece in place of
 its job while the job is part of the build. Nothing is shown as
 running unless it is the newest attempt, has no end, has been heard from in
 the last two minutes, and its program is connected and not paused. Otherwise
 the status line says what is so: nothing heard, contact lost, paused, waiting
 for your answer (with the question's buttons), on hold, checks failed, or the
-pull request waiting. Failed checks ask nothing of the person while the program
+pull request waiting. A story that says what it waits for is never called
+quiet (2026-12-30, S-211): with no job running the panel says "Waiting for"
+and the engine's words, with "until" and the time when there is one. If the last
+try failed it says what failed, why and "trying again at" the time, in the
+warning colour with the label "Trying again", without asking for the person. A wait with no time stands as
+long as the story says so and its program is connected and not paused; one
+with a time falls back to the quiet rule two minutes after it. A job that
+posts lines is running work and is shown instead. Failed checks ask nothing of the person while the program
 is connected and not paused, since its job list tells it of them; otherwise the
 panel needs you and says nobody is fixing it. When the size limit has dropped lines the panel says the
 history is incomplete and shows no start time; a story whose lines cannot be
@@ -976,8 +1018,16 @@ The panels are rendered by the server with one template, for the page and for
 the updates: the floor's feed (`/events?runs=1`) and the story's line stream
 (`…/lines?run=1`) push them as lines, changes, pauses and a program coming or
 going alter them, at most once a second, and once more when a quiet run turns
-silent. Nothing is polled; the page only counts the times up. Times of day are
-UTC.
+silent or a wait's time is two minutes past. Nothing is polled; the page only counts the times up.
+
+**Times on the pages** (2026-12-30, S-214) are on the reader's own clock. The
+server writes each in UTC inside a `<time datetime>` that carries the exact
+instant, and one script (`times.js`) rewrites it in the browser's zone as the
+page loads and as anything is added to it, keeping the form: date and time, the
+hour and minute alone, or, on a run's rows, the hour and minute with the day
+when that is not the reader's today. Without scripts the page says its times
+are UTC. Times inside text a program or a person wrote stay as written, as
+does Backpack's own stored work summary.
 
 **The floor's header** (2026-12-15, S-133). Above the desks the floor carries
 the company pulse — the lines per minute over the last minute, drawn as a
@@ -1299,19 +1349,48 @@ to see whether each subscription and service is healthy. `/payroll` is now
 `/services` and redirects there, and the floor's link says how many are "Needs
 you" or "Not reachable", counted as the floor is loaded. The cards are one list
 ordered by health (Needs you, Not reachable, Allowance used up, Closed,
-Working, On standby, Not checked yet), then name, then program: grouped per
+Paused (S-207), Working, On standby, Not checked yet), then name, then program: grouped per
 program, one program's "Needs you" could sit below another's "Working". The
-first four marks come from one rule shared with the Models page. "Working" is
+first four marks, and "Paused" since S-207, come from one rule shared with the
+Models page. "Working" is
 only said of an open source whose program is connected now; otherwise the card
 says "Last read" with the age. The engine sends `standby` both for a source it
 has not read and for a paid emergency source that is off, told apart only by
 the reason text: "no reading yet" is "Not checked yet", any other is "On
 standby", which is not counted. The time a card gives is the program's last
-report, the only time sent; there is none per source. Pausing and editing
-services are later stories.
+report, the only time sent; there is none per source. Editing services is a
+later story.
+
+**Pause and Start a service** (2026-12-30, S-207). A person keeps the engine
+from using a service without editing a file on its machine. Each card carries
+**Pause**, or **Start** once a pause was chosen. Like **Try again** it is a web
+action only: a signed-in browser session, no API route or MCP tool.
+
+The choice (paused or not, who, when) is one node in the system graph per
+program and source, apart from the engine's list, so resending or shortening
+the list never changes it. The press and its rule are one query: the last
+choice stands, repeating it keeps the first who and when, and only a program
+that has reported sources can be chosen for. The source name is not checked
+against the list, which is kept as one JSON text, so a press on a page read
+before a source left the list is harmless.
+
+Every job list carries `paused_sources`, the complete list of that program's
+paused source names, sorted, left out when none; a change is pushed over the
+open job stream. The engine confirms with `paused: true` on a source in
+`PUT /v1/programs/sources`; an engine that never sends it keeps working and the
+card keeps saying asked. The mark comes only from what the engine says, so it
+wins over the other marks on both pages and nothing claims "Paused" early. The
+buttons and the "asked" wording come from the person's choice. A confirmed
+paused source also raises no idle-capacity alarm.
+
+By the Pause button a card warns when every other service of a job (those with
+a model in use on the program's scorecard) or of an agent (those listing it)
+is already chosen as paused, or there is none, naming the job or agent. Health
+is left out: a refused service is not a paused one. A paused source missing
+from the list has no card until it is listed again.
 
 **The idle-capacity alarm** (2026-12-16, S-145). Free capacity that sits idle
-raises an alarm: a source that is open and free while none of its agents holds
+raises an alarm: a source that is open, free and not paused while none of its agents holds
 a story, and some workspace has a story waiting to be built — in the backlog,
 not blocked — for 5 minutes; the alarm names the program and its source. One
 timer per idle source, started and stopped by events only — a story change, an
@@ -1530,7 +1609,10 @@ un-hidden by attribute, and a transform-based slide would fight that.
   something read them.
 - **Activity** (Planning, Building, Testing, Waiting on agents, with what it
   is waiting on) exists only while a story is in progress. It starts as
-  Planning and is cleared on leaving In progress.
+  Planning and is cleared on leaving In progress. A wait may also carry the
+  time it ends (`waiting_until`, RFC 3339, kept in UTC; 2026-12-30, S-211),
+  cleared wherever `waiting_on` is, and when `waiting_on` changes without a new
+  time.
 - **Logging.** Only status changes write log entries automatically. Moves,
   edits and dependency changes keep their who/when fields on the story.
 - **Goals** can be marked met and unmarked. A phase is complete when it has a
@@ -2034,7 +2116,7 @@ and only that volume holds its bytes.
 | `Branch` | `name`, `into` (the name of the branch it merges into, a property rather than an edge; none for the release branch), `alias` (display only), `created_by`, `created_at` |
 | `Phase` | `number`, `title`, `description`, `created_by`, `created_at`, `updated_by`, `updated_at`, `closed_by`, `closed_at` (both absent while open), `approved_by`, `approved_at`, `follow_up_limit`, `follow_ups` (absent until a person approves the phase, and again once it is withdrawn; no index or constraint) |
 | `Goal` | `id` (`G-n`), `text`, `created_by`, `created_at`, `met_at`, `met_by` |
-| `Story` | `id` (`S-n`), `title`, `description`, `goal`, `plan`, `kind` (`bug`, absent for any other story), `effort` (1, 2, 3, 5, 8 or 13, absent when none), `straight_in` (`true` on a bug that skipped approval, absent otherwise), `rank`, `status`, `created_by`, `created_at`, `moved_by`, `moved_at` (in review, the move into review), `updated_by`, `updated_at` (an edit, or a dependency removed), `held_from`, `hold_reason`, `activity`, `waiting_on`, `branch`, `pr_url`, `checks_failed` (the latest failed-run note during this review, absent when none), `workaround`, `into` (the furthest branch a merged story reached, a `Branch.name`) `upstream_id`, `upstream_at` (the upstream-changed mark, absent when none) |
+| `Story` | `id` (`S-n`), `title`, `description`, `goal`, `plan`, `kind` (`bug`, absent for any other story), `effort` (1, 2, 3, 5, 8 or 13, absent when none), `straight_in` (`true` on a bug that skipped approval, absent otherwise), `rank`, `status`, `created_by`, `created_at`, `moved_by`, `moved_at` (in review, the move into review), `updated_by`, `updated_at` (an edit, or a dependency removed), `held_from`, `hold_reason`, `activity`, `waiting_on`, `waiting_until`, `branch`, `pr_url`, `checks_failed` (the latest failed-run note during this review, absent when none), `workaround`, `into` (the furthest branch a merged story reached, a `Branch.name`) `upstream_id`, `upstream_at` (the upstream-changed mark, absent when none) |
 | `Release` | `id` (`R-n`), `version`, `tag`, `commit`, `notes`, `created_by`, `created_at` |
 | `Idea` | `id` (`I-n`), `title`, `context`, `rank`, `state` (`open`/`closed`), `drop_reason`, `created_by`, `created_at`, `moved_by`, `moved_at`, `updated_by`, `updated_at`, `closed_by`, `closed_at` |
 | `Attachment` | `id` (`A-n`, from `Workspace.next_attachment`), `key` (the file's random 128-bit hex name in the files volume; never sent to a caller), `name`, `type` (`image/png`, `image/jpeg`, `image/gif`, `image/webp` or `text/markdown; charset=utf-8`), `size`, `at`, `actor` |

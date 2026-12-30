@@ -30,19 +30,21 @@ var runStepNames = []string{"Plan", "Check tests", "Build", "Review", "Pull requ
 
 // jobPast is each job as a finished attempt's row says it.
 var jobPast = map[string]string{
-	"planning the story":             "Planned the story",
-	"writing the tests":              "Wrote the tests",
-	"writing and checking the tests": "Wrote and checked the tests",
-	"checking the tests":             "Checked the tests",
-	"building the change":            "Built the change",
-	"running the checks":             "Ran the checks",
-	"reviewing the build":            "Reviewed the build",
-	"publishing the pull request":    "Published the pull request",
-	"arranging the merge":            "Arranged the merge",
-	"looking for defects":            "Looked for defects",
-	"deciding a question":            "Decided a question",
-	"writing a question":             "Wrote a question",
-	"working out a rescue":           "Worked out a rescue",
+	"planning the story":              "Planned the story",
+	"sending the task to the builder": "Sent the task to the builder",
+	"writing the tests":               "Wrote the tests",
+	"writing and checking the tests":  "Wrote and checked the tests",
+	"checking the tests":              "Checked the tests",
+	"building the change":             "Built the change",
+	"running the checks":              "Ran the checks",
+	"reviewing the build":             "Reviewed the build",
+	"publishing the pull request":     "Published the pull request",
+	"arranging the merge":             "Arranged the merge",
+	"looking for defects":             "Looked for defects",
+	"checking the builder's claim":    "Checked the builder's claim",
+	"deciding a question":             "Decided a question",
+	"writing a question":              "Wrote a question",
+	"working out a rescue":            "Worked out a rescue",
 }
 
 // runView is what the run template is given.
@@ -51,6 +53,7 @@ type runView struct {
 	// Now is the status line; Since, when set, is what its time counts from.
 	Now, Since, Elapsed string
 	Join                string // what stands between Now and its time
+	Until               *stamp // the time Now ends on, nil when it names none
 	Detail              string
 	// Need is the chip, and Tone its class: "calm", "warn" or "ask".
 	Need, Tone string
@@ -68,6 +71,11 @@ type runView struct {
 	// or the page asks it elsewhere.
 	Question *board.Question
 	PRURL    string
+	// Held is true when a person paused the story, which the heading counts,
+	// and Resume when the panel offers to undo it. OnStory is true on the
+	// story's own page, which a press comes back to.
+	Held, Resume, OnStory bool
+	byViewer              bool
 }
 
 // runStep is one step of the bar. A step made of pieces has one class for each
@@ -88,7 +96,8 @@ type runHearts struct {
 
 // runRow is one attempt.
 type runRow struct {
-	At, What, Who, Took, Since, Result, Tone string
+	At, Heard                            *stamp // Heard is the time Result ends on
+	What, Who, Took, Since, Result, Tone string
 }
 
 // runInput is everything a run is told from.
@@ -99,9 +108,12 @@ type runInput struct {
 	unread     bool // its lines could not be read
 	connected  bool // the story's program is connected
 	pause      *board.ProgramPause
-	actor      string            // the program working it
-	names      map[string]string // program + "/" + agent id → name
-	now        time.Time
+	actor      string // the program working it
+	// asked is what the story keeps of a pause, and viewer who is reading.
+	asked  board.InstructionView
+	viewer string
+	names  map[string]string // program + "/" + agent id → name
+	now    time.Time
 }
 
 // runActor is the program whose run a story is, and whether it is one: a story
@@ -160,9 +172,15 @@ func buildRun(in runInput) (runView, time.Time) {
 	heard, heardErr := time.Parse(time.RFC3339, h.Last)
 	silent := heardErr == nil && now.Sub(heard) >= silentAfter
 	open := last != nil && last.Outcome == board.AttemptOpen
+	// A wait is known when the engine says what for, and stands until
+	// silentAfter past the time it gave, if it gave one.
+	until, untilErr := time.Parse(time.RFC3339, s.WaitingUntil)
+	waits := s.Status == board.InProgress && s.Activity == "waiting" && s.WaitingOn != "" &&
+		(untilErr != nil || now.Sub(until) < silentAfter)
 	// working is the one state in which the last attempt is shown as running.
 	working := false
 	lastResult := "No end reported"
+	var lastHeard *stamp
 	watch := func() {
 		if heardErr == nil && !silent {
 			next = heard.Add(silentAfter)
@@ -189,10 +207,40 @@ func buildRun(in runInput) (runView, time.Time) {
 		v.Detail = "Last heard: " + lastJob + "."
 		v.Need, v.Tone = "Gone quiet", "warn"
 	}
+	// wait says what the story waits for: nothing is wrong with a run that says
+	// nothing while it does. One whose last try failed says so, as a warning.
+	wait := func() {
+		v.Now = "Waiting for " + s.WaitingOn
+		if !until.IsZero() {
+			next = until.Add(silentAfter)
+		}
+		if last == nil || last.Outcome != board.AttemptFailed {
+			if !until.IsZero() {
+				v.Now += ", until"
+				v.Until = clockStamp(until, now)
+			}
+			return
+		}
+		what := sentence(lastJob)
+		if piece := pieceNow(h, last); piece != "" {
+			what = piece
+		}
+		v.Now = what + " failed"
+		if !until.IsZero() {
+			v.Now += ", trying again at"
+			v.Until = clockStamp(until, now)
+		}
+		if reason := strings.TrimSuffix(last.Reason, "."); reason != "" {
+			v.Detail = sentence(reason) + ". "
+		}
+		v.Detail += "Waiting for " + s.WaitingOn + "."
+		v.Need, v.Tone = "Trying again", "warn"
+	}
 	work := func() {
 		if silent {
 			silence()
-			lastResult = "Nothing heard since " + heard.UTC().Format("15:04")
+			lastResult = "Nothing heard since"
+			lastHeard = hmStamp(heard)
 			return
 		}
 		working = true
@@ -218,6 +266,36 @@ func buildRun(in runInput) (runView, time.Time) {
 		v.Detail = strings.Join(parts, " ")
 	}
 
+	// by is who paused the story, as its words say it; empty when unnamed.
+	by := ""
+	switch in.asked.PausedBy {
+	case "":
+	case in.viewer:
+		by = " by you"
+	default:
+		by = " by " + in.asked.PausedBy
+	}
+	// unconfirmed is a pause the program has not yet said it took.
+	unconfirmed := slices.ContainsFunc(in.asked.Open, func(i board.Instruction) bool { return i.Kind == board.Pause })
+	paused := s.Status == board.InProgress && in.asked.Paused
+	v.Held, v.Resume, v.byViewer = paused, paused, in.asked.PausedBy == in.viewer
+	// add puts a sentence after what the detail already says.
+	add := func(words string) { v.Detail = strings.TrimSpace(v.Detail + " " + words) }
+	// pausing is a step still running, or a pause not yet confirmed; the next
+	// step is held.
+	pausing := func() {
+		v.Now, v.Need, v.Since = "Pausing after this step", "Paused"+by, ""
+		if working {
+			what := sentence(lastJob)
+			if piece := pieceNow(h, last); piece != "" {
+				what = piece
+			}
+			add(what + " is still running.")
+			return
+		}
+		add(in.actor + " has not confirmed it yet.")
+	}
+
 	switch {
 	case s.Status == board.Merged || s.Status == board.Released:
 		v.Now, v.Detail = "Merged", "Its work lines are no longer kept."
@@ -233,6 +311,15 @@ func buildRun(in runInput) (runView, time.Time) {
 		needs("Needs your answer")
 		v.Tone = "ask"
 		lastResult = "Stopped for your answer"
+		// A question asked before the pause was confirmed: it is asked
+		// first, and there is nothing to resume while it stands.
+		if unconfirmed && in.asked.Paused {
+			who := "You"
+			if in.asked.PausedBy != in.viewer {
+				who = in.asked.PausedBy
+			}
+			add(who + " also asked to pause it.")
+		}
 	case s.Status == board.OnHold:
 		v.Now, v.Detail = "On hold", s.HoldReason
 		needs("Needs you")
@@ -244,8 +331,14 @@ func buildRun(in runInput) (runView, time.Time) {
 		}
 		needs("Needs you")
 		lastResult = "Not finished"
+		if paused {
+			add("Also paused" + by + ".")
+		}
 	case s.Status == board.InProgress && !in.connected:
 		gone()
+		if paused {
+			add("Also paused" + by + ".")
+		}
 	case s.Status == board.InReview:
 		switch {
 		case open && !silent && in.connected && in.pause == nil:
@@ -275,6 +368,33 @@ func buildRun(in runInput) (runView, time.Time) {
 				v.Detail += " " + in.actor + " is not connected."
 			}
 		}
+	// A held story says nothing between steps: it is paused, not quiet.
+	case paused && !open:
+		if last != nil && last.Outcome == board.AttemptFailed {
+			what := sentence(lastJob)
+			if piece := pieceNow(h, last); piece != "" {
+				what = piece
+			}
+			add(what + " failed.")
+		}
+		if unconfirmed {
+			pausing()
+			v.Tone = "warn"
+			break
+		}
+		v.Now = "Paused" + by
+		v.Need, v.Tone = "Needs you", "warn"
+		if in.asked.PausedBy == in.viewer {
+			add("The next step waits until you resume it.")
+		} else {
+			add("The next step waits until it is resumed.")
+		}
+	case paused && !silent:
+		work()
+		v.Detail = ""
+		pausing()
+	case waits && !(open && !silent):
+		wait()
 	case in.unread:
 		v.Now = "Being worked"
 	case last == nil:
@@ -294,6 +414,10 @@ func buildRun(in runInput) (runView, time.Time) {
 			v.Now = what + " failed, waiting for the next step"
 		}
 		since(last.End)
+	}
+	// Only an open attempt gone quiet reaches here paused.
+	if paused && open && silent && in.pause == nil && in.connected {
+		add("Paused" + by + ".")
 	}
 	if in.unread {
 		v.Detail = strings.TrimSpace("This run's history could not be read. Reload to try again. " + v.Detail)
@@ -336,7 +460,7 @@ func buildRun(in runInput) (runView, time.Time) {
 	if t := h.Tries; t != nil && at == h.Step && !idle && s.Status != board.Closed {
 		v.Hearts = heartsOf(*t)
 	}
-	v.Rows = runRows(in, working, lastResult)
+	v.Rows = runRows(in, working, lastResult, lastHeard)
 	return v, next
 }
 
@@ -387,7 +511,7 @@ func heartsOf(t board.StepTries) *runHearts {
 
 // runRows is the attempts, newest first. Only the newest of a working run is
 // shown as running.
-func runRows(in runInput, working bool, unfinished string) []runRow {
+func runRows(in runInput, working bool, unfinished string, heard *stamp) []runRow {
 	attempts := in.history.Attempts
 	rows := make([]runRow, 0, len(attempts))
 	for i := len(attempts) - 1; i >= 0; i-- {
@@ -424,9 +548,9 @@ func runRows(in runInput, working bool, unfinished string) []runRow {
 		end, endErr := time.Parse(time.RFC3339, a.End)
 		switch {
 		case startErr == nil:
-			r.At = clockText(start, in.now)
+			r.At = clockStamp(start, in.now)
 		case endErr == nil:
-			r.At = clockText(end, in.now)
+			r.At = clockStamp(end, in.now)
 		}
 		if startErr == nil && endErr == nil {
 			r.Took = spanText(end.Sub(start))
@@ -451,7 +575,7 @@ func runRows(in runInput, working bool, unfinished string) []runRow {
 					r.Since, r.Took = a.Start, spanText(in.now.Sub(start))
 				}
 			case i == len(attempts)-1:
-				r.Result = unfinished
+				r.Result, r.Heard = unfinished, heard
 				if in.story.Question != nil && in.story.Question.State == board.QuestionOpen {
 					r.Tone = "ask"
 				}
@@ -511,8 +635,20 @@ func progressNote(line string) string {
 	return sentence(strings.TrimSuffix(line, ".")) + "."
 }
 
-// clockText is a row's time, UTC as the pages' other times, with the date when
-// it was not today.
+// stamp is a time a page paints: the instant, which times.js puts on the
+// reader's clock, and the UTC text shown without it.
+type stamp struct{ At, Text string }
+
+func clockStamp(t, now time.Time) *stamp {
+	return &stamp{t.UTC().Format(time.RFC3339), clockText(t, now)}
+}
+
+// hmStamp is a time shown as its hour and minute alone.
+func hmStamp(t time.Time) *stamp {
+	return &stamp{t.UTC().Format(time.RFC3339), t.UTC().Format("15:04")}
+}
+
+// clockText is a row's time in UTC, with the date when it was not today.
 func clockText(t, now time.Time) string {
 	t, now = t.UTC(), now.UTC()
 	if t.YearDay() == now.YearDay() && t.Year() == now.Year() {
@@ -563,7 +699,7 @@ func (s *site) openWorkspaces() ([]openWorkspace, error) {
 
 // runReader reads what every run needs once: the programs' pauses and their
 // agents' names.
-func (s *site) runReader(now time.Time) (func(ws board.Workspace, story board.Story) (runView, bool, time.Time), []board.ProgramPause, error) {
+func (s *site) runReader(now time.Time, viewer string) (func(ws board.Workspace, story board.Story) (runView, bool, time.Time), []board.ProgramPause, error) {
 	pauses, err := s.board.Pauses()
 	if err != nil {
 		return nil, nil, err
@@ -579,7 +715,7 @@ func (s *site) runReader(now time.Time) (func(ws board.Workspace, story board.St
 		}
 	}
 	return func(ws board.Workspace, story board.Story) (runView, bool, time.Time) {
-		in := runInput{ws: ws.Slug, wsName: ws.Name, story: story, names: names, now: now, connected: true}
+		in := runInput{ws: ws.Slug, wsName: ws.Name, story: story, names: names, now: now, connected: true, viewer: viewer}
 		h, err := s.board.Run(ws.Slug, story.ID)
 		if err != nil {
 			log.Printf("web: read the run of %s in %s: %v", story.ID, ws.Slug, err)
@@ -588,6 +724,11 @@ func (s *site) runReader(now time.Time) (func(ws board.Workspace, story board.St
 		in.history = h
 		actor, is := runActor(story, h, in.unread)
 		in.actor = actor
+		if actor != "" && (story.Status == board.InProgress || story.Question != nil && story.Question.State == board.QuestionOpen) {
+			if in.asked, err = s.board.InstructionView(ws.Slug, story.ID); err != nil {
+				log.Printf("web: read the instructions of %s in %s: %v", story.ID, ws.Slug, err)
+			}
+		}
 		if s.programs != nil && actor != "" {
 			in.connected = s.programs.Connected(actor)
 		}
@@ -602,13 +743,14 @@ func (s *site) runReader(now time.Time) (func(ws board.Workspace, story board.St
 }
 
 // runs builds the floor's panels from where every workspace stands.
-func (s *site) runs(open []openWorkspace, now time.Time) (runsView, error) {
-	read, pauses, err := s.runReader(now)
+func (s *site) runs(open []openWorkspace, now time.Time, viewer string) (runsView, error) {
+	read, pauses, err := s.runReader(now, viewer)
 	if err != nil {
 		return runsView{}, err
 	}
 	var out runsView
 	answers, others := 0, len(pauses)
+	held, heldByViewer := 0, 0
 	paused := map[string]bool{}
 	for _, p := range pauses {
 		paused[p.Actor] = true
@@ -629,13 +771,26 @@ func (s *site) runs(open []openWorkspace, now time.Time) (runsView, error) {
 			}
 			// A question is counted above and a paused program once.
 			counted := st.Status == board.InProgress && paused[st.TakenBy] || st.Status == board.InReview && paused[st.MovedBy]
-			if v.NeedsYou && v.Question == nil && !counted {
+			switch {
+			case v.NeedsYou && v.Question == nil && !counted:
 				others++
+			case v.Held && !v.NeedsYou:
+				held++
+				if v.byViewer {
+					heldByViewer++
+				}
 			}
 		}
 	}
 	slices.SortStableFunc(out.Panels, func(a, b runView) int { return strings.Compare(a.Started, b.Started) })
 	out.Sentence = runSentence(len(out.Panels), answers, others)
+	if held > 0 {
+		words := " paused"
+		if heldByViewer == held {
+			words = " paused by you"
+		}
+		out.Sentence = strings.TrimSuffix(out.Sentence, ", nothing needs you") + ", " + strconv.Itoa(held) + words
+	}
 	if len(out.Panels) == 0 {
 		out.Last = s.lastMerged(open, now)
 	}
@@ -691,8 +846,8 @@ func (s *site) lastMerged(open []openWorkspace, now time.Time) *lastMerged {
 
 // storyRun is the panel on a story's own page, nil when the story has none:
 // no run, and no lines of one that stopped. Its question is left to the page.
-func (s *site) storyRun(ws board.Workspace, story board.Story, finished bool, now time.Time) (*runView, time.Time, error) {
-	read, _, err := s.runReader(now)
+func (s *site) storyRun(ws board.Workspace, story board.Story, finished bool, now time.Time, viewer string) (*runView, time.Time, error) {
+	read, _, err := s.runReader(now, viewer)
 	if err != nil {
 		return nil, time.Time{}, err
 	}
@@ -704,7 +859,7 @@ func (s *site) storyRun(ws board.Workspace, story board.Story, finished bool, no
 	default:
 		return nil, time.Time{}, nil
 	}
-	v.Question = nil
+	v.Question, v.OnStory = nil, true
 	return &v, next, nil
 }
 
@@ -731,13 +886,13 @@ func (s *site) renderRuns(name string, data any) (string, error) {
 	return buf.String(), nil
 }
 
-// floorPush is the floor's panels as the feed pushes them.
-func (s *site) floorPush(now time.Time) ([]byte, time.Time, error) {
+// floorPush is the floor's panels as the feed pushes them to viewer.
+func (s *site) floorPush(now time.Time, viewer string) ([]byte, time.Time, error) {
 	open, err := s.openWorkspaces()
 	if err != nil {
 		return nil, time.Time{}, err
 	}
-	v, err := s.runs(open, now)
+	v, err := s.runs(open, now, viewer)
 	if err != nil {
 		return nil, time.Time{}, err
 	}
@@ -751,7 +906,7 @@ func (s *site) floorPush(now time.Time) ([]byte, time.Time, error) {
 
 // storyPush is one story's panel as its stream pushes it: empty HTML when it
 // has none.
-func (s *site) storyPush(ws board.Workspace, id string, now time.Time) ([]byte, time.Time, error) {
+func (s *site) storyPush(ws board.Workspace, id string, now time.Time, viewer string) ([]byte, time.Time, error) {
 	story, err := s.board.Story(ws.Slug, id)
 	if err != nil {
 		return nil, time.Time{}, err
@@ -764,7 +919,7 @@ func (s *site) storyPush(ws board.Workspace, id string, now time.Time) ([]byte, 
 		}
 		finished = worked(entries)
 	}
-	v, next, err := s.storyRun(ws, story, finished, now)
+	v, next, err := s.storyRun(ws, story, finished, now, viewer)
 	if err != nil {
 		return nil, time.Time{}, err
 	}

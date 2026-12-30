@@ -415,6 +415,12 @@ paths:
         to the id if it still refuses. A request stands until then; a list
         with the source still `refused` and no `tried`, or another request's,
         settles nothing.
+        `paused_sources` is the complete list of this program's source names a
+        person has paused, sorted, and is left out when none are; it is the
+        same in every workspace's list, and a change is sent at once. Give a
+        paused source no new work (work already running finishes), and say so
+        with `paused: true` on it in `PUT /v1/programs/sources`; leave that out
+        once the name has left the list.
 
         **The list is the state, not an event.** Never act on "a job arrived":
         read the list, and take a story with
@@ -1433,8 +1439,12 @@ paths:
       summary: Edit a story, or say what it is doing
       description: >-
         Fields left out are unchanged. Activity is set only while the story is
-        in progress (409 otherwise), and waiting_on only while its activity is
-        waiting. Setting another activity clears waiting_on. Setting phase moves
+        in progress (409 otherwise), and waiting_on and waiting_until only while
+        its activity is waiting (400 otherwise). Setting another activity clears
+        both, and so does leaving In progress. A waiting_on different from the
+        kept one, given without waiting_until, clears the kept time. A
+        waiting_until that is not an RFC 3339 time, an empty one included, is
+        refused (400) and nothing is written. Setting phase moves
         the story into that phase (0 takes it out); it is refused with 404 when
         the phase does not exist, and with 409 when the move would put a story
         in a later phase than one it depends on, or earlier than one that
@@ -1454,6 +1464,7 @@ paths:
                 plan: { type: string }
                 activity: { $ref: "#/components/schemas/Activity" }
                 waiting_on: { type: string, example: the review agent }
+                waiting_until: { type: string, format: date-time, description: "When the wait ends, such as the next try", example: "2027-01-05T14:05:00Z" }
                 branch: { type: string }
                 pr_url: { type: string }
                 kind: { type: string, enum: [bug, ""], description: "bug marks the story as a bug; an empty string clears the mark" }
@@ -2610,6 +2621,10 @@ components:
             properties:
               source: { type: string, description: "The source's name, as the program sent it" }
               id: { type: string, description: "Names this request; send it back as the source's `tried` when the source was checked and still refuses" }
+        paused_sources:
+          type: array
+          description: "Every source name of this program a person has paused, sorted; a name stays while paused even if the program no longer lists it. Left out when none"
+          items: { type: string }
         chat:
           type: array
           description: >-
@@ -2705,6 +2720,7 @@ components:
         hold_reason: { type: string }
         activity: { $ref: "#/components/schemas/Activity" }
         waiting_on: { type: string }
+        waiting_until: { type: string, format: date-time, description: "When the wait ends, in UTC; absent when not given" }
         branch: { type: string }
         into: { type: string, description: "A merged story: the furthest branch it reached" }
         pr_url: { type: string }
@@ -3219,8 +3235,8 @@ components:
       required: [name, state, reason, free, agents, windows]
       additionalProperties: false
       description: >-
-        One of a program's sources; every member but unreachable, refused and
-        tried is required. Text
+        One of a program's sources; every member but unreachable, refused,
+        tried and paused is required. Text
         follows the board's plain-text rule: printable Unicode characters and
         horizontal tabs are allowed, while controls such as NUL and
         non-printable Unicode characters such as U+2028 are rejected. Text is
@@ -3275,6 +3291,14 @@ components:
             nothing. May be sent on every later list while the source stays
             refused.
           example: 9f2a1c4b7d0e8a31
+        paused:
+          type: boolean
+          description: >-
+            Optional, and false when absent: the program gives this source no
+            new work because a person paused it (see `paused_sources` in the job
+            list). Allowed with any state. The Services and Models pages then
+            mark it "Paused", ahead of any other mark.
+          example: false
         reason:
           type: string
           description: >-

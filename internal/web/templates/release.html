@@ -8,7 +8,7 @@
   {{if $several}}<span class="tag">Repository <code>{{.Repo}}</code></span>{{end}}
   {{with .Tag}}<span class="tag">Tag <code>{{.}}</code></span>{{end}}
   {{with .Commit}}<span class="tag">Commit <code>{{.}}</code></span>{{end}}
-  <span class="tag">{{when .CreatedAt}} by {{.CreatedBy}}</span>
+  <span class="tag"><time datetime="{{.CreatedAt}}">{{when .CreatedAt}}</time> by {{.CreatedBy}}</span>
 </div>
 <div class="detail">
   {{with .Notes}}<h2>Notes</h2><p class="text">{{.}}</p>{{end}}

@@ -37,11 +37,17 @@ type serviceCard struct {
 	// Refused offers Try again, and Asked says a person's request already
 	// waits for the program.
 	Refused, Asked bool
+	// Paused is what the program says, and Choice what a person last chose
+	// here, nil for a source nobody has paused or started. Leaves names what
+	// pausing it would leave with no unpaused service.
+	Paused bool
+	Choice *board.SourceChoice
+	Leaves string
 }
 
 // healthOrder is the order the cards come in: those that need the person
 // first. A source last read by a program now away stands where Working would.
-var healthOrder = []string{"Needs you", "Not reachable", "Allowance used up", "Closed", "Working", lastRead, "On standby", "Not checked yet"}
+var healthOrder = []string{"Needs you", "Not reachable", "Allowance used up", "Closed", "Paused", "Working", lastRead, "On standby", "Not checked yet"}
 
 const lastRead = "Last read"
 
@@ -119,6 +125,14 @@ func (s *site) serviceCards(now time.Time) ([]serviceCard, error) {
 	if err != nil {
 		return nil, err
 	}
+	choices, err := s.board.SourceChoices()
+	if err != nil {
+		return nil, err
+	}
+	leaves, err := s.pauseWarnings(list, choices)
+	if err != nil {
+		return nil, err
+	}
 	var cards []serviceCard
 	for _, p := range list {
 		connected := s.programs != nil && s.programs.Connected(p.Actor)
@@ -133,6 +147,10 @@ func (s *site) serviceCards(now time.Time) ([]serviceCard, error) {
 				Free: src.Free, Agents: src.Agents,
 				Windows: make([]payrollWindow, 0, len(src.Windows)),
 				Refused: src.Refused, Asked: slices.Contains(p.Asked, src.Name),
+				Paused: src.Paused, Leaves: leaves(p.Actor, src.Name),
+			}
+			if c, ok := choices[p.Actor][src.Name]; ok {
+				card.Choice = &c
 			}
 			card.Health, card.Tone = serviceHealth(src, connected, readAgo, now)
 			for _, win := range src.Windows {

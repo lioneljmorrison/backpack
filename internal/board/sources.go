@@ -29,6 +29,9 @@ type Source struct {
 	// Tried is the id of a person's request to try the source again, sent back
 	// by a program that has checked it since. It settles that request.
 	Tried string `json:"tried,omitempty"`
+	// Paused is the program saying it gives the source no new work because a
+	// person paused it.
+	Paused bool `json:"paused,omitempty"`
 }
 
 // SourceWindow is one reading window of a source: the share of the source it

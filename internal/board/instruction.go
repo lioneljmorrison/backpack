@@ -40,6 +40,9 @@ type NewInstruction struct {
 	Kind  string `json:"kind"`
 	Text  string `json:"text,omitempty"`
 	Agent string `json:"agent,omitempty"`
+	// OnlyIfPaused refuses a resume of a story that is not paused, so that a
+	// button pressed twice, or too late, changes nothing.
+	OnlyIfPaused bool `json:"-"`
 }
 
 // Outcome is what the program holding a story made of an instruction: done,
@@ -57,6 +60,12 @@ type Outcome struct {
 type InstructionView struct {
 	Open []Instruction `json:"open"`
 	Last *Outcome      `json:"last"`
+	// Paused is whether a pause, not a resume, was last asked: an open one
+	// says so, else the story keeps the last one its program took.
+	Paused bool `json:"paused"`
+	// PausedBy is who asked for that pause; empty when not paused, and for a
+	// pause taken before the story kept it.
+	PausedBy string `json:"paused_by,omitempty"`
 }
 
 func (n NewInstruction) check() (NewInstruction, error) {
@@ -142,14 +151,15 @@ func (b *Board) Instruct(ws, actor, id string, n NewInstruction) (_ *Instruction
 		MATCH (w:Workspace), (s:Story {id: $id})
 		WITH w, s, s.status AS from, s.taken_by AS holder,
 			coalesce(w.next_log, 1) AS ln, coalesce(w.next_instruction, 1) AS seq,
+			[(s)-[:INSTRUCTION]->(i:Instruction) WHERE i.kind IN ['pause', 'resume'] | i] AS asked
+		WITH w, s, from, holder, ln, seq,
+			CASE WHEN $kind IN ['pause', 'resume'] THEN asked ELSE [] END AS superseded,
 			CASE
 				WHEN s.status <> 'in_progress' THEN 'status'
 				WHEN s.taken_by IS NULL THEN 'held'
+				WHEN $if_paused AND NOT CASE WHEN size(asked) > 0 THEN asked[0].kind = 'pause'
+					ELSE coalesce(s.instr_paused, false) END THEN 'not paused'
 			END AS violation
-		WITH w, s, from, holder, ln, seq, violation,
-			CASE WHEN $kind IN ['pause', 'resume']
-				THEN [(s)-[:INSTRUCTION]->(i:Instruction) WHERE i.kind IN ['pause', 'resume'] | i]
-				ELSE [] END AS superseded
 		FOREACH (_ IN CASE WHEN violation IS NULL THEN [1] ELSE [] END |
 			FOREACH (old IN superseded | DELETE old)
 			SET w.next_log = ln + 1, w.next_instruction = seq + 1
@@ -159,7 +169,8 @@ func (b *Board) Instruct(ws, actor, id string, n NewInstruction) (_ *Instruction
 				text: $note}))
 		RETURN violation, from, holder`,
 		map[string]any{"id": id, "actor": actor, "at": at, "iid": iid,
-			"kind": n.Kind, "text": n.Text, "agent": n.Agent, "note": noteText(n)}, nil)
+			"kind": n.Kind, "text": n.Text, "agent": n.Agent, "note": noteText(n),
+			"if_paused": n.Kind == Resume && n.OnlyIfPaused}, nil)
 	if err != nil {
 		return nil, fmt.Errorf("post instruction: %w", err)
 	}
@@ -167,6 +178,16 @@ func (b *Board) Instruct(ws, actor, id string, n NewInstruction) (_ *Instruction
 		return nil, refuse(NotFound, "no story %q", id)
 	}
 	r := res.Record()
+	if v := str(r, "violation"); v != "" && n.OnlyIfPaused && n.Kind == Resume {
+		switch v {
+		case "not paused":
+			return nil, refuse(Conflict, "Nothing was resumed: %s is not paused. It may have been resumed already.", id)
+		case "held":
+			return nil, refuse(Conflict, "Nothing was resumed: no engine is working on %s any more.", id)
+		}
+		return nil, refuse(Conflict, "Nothing was resumed: %s is no longer in progress, it is %s.",
+			id, label(str(r, "from")))
+	}
 	switch str(r, "violation") {
 	case "":
 	case "held":
@@ -224,13 +245,18 @@ func (b *Board) AckInstruction(ws, actor, id string, a Ack) (err error) {
 			CASE WHEN i IS NULL THEN ''
 				ELSE 'Instruction ' + i.kind + CASE WHEN $done THEN ' done'
 					ELSE ' refused: ' + $reason END END AS note,
-			CASE WHEN i IS NULL THEN '' ELSE i.kind END AS kind
+			CASE WHEN i IS NULL THEN '' ELSE i.kind END AS kind,
+			CASE WHEN i IS NULL THEN '' ELSE i.by END AS asker
 		FOREACH (_ IN CASE WHEN violation IS NULL AND known THEN [1] ELSE [] END |
 			SET s.instr_last_kind = kind,
 				s.instr_last_done = $done,
 				s.instr_last_reason = CASE WHEN $done THEN null ELSE $reason END,
 				s.instr_last_by = $actor,
 				s.instr_last_at = $at,
+				s.instr_paused = CASE WHEN NOT $done THEN s.instr_paused
+					WHEN kind = 'pause' THEN true WHEN kind = 'resume' THEN null ELSE s.instr_paused END,
+				s.instr_paused_by = CASE WHEN NOT $done THEN s.instr_paused_by
+					WHEN kind = 'pause' THEN asker WHEN kind = 'resume' THEN null ELSE s.instr_paused_by END,
 				w.next_log = ln + 1
 			CREATE (s)-[:LOGGED]->(:LogEntry {id: 'L-' + toString(ln), at: $at, actor: $actor,
 				kind: 'note', text: note})
@@ -274,7 +300,8 @@ func (b *Board) InstructionView(ws, id string) (_ InstructionView, err error) {
 		OPTIONAL MATCH (s)-[:INSTRUCTION]->(i:Instruction)
 		WITH s, i ORDER BY i.seq
 		RETURN s.instr_last_kind AS last_kind, s.instr_last_done AS last_done,
-			s.instr_last_reason AS last_reason, s.instr_last_by AS last_by, s.instr_last_at AS last_at,
+			s.instr_last_reason AS last_reason, s.instr_paused AS paused,
+			s.instr_paused_by AS paused_by, s.instr_last_by AS last_by, s.instr_last_at AS last_at,
 			i.id AS id, i.kind AS kind, i.text AS text, i.agent AS agent, i.by AS by, i.at AS at`,
 		map[string]any{"id": id}, nil)
 	if err != nil {
@@ -282,10 +309,15 @@ func (b *Board) InstructionView(ws, id string) (_ InstructionView, err error) {
 	}
 	out := InstructionView{}
 	found := false
+	asked, askedBy := "", "" // the open pause or resume, of which there is at most one
 	for res.Next() {
 		found = true
 		r := res.Record()
+		out.Paused, out.PausedBy = flag(r, "paused"), str(r, "paused_by")
 		if k := str(r, "kind"); k != "" {
+			if k == Pause || k == Resume {
+				asked, askedBy = k, str(r, "by")
+			}
 			out.Open = append(out.Open, Instruction{
 				Story: id, ID: str(r, "id"), Kind: k, Text: str(r, "text"), Agent: str(r, "agent"),
 				By: str(r, "by"), At: str(r, "at"),
@@ -295,6 +327,12 @@ func (b *Board) InstructionView(ws, id string) (_ InstructionView, err error) {
 			out.Last = &Outcome{Kind: k, Done: flag(r, "last_done"), Reason: str(r, "last_reason"),
 				By: str(r, "last_by"), At: str(r, "last_at")}
 		}
+	}
+	if asked != "" {
+		out.Paused, out.PausedBy = asked == Pause, askedBy
+	}
+	if !out.Paused {
+		out.PausedBy = ""
 	}
 	if !found {
 		return InstructionView{}, refuse(NotFound, "no story %q", id)

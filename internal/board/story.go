@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/FalkorDB/falkordb-go/v2"
 )
@@ -50,7 +51,9 @@ type Story struct {
 	HoldReason string   `json:"hold_reason,omitempty"`
 	Activity   string   `json:"activity,omitempty"`
 	WaitingOn  string   `json:"waiting_on,omitempty"`
-	Branch     string   `json:"branch,omitempty"`
+	// WaitingUntil is when the wait is to end, RFC 3339 in UTC; empty when unknown.
+	WaitingUntil string `json:"waiting_until,omitempty"`
+	Branch       string `json:"branch,omitempty"`
 	// Into is the furthest branch a merged story reached, by name; none
 	// before it is merged. Branch is the task branch it is built on.
 	Into         string `json:"into,omitempty"`
@@ -189,8 +192,9 @@ func (s Story) StraightFlag() string {
 }
 
 // StoryPatch changes the fields that are set and leaves the rest. Activity
-// and WaitingOn apply only while the story is in progress, and WaitingOn
-// only while it is waiting.
+// and WaitingOn apply only while the story is in progress, and WaitingOn and
+// WaitingUntil only while it is waiting. A different WaitingOn given without a
+// WaitingUntil clears the old time.
 type StoryPatch struct {
 	Title       *string `json:"title"`
 	Description *string `json:"description"`
@@ -198,8 +202,10 @@ type StoryPatch struct {
 	Plan        *string `json:"plan"`
 	Activity    *string `json:"activity"`
 	WaitingOn   *string `json:"waiting_on"`
-	Branch      *string `json:"branch"`
-	PRURL       *string `json:"pr_url"`
+	// WaitingUntil is an RFC 3339 time, set only while the activity is waiting.
+	WaitingUntil *string `json:"waiting_until"`
+	Branch       *string `json:"branch"`
+	PRURL        *string `json:"pr_url"`
 	// Kind "bug" marks the story as a bug; "" clears the mark.
 	Kind *string `json:"kind"`
 	// Effort sets the number; 0 clears it.
@@ -563,6 +569,15 @@ func (b *Board) UpdateStoryDetail(ws, actor, id string, patch StoryPatch) (_ Sto
 		deref(patch.WaitingOn), deref(patch.Branch), deref(patch.PRURL)); err != nil {
 		return StoryUpdate{}, err
 	}
+	var until *string
+	if patch.WaitingUntil != nil {
+		t, err := time.Parse(time.RFC3339, *patch.WaitingUntil)
+		if err != nil {
+			return StoryUpdate{}, refuse(Invalid, "waiting_until is a time such as 2027-01-05T14:05:00Z")
+		}
+		u := t.UTC().Format(time.RFC3339)
+		until = &u
+	}
 	g, err := b.workspace(ws)
 	if err != nil {
 		return StoryUpdate{}, err
@@ -584,21 +599,23 @@ func (b *Board) UpdateStoryDetail(ws, actor, id string, patch StoryPatch) (_ Sto
 		WITH w, s, coalesce($activity, s.activity) AS activity, coalesce(w.next_log, 1) AS n,
 			[coalesce(s.title, ''), coalesce(s.description, ''), coalesce(s.goal, ''), coalesce(s.plan, ''),
 				coalesce(s.activity, ''), coalesce(s.waiting_on, ''), coalesce(s.branch, ''), coalesce(s.pr_url, ''), coalesce(s.kind, ''),
-				toString(coalesce(s.effort, 0))] AS old
+				toString(coalesce(s.effort, 0)), coalesce(s.waiting_until, '')] AS old,
+			$waiting IS NOT NULL AND $waiting <> coalesce(s.waiting_on, '') AS waitChanged
 		OPTIONAL MATCH (sp:Phase)-[ce:CONTAINS]->(s)
 		OPTIONAL MATCH (tp:Phase {number: $phase})
-		WITH w, s, activity, n, old, sp, ce, tp,
+		WITH w, s, activity, n, old, waitChanged, sp, ce, tp,
 			$phase IS NOT NULL AND $phase <> coalesce(sp.number, 0) AS moves
 		OPTIONAL MATCH (s)-[:DEPENDS_ON]->(up:Story)<-[:CONTAINS]-(upp:Phase)
 			WHERE moves AND $phase > 0 AND upp.number > $phase
-		WITH w, s, activity, n, old, sp, ce, tp, moves, collect(up.id)[0] AS lateOn, collect(upp.number)[0] AS lateOnPhase
+		WITH w, s, activity, n, old, waitChanged, sp, ce, tp, moves, collect(up.id)[0] AS lateOn, collect(upp.number)[0] AS lateOnPhase
 		OPTIONAL MATCH (dn:Story)-[:DEPENDS_ON]->(s), (dn)<-[:CONTAINS]-(dnp:Phase)
 			WHERE moves AND $phase > 0 AND dnp.number < $phase
-		WITH w, s, activity, n, old, sp, ce, tp, moves, lateOn, lateOnPhase,
+		WITH w, s, activity, n, old, waitChanged, sp, ce, tp, moves, lateOn, lateOnPhase,
 			collect(dn.id)[0] AS earlyDep, collect(dnp.number)[0] AS earlyDepPhase
-		WITH w, s, activity, n, old, sp, ce, tp, moves, lateOn, lateOnPhase, earlyDep, earlyDepPhase, CASE
+		WITH w, s, activity, n, old, waitChanged, sp, ce, tp, moves, lateOn, lateOnPhase, earlyDep, earlyDepPhase, CASE
 			WHEN $activity IS NOT NULL AND s.status <> 'in_progress' THEN 'not started'
 			WHEN $waiting IS NOT NULL AND coalesce(activity, '') <> 'waiting' THEN 'not waiting'
+			WHEN $until IS NOT NULL AND coalesce(activity, '') <> 'waiting' THEN 'no wait to end'
 			WHEN moves AND $phase > 0 AND tp IS NULL THEN 'no phase'
 			WHEN moves AND $phase > 0 AND tp.closed_at IS NOT NULL THEN 'phase closed'
 			WHEN lateOn IS NOT NULL THEN 'depends later'
@@ -609,7 +626,7 @@ func (b *Board) UpdateStoryDetail(ws, actor, id string, patch StoryPatch) (_ Sto
 		OPTIONAL MATCH p = (d:Story)-[:DEPENDS_ON*1..]->(s)
 			WHERE violation IS NULL AND (goalChanged OR planChanged)
 				AND all(x IN nodes(p) WHERE x = s OR NOT x.status IN $done)
-		WITH w, s, activity, n, old, sp, ce, tp, moves, lateOn, lateOnPhase, earlyDep, earlyDepPhase, violation, goalChanged, planChanged,
+		WITH w, s, activity, n, old, waitChanged, sp, ce, tp, moves, lateOn, lateOnPhase, earlyDep, earlyDepPhase, violation, goalChanged, planChanged,
 			collect(DISTINCT d) AS ds,
 			CASE WHEN goalChanged AND planChanged THEN 'goal and plan' WHEN goalChanged THEN 'goal' ELSE 'plan' END AS what
 		FOREACH (_ IN CASE WHEN violation IS NULL THEN [1] ELSE [] END |
@@ -619,6 +636,8 @@ func (b *Board) UpdateStoryDetail(ws, actor, id string, patch StoryPatch) (_ Sto
 				s.plan = coalesce($plan, s.plan),
 				s.activity = activity,
 				s.waiting_on = CASE WHEN activity = 'waiting' THEN coalesce($waiting, s.waiting_on) END,
+				s.waiting_until = CASE WHEN activity <> 'waiting' THEN null WHEN $until IS NOT NULL THEN $until
+					WHEN waitChanged THEN null ELSE s.waiting_until END,
 				s.branch = coalesce($branch, s.branch),
 				s.pr_url = coalesce($pr, s.pr_url),
 				s.kind = CASE WHEN $kind IS NULL THEN s.kind WHEN $kind = '' THEN null ELSE $kind END,
@@ -644,7 +663,7 @@ func (b *Board) UpdateStoryDetail(ws, actor, id string, patch StoryPatch) (_ Sto
 			moves, sp.number AS fromPhase, lateOn, lateOnPhase, earlyDep, earlyDepPhase`,
 		map[string]any{"id": id, "title": opt(patch.Title), "description": opt(patch.Description),
 			"goal": opt(patch.Goal), "plan": opt(patch.Plan), "activity": opt(patch.Activity),
-			"waiting": opt(patch.WaitingOn), "branch": opt(patch.Branch), "pr": opt(patch.PRURL), "kind": opt(patch.Kind), "effort": effort,
+			"waiting": opt(patch.WaitingOn), "until": opt(until), "branch": opt(patch.Branch), "pr": opt(patch.PRURL), "kind": opt(patch.Kind), "effort": effort,
 			"auto": optBool(patch.AutoBuild), "phase": phase,
 			"done": append(slices.Clone(complete), Closed), "actor": actor, "now": now()}, nil)
 	if err != nil {
@@ -660,6 +679,8 @@ func (b *Board) UpdateStoryDetail(ws, actor, id string, patch StoryPatch) (_ Sto
 		return StoryUpdate{}, refuse(Conflict, "%s is %s; activity is set only while a story is in progress", id, label(str(r, "status")))
 	case "not waiting":
 		return StoryUpdate{}, refuse(Invalid, "waiting_on is set only while a story's activity is waiting")
+	case "no wait to end":
+		return StoryUpdate{}, refuse(Invalid, "waiting_until is set only while a story's activity is waiting")
 	case "no phase":
 		return StoryUpdate{}, refuse(NotFound, "no phase %d", *patch.Phase)
 	case "phase closed":
@@ -687,7 +708,7 @@ func (b *Board) UpdateStoryDetail(ws, actor, id string, patch StoryPatch) (_ Sto
 		to   *string
 	}{{"title", patch.Title}, {"description", patch.Description}, {"goal", patch.Goal}, {"plan", patch.Plan},
 		{"activity", patch.Activity}, {"waiting_on", patch.WaitingOn}, {"branch", patch.Branch}, {"pr_url", patch.PRURL}, {"kind", patch.Kind},
-		{"effort", effortText}}
+		{"effort", effortText}, {"waiting_until", until}}
 	changed := []string{}
 	for i, f := range given {
 		if f.to != nil && i < len(old) && *f.to != old[i] {
@@ -738,7 +759,7 @@ func stories(g *falkordb.Graph, id string) ([]Story, error) {
 			s.plan AS plan, s.kind AS kind, s.effort AS effort, s.auto_build AS auto_build, s.taken_by AS taken_by, s.straight_in AS straight_in, fi.id AS found_in, found, attachments, s.status AS status, p.number AS phase, blocked_by, blocks, linked,
 			rel.id AS release_id, rel.version AS release_version,
 			s.held_from AS held_from, s.hold_reason AS hold_reason, s.activity AS activity,
-			s.waiting_on AS waiting_on, s.branch AS branch, s.into AS into, s.pr_url AS pr_url, s.workaround AS workaround,
+			s.waiting_on AS waiting_on, s.waiting_until AS waiting_until, s.branch AS branch, s.into AS into, s.pr_url AS pr_url, s.workaround AS workaround,
 			s.checks_failed AS checks_failed,
 			s.created_by AS created_by, s.created_at AS created_at,
 			s.moved_by AS moved_by, s.moved_at AS moved_at,
@@ -770,7 +791,7 @@ func stories(g *falkordb.Graph, id string) ([]Story, error) {
 			BlockedBy: blockedBy, Blocks: byNumber(strs(r, "blocks")),
 			Blocked: len(blockedBy) > 0, linked: flag(r, "linked"),
 			HeldFrom: str(r, "held_from"), HoldReason: str(r, "hold_reason"), Activity: str(r, "activity"),
-			WaitingOn: str(r, "waiting_on"), Branch: str(r, "branch"), Into: str(r, "into"), PRURL: str(r, "pr_url"),
+			WaitingOn: str(r, "waiting_on"), WaitingUntil: str(r, "waiting_until"), Branch: str(r, "branch"), Into: str(r, "into"), PRURL: str(r, "pr_url"),
 			ChecksFailed: str(r, "checks_failed"), Workaround: str(r, "workaround"), Release: rel,
 			CreatedBy: str(r, "created_by"), CreatedAt: str(r, "created_at"),
 			MovedBy: str(r, "moved_by"), MovedAt: str(r, "moved_at"),

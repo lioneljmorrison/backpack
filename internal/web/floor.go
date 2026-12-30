@@ -187,7 +187,7 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	counts, waiting := floorCounts(dsk, open)
-	runs, err := s.runs(open, now)
+	runs, err := s.runs(open, now, actor(r))
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -212,18 +212,28 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	counts.Alarms = len(raised) + len(s.idle.List()) + len(paused)
 	cards, err := s.serviceCards(now)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	attention := 0
+	services := map[[2]string]bool{}
 	for _, c := range cards {
+		services[[2]string{c.Actor, c.Name}] = true
 		if c.needsAttention() {
 			attention++
 		}
 	}
+	agentNames := make(map[[2]string]string, len(states))
+	for _, st := range states {
+		agentNames[[2]string{st.Actor, st.AgentID}] = st.Name
+	}
+	alarms := alarmItems(raised, s.idle.List(), paused, agentNames, func(ws, id string) (board.Story, string, bool) {
+		st, err := s.board.Story(ws, id)
+		return st, names[ws], err == nil && st.ID != "" // a story that cannot be read is listed without a link
+	}, services)
+	counts.Alarms = len(alarms)
 	// The company-wide conversation, as the panel shows it. A read that
 	// refuses leaves the panel empty: the page never fails because of the
 	// chat.
@@ -252,7 +262,7 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 		Title:    "The floor",
 		NavFloor: true,
 		Data: floorData{
-			Paused: paused, Desks: dsk, Attention: attention, Head: counts, Chat: chat, Runs: runs,
+			Paused: paused, Alarms: alarms, Desks: dsk, Attention: attention, Head: counts, Chat: chat, Runs: runs,
 			ChatWaiting: s.chatWaiting(chat), Waiting: waiting,
 			WaitingJSON: waitingJSON, ChatJSON: chatJSON, DesksJSON: desksJSON,
 		},
@@ -265,6 +275,8 @@ type floorData struct {
 	Runs runsView
 	// Paused is every program that says it cannot work, by name.
 	Paused []pausedProgram
+	// Alarms is the list the header's alarm count opens, one item per alarm.
+	Alarms []alarmItem
 	Desks  []desk
 	Head   headerCounts
 	// Attention is how many services need the person or can't be reached.
@@ -545,6 +557,24 @@ func lastJobText(st board.AgentState, on bool) string {
 		text += ". The reason is on the story"
 	}
 	return text
+}
+
+// lastJobParts is a desk's last-job line cut around the time it names, so the
+// page can carry that instant: Before, Ended and After read as LastJob does.
+type lastJobParts struct {
+	Before, After string
+	Ended         *stamp
+}
+
+func (d desk) LastJobParts() lastJobParts {
+	if end, err := time.Parse(time.RFC3339, d.JobEnd); err == nil {
+		ended := hmStamp(end)
+		if i := strings.LastIndex(d.LastJob, ", at "+ended.Text); i >= 0 {
+			i += len(", at ")
+			return lastJobParts{Before: d.LastJob[:i], Ended: ended, After: d.LastJob[i+len(ended.Text):]}
+		}
+	}
+	return lastJobParts{Before: d.LastJob}
 }
 
 // spanText is how long, as a desk says it: seconds under a minute, minutes

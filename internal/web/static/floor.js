@@ -5,7 +5,8 @@
 // one. The feed also carries the alarms, one event per alarm raised or
 // cleared: the alarms an agent holds count in the header and show on its
 // desk in red, and a cleared event takes its own kind's alarm only,
-// leaving the others standing.
+// leaving the others standing. The header's count opens a list of them,
+// which the server renders: a change in what stands re-reads it.
 // And it carries the company conversation: the opening message rebuilds
 // the panel whole, each kept message is appended as it arrives, and each
 // accepted batch of answer
@@ -48,6 +49,18 @@ document.addEventListener("DOMContentLoaded", () => {
   const idleAlarms = new Map(); // actor + source → its alarm, raised or none
 
   let paused = 0; // how many programs say they cannot work
+  let pausedList = []; // and which, as last told
+  // The list the header's count opens, and the alarms it was last read for.
+  const alarmBox = document.querySelector(".alarm-list");
+  const alarmList = document.querySelector("[data-alarm-list]");
+  let alarmsListed = "[[],[],[]]";
+  let alarmListHtml = alarmList ? alarmList.innerHTML : "";
+  // A link into this page — the paused program's — leaves the list behind.
+  if (alarmBox) {
+    alarmBox.addEventListener("click", (e) => {
+      if (String(e.target.tagName).toUpperCase() === "A") alarmBox.hidePopover();
+    });
+  }
 
   function alarmKey(al) {
     return (al.kind == null ? "" : String(al.kind)) + "\u0000" +
@@ -192,11 +205,36 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // refreshAlarms counts the alarms raised now, as refreshAtWork counts the
-  // desks' dots: the events carry them whole, so no read is needed. The
-  // header's count is the desks' alarms and the idle alarms together.
+  // desks' dots: the events carry them whole, so the count needs no read. The
+  // header's count is the desks' alarms, the idle alarms and the paused
+  // programs together. The list behind it is the server's: it is read again
+  // whenever what stands has changed.
   function refreshAlarms() {
+    const n = alarms.size + idleAlarms.size + paused;
     const e = head.querySelector(".n-alarm");
-    if (e) e.textContent = String(alarms.size + idleAlarms.size + paused);
+    if (e) e.textContent = String(n);
+    const word = head.querySelector(".alarm-word");
+    if (word) word.textContent = n === 1 ? "alarm" : "alarms";
+    const toggle = head.querySelector(".alarm-toggle");
+    if (toggle) toggle.disabled = n === 0;
+    const standing = JSON.stringify([Array.from(alarms.keys()).sort(), Array.from(idleAlarms.keys()).sort(), pausedList]);
+    if (standing === alarmsListed) return;
+    alarmsListed = standing;
+    scheduleRefetch();
+  }
+
+  // renderAlarmsFrom keeps the alarm list in step with a re-read floor page,
+  // and shuts it once nothing is left to list. Not the count: a reconnect
+  // passes it through nothing while the alarms are sent again.
+  function renderAlarmsFrom(html) {
+    if (!alarmList) return;
+    const m = html.match(/<ul data-alarm-list>([\s\S]*?)<\/ul>/);
+    if (!m) return;
+    if (m[1] !== alarmListHtml) {
+      alarmListHtml = m[1];
+      alarmList.innerHTML = m[1]; // the server's template, escaped there
+    }
+    if (!m[1].includes("<li") && alarmBox && alarmBox.hidePopover) alarmBox.hidePopover();
   }
 
   // storyOf is the desk's story: the workspace by name over the story by id
@@ -231,6 +269,28 @@ document.addEventListener("DOMContentLoaded", () => {
       span.setAttribute("data-since", st.job_start);
       p.appendChild(span);
     }
+    return p;
+  }
+
+  // timeOf is a time element for the instant at, saying text in UTC; the
+  // page's times.js puts it on the reader's clock. form is its data-time.
+  function timeOf(at, cls, text, form) {
+    const time = el("time", cls, text);
+    time.setAttribute("datetime", String(at == null ? "" : at));
+    if (form) time.setAttribute("data-time", form);
+    return time;
+  }
+
+  // lastJobOf is a resting desk's last-job line, the hour and minute it ended
+  // at carrying the instant, as the floor page renders it.
+  function lastJobOf(st) {
+    const text = String(st.last_job);
+    const hm = isNaN(Date.parse(st.job_end)) ? "" : whenAt(st.job_end).slice(11);
+    const i = hm ? text.lastIndexOf(", at " + hm) : -1;
+    if (i < 0) return el("p", "last-job", text);
+    const p = el("p", "last-job", text.slice(0, i) + ", at ");
+    p.appendChild(timeOf(st.job_end, "", hm, "hm"));
+    p.appendChild(document.createTextNode(text.slice(i + ", at ".length + hm.length)));
     return p;
   }
 
@@ -271,7 +331,7 @@ document.addEventListener("DOMContentLoaded", () => {
       art.appendChild(el("p", "heard", "Not heard from yet"));
     } else {
       art.appendChild(el("p", "desk-free", "Waiting for the next story"));
-      if (st.last_job) art.appendChild(el("p", "last-job", String(st.last_job)));
+      if (st.last_job) art.appendChild(lastJobOf(st));
     }
     // The alarm, when one is raised for this agent — the desk shows one
     // per agent, the kind that sorts last — as a red line at its foot, the
@@ -472,13 +532,14 @@ document.addEventListener("DOMContentLoaded", () => {
   // shown as text, never as markup.
   function lineOf(l) {
     const p = el("p", "wl");
-    p.appendChild(el("span", "wl-at", whenAt(l.at)));
+    p.appendChild(timeOf(l.at, "wl-at", whenAt(l.at)));
     p.appendChild(el("span", "wl-line wl-" + String(l.kind || ""), String(l.text == null ? "" : l.text)));
     return p;
   }
 
-  // whenAt is the line's time as the floor page says it: the UTC date and
-  // the minute, or the value itself when it is not a time.
+  // whenAt is the line's time as the server writes it: the UTC date and the
+  // minute, or the value itself when it is not a time. times.js puts what is
+  // painted on the reader's clock.
   function whenAt(at) {
     const t = new Date(at);
     if (isNaN(t.getTime())) return String(at == null ? "" : at);
@@ -585,6 +646,8 @@ document.addEventListener("DOMContentLoaded", () => {
   // words and a refusal's reason are the poster's, and markup in them is
   // shown as text.
   function renderInstructions(sec, v) {
+    sec.setAttribute("data-paused", v.paused ? "true" : "");
+    showApplicable(sec);
     const word = (s) => (s == null ? "" : String(s));
     const open = Array.isArray(v.open) ? v.open : [];
     const last = v.last && typeof v.last === "object" ? v.last : null;
@@ -608,6 +671,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const strong = document.createElement("strong");
       strong.textContent = word(i.kind);
       p.appendChild(strong);
+      if (i.kind === "pause" || i.kind === "resume") p.appendChild(document.createTextNode(" asked"));
       if (i.text) p.appendChild(document.createTextNode(" — " + word(i.text)));
       if (i.agent) p.appendChild(document.createTextNode(" → " + word(i.agent)));
       area.appendChild(p);
@@ -671,9 +735,10 @@ document.addEventListener("DOMContentLoaded", () => {
     return at + "\u0000" + String(kind == null ? "" : kind) + "\u0000" + String(text == null ? "" : text);
   }
 
-  // newestKeyOf is the identity of the panel's newest line, read from what
-  // it shows: the time, the kind and the text of its last line. Null when
-  // the panel shows no lines.
+  // newestKeyOf is the identity of the panel's newest line: the time, the
+  // kind and the text of its last line. The time is worked out from the
+  // line's instant, not read from the screen, which is on the reader's clock.
+  // Null when the panel shows no lines.
   function newestKeyOf(lines) {
     let last = null;
     for (const c of lines.children) {
@@ -687,7 +752,8 @@ document.addEventListener("DOMContentLoaded", () => {
     for (const t of String(text.className || "").split(/\s+/)) {
       if (t.indexOf("wl-") === 0 && t !== "wl-line") kind = t.slice(3);
     }
-    return lineKey(at.textContent, kind, text.textContent);
+    const instant = at.getAttribute("datetime");
+    return lineKey(instant ? whenAt(instant) : at.textContent, kind, text.textContent);
   }
 
   // followPanel keeps the open panel on its desk: its dot, chip and quiet
@@ -759,8 +825,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // controlForm is one of the panel's forms on a taken story, as the page
   // renders them.
-  function controlForm(action, fields) {
+  function controlForm(action, fields, act) {
     const form = el("form", "shoulder-form");
+    if (act) form.setAttribute("data-act", act);
     form.setAttribute("method", "post");
     form.setAttribute("action", action);
     for (const [tag, attrs, text] of fields) {
@@ -790,8 +857,8 @@ document.addEventListener("DOMContentLoaded", () => {
         ["button", { type: "submit" }, "Take back"]]),
       controlForm(base + "instruction", [["input", { type: "text", name: "text", maxlength: "1000", placeholder: "Nudge the agent" }],
         button("nudge", "Nudge")]),
-      controlForm(base + "instruction", [button("pause", "Pause")]),
-      controlForm(base + "instruction", [button("resume", "Resume")]),
+      controlForm(base + "instruction", [button("pause", "Pause")], "pause"),
+      controlForm(base + "instruction", [button("resume", "Resume")], "resume"),
       controlForm(base + "instruction", [["input", { type: "text", name: "agent", placeholder: "Agent" }],
         button("reassign", "Reassign")]),
     ];
@@ -799,6 +866,19 @@ document.addEventListener("DOMContentLoaded", () => {
     for (const f of made) {
       if (heard) box.insertBefore(f, heard);
       else box.appendChild(f);
+    }
+    showApplicable(sec);
+  }
+
+  // showApplicable shows Pause while the story runs and Resume once a pause
+  // was asked, as the story's view last said. Both forms stand; one is hidden.
+  function showApplicable(sec) {
+    const box = sec.querySelector(".shoulder-controls");
+    if (!box) return;
+    const paused = sec.getAttribute("data-paused") === "true";
+    for (const f of box.children) {
+      const act = f.getAttribute && f.getAttribute("data-act");
+      if (act) f.hidden = (act === "resume") !== paused;
     }
   }
 
@@ -885,6 +965,8 @@ document.addEventListener("DOMContentLoaded", () => {
   // old story lands in the area the panel dropped, on nothing it shows.
   function followMove(sec, st) {
     retargetShoulder(sec, st, sec.getAttribute("data-ws"), sec.getAttribute("data-story"));
+    sec.setAttribute("data-paused", ""); // the new story runs until its view says otherwise
+    showApplicable(sec);
     clearShoulderBody(sec);
     closeLines();
     openLines(sec);
@@ -959,7 +1041,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // An agent's shows on its desk in red and in the header's count, and a
   // cleared event takes that kind's alarm only — the kinds the agent still
   // holds stand — and one for an alarm never held finds nothing to remove;
-  // an idle alarm has no agent and shows in the header's count alone. An
+  // an idle alarm has no agent and shows in the header's count and list. An
   // event with neither an agent nor a source is malformed and dropped.
   source.addEventListener("alarm", (e) => {
     let al;
@@ -1331,7 +1413,10 @@ document.addEventListener("DOMContentLoaded", () => {
     const top = el("p", "paused-head");
     top.appendChild(el("strong", "", String(p.actor || "")));
     top.appendChild(document.createTextNode(" is paused "));
-    top.appendChild(el("span", "paused-since", "since " + whenAt(p.since) + (p.connected ? "" : " · not connected")));
+    const since = el("span", "paused-since", "since ");
+    since.appendChild(timeOf(p.since, "", whenAt(p.since)));
+    if (!p.connected) since.appendChild(document.createTextNode(" · not connected"));
+    top.appendChild(since);
     art.appendChild(top);
     const list = el("ul", "paused-problems");
     for (const x of Array.isArray(p.problems) ? p.problems : []) {
@@ -1342,7 +1427,12 @@ document.addEventListener("DOMContentLoaded", () => {
       list.appendChild(li);
     }
     art.appendChild(list);
-    if (p.checked_at) art.appendChild(el("p", "paused-note", "Checked again at " + whenAt(p.checked_at) + ": still paused."));
+    if (p.checked_at) {
+      const note = el("p", "paused-note", "Checked again at ");
+      note.appendChild(timeOf(p.checked_at, "", whenAt(p.checked_at)));
+      note.appendChild(document.createTextNode(": still paused."));
+      art.appendChild(note);
+    }
     if (p.try_asked) {
       art.appendChild(el("p", "paused-note paused-checking", p.connected ? "Checking again…" : "It will check again when it connects."));
       return art;
@@ -1367,6 +1457,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // renderPaused shows the whole list of paused programs, or hides the banner.
   function renderPaused(list) {
     paused = list.length;
+    pausedList = list;
     refreshAlarms();
     if (!pausedBanner) return;
     pausedBanner.hidden = paused === 0;
@@ -1464,6 +1555,7 @@ document.addEventListener("DOMContentLoaded", () => {
         };
         pick("n-wait");
         renderWaitingFrom(html);
+        renderAlarmsFrom(html);
         applyDesksFrom(html);
       })
       .catch(() => {}) // the page keeps the counts it has

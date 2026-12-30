@@ -101,9 +101,13 @@ func (s *site) storyLines(w http.ResponseWriter, r *http.Request) {
 	// The view the stream has last sent: a change to the story re-reads its
 	// instructions and sends the new view only when it differs from this one.
 	lastView := ""
+	// A story already told something opens the stream with its view: the page
+	// that subscribes may have been rendered before it was told.
+	told := false
 	if v, err := s.board.InstructionView(ws.Slug, id); err == nil {
 		if data, err := json.Marshal(v); err == nil {
 			lastView = string(data)
+			told = len(v.Open) > 0 || v.Last != nil
 		}
 	}
 
@@ -113,6 +117,9 @@ func (s *site) storyLines(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(http.StatusOK)
+	if told && !r.URL.Query().Has("run") {
+		fmt.Fprintf(w, "event: instruction\ndata: %s\n\n", lastView)
+	}
 	rc.Flush()
 
 	panel := &pusher{}
@@ -127,7 +134,7 @@ func (s *site) storyLines(w http.ResponseWriter, r *http.Request) {
 		ch, stopPauses := s.live.SubscribePauses()
 		defer stopPauses()
 		pauses = ch
-		panel.render = func(now time.Time) ([]byte, time.Time, error) { return s.storyPush(*ws, id, now) }
+		panel.render = func(now time.Time) ([]byte, time.Time, error) { return s.storyPush(*ws, id, now, actor(r)) }
 		sendRun()
 		rc.Flush()
 	}

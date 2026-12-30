@@ -235,6 +235,9 @@ func (w Where) Text() string {
 		parts := []string{s.Activity}
 		if s.Activity == "waiting" && s.WaitingOn != "" {
 			parts = []string{"waiting on " + s.WaitingOn}
+			if s.WaitingUntil != "" {
+				parts[0] += " until " + s.WaitingUntil
+			}
 		}
 		if s.TakenBy != "" {
 			parts = append(parts, "taken by "+s.TakenBy)

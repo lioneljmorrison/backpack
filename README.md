@@ -218,12 +218,16 @@ you sign out or the token is revoked. The home page is the floor. At the top,
 each story being worked has one panel: what the run is doing now and for how
 long, whether it needs you, one progress bar and every attempt below it,
 newest first, with its model and why it failed. A question is answered from
-the panel. The same panel is on the story's page, and both update as the run
-goes. A sentence over them says how many runs are going and what needs you.
-Below are the agents, a desk for each. A desk shows a story only while the agent is working on it: the
-job in plain words, the time on it and its latest line. When the job ends (its
-last line is a result or a failure) the agent is free, keeping one line about
-what it did last, so with nothing running the whole floor is quiet.
+the panel. A run that waits says what for and, when known, until when or when
+it tries again, and is not called quiet. The same panel is on the story's
+page, and both update as the run goes. A sentence over them says how many runs
+are going and what needs you. A story a person paused says so on its panel
+and by whom, with **Resume** there, on the floor and on the story's page, and
+the sentence counts it ("1 paused by you"). Below are the agents, a desk for each. A desk
+shows a story only while the agent is working on it: the job in plain words,
+the time on it and its latest line. When the job ends (its last line is a
+result or a failure) the agent is free, keeping one line about what it did
+last, so with nothing running the whole floor is quiet.
 Every page shares one look — the HQ look: a near-black page, desk cards
 and one blue accent — whatever the system's light or dark setting is. The
 fonts are Inter, Space Grotesk and JetBrains Mono where installed, with a
@@ -246,6 +250,11 @@ A taken story's desk also carries the story's instructions — a nudge, a pause,
 a resume or a reassign — what is sent, and the program's answer, done or
 refused with its reason, updating live; the program holding the story hears
 each one on its jobs stream.
+The desk shows Pause while the story runs and Resume once a pause was asked,
+taken or not; an asked pause or resume not yet answered says asked, and a
+refusal puts the button back. Between steps no desk holds the story, so its
+run panel is where it is resumed. Resume pressed on a story that is not paused,
+or no longer in progress, changes nothing and says why.
 The floor also carries the company conversation: ask Backpack from its side
 panel and every question is kept — who asked, what and when — and shown
 there live to every page watching the company. The **Ask** button in the floor's
@@ -265,7 +274,10 @@ alarm cleared.
 Above the desks, the header
 shows the company pulse — the lines per minute over the last minute — and the
 counts: agents at work, stories in flight, things waiting for the owner and
-alarms, which update live too. The waiting count links to the desk
+alarms, which update live too. Pressing the alarm count lists the alarms
+standing now — who, what and where, each with a link to its story, the
+services page or the paused program's banner, or without one when its story
+is gone. The waiting count links to the desk
 (`/desk`): every open question across the workspaces — answerable there with
 the same buttons and free text as a story's page — every phase holding
 proposed stories, and every proposed story in no phase, oldest first,
@@ -275,7 +287,7 @@ address, goes there), and says how many services need attention when any do:
 those marked "Needs you" or "Not reachable", as counted when the page was
 loaded. The page is one card per source each program reports, with its health
 in words and colour: "Needs you", "Not reachable", "Allowance used up",
-"Closed", "Working", "On standby" or "Not checked yet" (no reading yet). Those
+"Closed", "Paused", "Working", "On standby" or "Not checked yet" (no reading yet). Those
 that need you come first, then by name, each naming its program. "Working"
 means the source is reported open and its program is connected now; if the
 program is not connected an open source says "Last read" with the age instead,
@@ -298,6 +310,18 @@ back: the service is either no longer refused, or "Needs you" again with the
 button and one new message. The request is kept until then, so an engine that
 is not running gets it when it connects. It needs an engine that answers it
 (see `try_sources` in `api/openapi.yaml`).
+
+Every card has a **Pause** button, to keep the engine from giving that service
+new work until you press **Start**; work already running on it finishes. Only a
+signed-in browser can press either. The card says the engine was asked, by whom
+and when, until the engine confirms; only then is it marked "Paused" (also on
+the Models page), which wins over the other marks, keeps the engine's reason,
+and is not counted as needing attention. An engine that is not running is told
+when it connects, and one that does not know pausing leaves the card saying
+"asked". Before you pause the last unpaused service of a job or an agent, the
+card says which. A service the engine stops listing has no card, so it cannot
+be started until it is listed again; it stays paused meanwhile. It needs an
+engine that answers it (see `paused_sources` in `api/openapi.yaml`).
 
 A models link beside it leads to `/models`: a block per job showing how each
 model from each service has done — when it is asked (first, next or last), a

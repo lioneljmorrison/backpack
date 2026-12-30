@@ -171,7 +171,8 @@ func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if r.URL.Query().Has("runs") {
-		panels.render = s.floorPush
+		viewer := actor(r)
+		panels.render = func(now time.Time) ([]byte, time.Time, error) { return s.floorPush(now, viewer) }
 		sendRuns()
 	}
 	if err := rc.Flush(); err != nil {

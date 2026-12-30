@@ -149,6 +149,12 @@ chatPanel.appendChild(chatClose);
 chatPanel.appendChild(chatList);
 chatPanel.appendChild(chatEmpty);
 
+// The alarm list's stand-ins: the popover and the list inside it.
+const alarmBox = new El("div");
+alarmBox.className = "alarm-list";
+const alarmUl = new El("ul");
+alarmUl.innerHTML = "";
+
 const listeners = {};
 // The panels the scenario sets up, as the floor page renders them.
 const sections = [];
@@ -160,6 +166,8 @@ const document = {
     if (sel === ".floor-head") return head;
     if (sel === ".waiting-banner") return waitBanner;
     if (sel === ".paused-banner") return pausedBanner;
+    if (sel === ".alarm-list") return alarmBox;
+    if (sel === "[data-alarm-list]") return alarmUl;
     if (sel === "[data-chat-toggle]") return chatToggle;
     if (sel === "[data-chat-badge]") return chatBadge;
     if (sel === "[data-chat-panel]") return chatPanel;
@@ -974,6 +982,93 @@ async function liveScenario() {
   }
 }
 
+// The header's alarm count and the list it opens: the word follows the
+// count, the count can be pressed only while an alarm stands, the list is
+// the server's, re-read as the alarms change, and it shuts when the last one
+// clears — but not while a reconnect passes the count through nothing.
+async function alarmListScenario() {
+  const toggle = new El("button");
+  toggle.className = "alarm-toggle";
+  toggle.disabled = true;
+  const word = new El("span");
+  word.className = "alarm-word";
+  head.appendChild(toggle);
+  head.appendChild(word);
+  let shut = 0;
+  alarmBox.hidePopover = () => { shut++; };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 1300));
+  const page = (items) => '<ul data-alarm-list>' + items + '</ul>';
+  const loop = (agent, o) => Object.assign({ kind: "loop", actor: "prog", agent_id: agent }, o);
+
+  fetchHtml = page("<li>one</li>");
+  emit("alarm", loop("a1"));
+  check(word.textContent === "alarm", "one alarm reads " + word.textContent);
+  check(toggle.disabled === false, "the count of one alarm cannot be pressed");
+  await settle();
+  check(alarmUl.innerHTML === "<li>one</li>", "the list is " + alarmUl.innerHTML);
+
+  fetchHtml = page("<li>one</li><li>two</li>");
+  emit("alarm", loop("a2"));
+  check(word.textContent === "alarms", "two alarms read " + word.textContent);
+  await settle();
+  check(alarmUl.innerHTML === "<li>one</li><li>two</li>", "the second alarm is not listed: " + alarmUl.innerHTML);
+
+  // A reconnect: the opening clears the alarms and sends them again.
+  emit("agents", []);
+  emit("alarm", loop("a1"));
+  emit("alarm", loop("a2"));
+  await settle();
+  check(shut === 0, "a reconnect shut the list");
+
+  fetchHtml = page("<li>two</li>");
+  emit("alarm", loop("a1", { cleared: true }));
+  await settle();
+  check(alarmUl.innerHTML === "<li>two</li>", "the cleared alarm is still listed: " + alarmUl.innerHTML);
+  check(shut === 0, "the list shut while an alarm stands");
+
+  fetchHtml = page("");
+  emit("alarm", loop("a2", { cleared: true }));
+  check(word.textContent === "alarms" && nAlarm.textContent === "0", "none reads " + nAlarm.textContent + " " + word.textContent);
+  check(toggle.disabled === true, "the count of no alarms can be pressed");
+  await settle();
+  check(alarmUl.innerHTML === "", "the list is not empty: " + alarmUl.innerHTML);
+  check(shut === 1, "the list did not shut as the last alarm cleared: " + shut);
+}
+
+// pauseButtonScenario checks that the panel offers Pause or Resume by the
+// story's view, never both, and keeps to it when the controls are rebuilt.
+function pauseButtonScenario() {
+  const sec = restShoulder("a1", ["earlier"]);
+  emit("agents", [state({ agent_id: "a1" })]);
+  emit("agent", a1({ taken: true }));
+  fire(deskOf("a1"), "click", { target: deskOf("a1").querySelector(".who") });
+  const form = (act) => sec.querySelector(".shoulder-controls").children
+    .find((c) => c.getAttribute && c.getAttribute("data-act") === act);
+  const shown = () => ["pause", "resume"].filter((a) => form(a) && !form(a).hidden).join(",");
+  check(shown() === "pause", "a running story offers " + shown());
+  fireLine("instruction", { open: [{ kind: "pause", by: "Jev" }], last: null, paused: true });
+  check(shown() === "resume", "a story asked to pause offers " + shown());
+  let t = textOf(sec.querySelector(".shoulder-instructions"));
+  check(t.includes("pause asked"), "an untaken pause does not say asked: " + t);
+  fireLine("instruction", { open: [], last: { kind: "nudge", done: true, by: "prog" }, paused: true });
+  check(shown() === "resume", "a paused story offers " + shown());
+  // The job ends and the next begins: the controls are built afresh.
+  emit("agent", a1({ taken: true, ended: true, job_end: iso(fakeNow) }));
+  check(shown() === "", "a resting panel offers " + shown());
+  emit("agent", a1({ taken: true, story: "S-2" }));
+  check(shown() === "pause", "the next story offers " + shown());
+  fireLine("instruction", { open: [], last: { kind: "pause", done: true, by: "prog" }, paused: true });
+  check(shown() === "resume", "the next story, paused, offers " + shown());
+  fireLine("instruction", { open: [{ kind: "resume", by: "Jev" }], last: null, paused: false });
+  check(shown() === "pause", "a story asked to resume offers " + shown());
+  t = textOf(sec.querySelector(".shoulder-instructions"));
+  check(t.includes("resume asked"), "an untaken resume does not say asked: " + t);
+  // Straight from a paused story to the next, without a rest between.
+  fireLine("instruction", { open: [], last: { kind: "pause", done: true, by: "prog" }, paused: true });
+  emit("agent", a1({ taken: true, story: "S-3" }));
+  check(shown() === "pause", "a paused story's Resume stayed on the next: " + shown());
+}
+
 // alarmScenario checks the alarm: an alarm event raises the alarm on its
 // desk and in the header's count, a cleared event takes them away, an alarm
 // for an agent with no desk is counted and lands when a desk arrives, an
@@ -1479,8 +1574,59 @@ async function chatReloadScenario() {
   check(chatRows().length === 3, "the opening message doubled a row on the restored panel: " + chatRows().length + " rows");
 }
 
+// stampsScenario checks the times the script paints (S-214): each is a time
+// element carrying the exact instant, so the page's one script can put it on
+// the reader's clock, and nothing the script compares is the painted text.
+async function stampsScenario() {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const stamps = (n, out = []) => {
+    if (n.tagName === "time") out.push(n);
+    for (const c of n.children || []) stamps(c, out);
+    return out;
+  };
+  const says = (e) => [e.getAttribute("datetime"), e.getAttribute("data-time"), e.textContent].join(" ");
+
+  emit("pauses", [{ actor: "prog", id: "p1", since: "2026-12-28T10:00:00Z", checked_at: "2026-12-28T10:05:00Z",
+    connected: false, try_asked: false, problems: [] }]);
+  const paused = stamps(pausedBanner).map((e) => e.getAttribute("datetime") + " " + e.textContent).join("; ");
+  check(paused === "2026-12-28T10:00:00Z 2026-12-28 10:00; 2026-12-28T10:05:00Z 2026-12-28 10:05",
+    "the paused banner's times are " + paused);
+  check(textOf(pausedBanner).includes("since 2026-12-28 10:00 · not connected"), "the pause reads " + textOf(pausedBanner));
+
+  // A resting desk's last job: the hour and minute are a time of their own.
+  emit("agent", a1({ agent_id: "a9", ended: true, job_end: "2026-12-15T10:00:30Z",
+    last_job: "Last: failed while building on S-1, at 10:00. The reason is on the story" }));
+  const last = deskOf("a9") && deskOf("a9").querySelector(".last-job");
+  const at = last ? stamps(last) : [];
+  check(at.length === 1 && says(at[0]) === "2026-12-15T10:00:30Z hm 10:00", "the last job's time is " + at.map(says));
+  check(textOf(last) === "Last: failed while building on S-1, at 10:00. The reason is on the story", "it reads " + textOf(last));
+
+  // A panel's lines, once the shared script has put them on the reader's
+  // clock: a reconnect still knows the line it has.
+  const sec = shoulder("a1", "demo", "S-1", []);
+  emit("agents", [a1({})]);
+  fire(deskOf("a1"), "click", { target: deskOf("a1").querySelector(".job") });
+  fireLine("line", { agent_id: "a1", kind: "step", text: "third", at: "2026-12-15T10:00:00Z" });
+  const lines = sec.querySelector(".shoulder-lines");
+  const stamp = lines && lines.children[0].children[0];
+  check(stamp && stamp.tagName === "time" && stamp.className === "wl-at" &&
+    stamp.getAttribute("datetime") === "2026-12-15T10:00:00Z", "a live line's time is not a time element");
+  if (!stamp) return;
+  stamp.textContent = "2026-12-15 05:00";
+  pageJson = JSON.stringify({ lines: [
+    { agent_id: "a1", kind: "step", text: "fourth", at: "2026-12-15T10:01:00Z" },
+    { agent_id: "a1", kind: "step", text: "third", at: "2026-12-15T10:00:00Z" },
+  ] });
+  fireLine("error", "{}");
+  fireLine("open", "{}");
+  await sleep(20);
+  check(lines.children.length === 2, "the reconnect left " + lines.children.length + " lines, want 2: " + textOf(lines));
+}
+
 const finish = () => console.log(fails.join("\n"));
-if (scenario === "header") {
+if (scenario === "stamps") {
+  stampsScenario().then(finish);
+} else if (scenario === "header") {
   headerScenario().then(finish);
 } else if (scenario === "reread") {
   rereadScenario().then(finish);
@@ -1498,8 +1644,12 @@ if (scenario === "header") {
   alarmScenario();
 } else if (scenario === "paused") {
   pausedScenario();
+} else if (scenario === "pausebutton") {
+  pauseButtonScenario();
 } else if (scenario === "kinds") {
   kindsScenario();
+} else if (scenario === "alarmlist") {
+  alarmListScenario().then(finish);
 } else if (scenario === "follow") {
   followScenario().then(finish);
 } else if (scenario === "apply") {
@@ -1728,7 +1878,7 @@ if (scenario === "header") {
   check(false, "unknown scenario " + scenario);
 }
 
-if (scenario !== "header" && scenario !== "reread" && scenario !== "banner" && scenario !== "chatpanel" && scenario !== "chatreload" && scenario !== "panel" && scenario !== "live" && scenario !== "follow") finish();
+if (scenario !== "header" && scenario !== "reread" && scenario !== "banner" && scenario !== "chatpanel" && scenario !== "chatreload" && scenario !== "panel" && scenario !== "live" && scenario !== "follow" && scenario !== "alarmlist" && scenario !== "stamps") finish();
 `
 
 // runFloorHarness runs the floor's script through the harness under the
@@ -1948,4 +2098,21 @@ func TestTheShoulderPanelOpensAsASideDrawer(t *testing.T) {
 	if !strings.Contains(m[0], `type="button"`) {
 		t.Errorf("the panel's close button can submit: %s", m[0])
 	}
+}
+
+// The floor's script keeps the header's alarm count, its word and the list it
+// opens with the alarms raised now.
+func TestTheFloorScriptKeepsTheAlarmList(t *testing.T) {
+	runFloorHarness(t, "alarmlist")
+}
+
+// Every time the floor's script paints carries its exact instant, and a
+// line put on the reader's clock is still known after a reconnect.
+func TestTheFloorScriptStampsItsTimes(t *testing.T) {
+	runFloorHarness(t, "stamps")
+}
+
+// The panel offers Pause or Resume, whichever applies, live.
+func TestTheFloorScriptOffersPauseOrResume(t *testing.T) {
+	runFloorHarness(t, "pausebutton")
 }

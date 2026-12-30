@@ -75,10 +75,41 @@ func (b *Board) recordHeartbeats(ws, id, actor string, lines []WorkLine, at stri
 		k := heartbeatKey{actor, l.AgentID}
 		h, heard := b.heartbeats[k]
 		h.follow(id, l, heard, at)
+		b.followSend(&h, actor, id, l, at)
 		h.Actor, h.AgentID, h.Workspace, h.Text, h.At = actor, l.AgentID, ws, l.Text, at
 		b.heartbeatSeq++
 		h.seq = b.heartbeatSeq
 		b.heartbeats[k] = h
+	}
+}
+
+// followSend names the job of a desk whose line is about a try that only sends
+// a checked task, which follow reads as planning. The line saying only the send
+// is left opens such a try for every agent of the program on the story, though
+// not for the one that says it, which sends nothing; the next stage line, or a
+// model job, closes it. The caller holds heartbeatsMu.
+func (b *Board) followSend(h *Heartbeat, actor, id string, l WorkLine, at string) {
+	k := [2]string{actor, id}
+	said := (l.Kind == "step" || l.Kind == "result") && sendLine.MatchString(l.Text)
+	switch {
+	case l.Kind == "stage" || l.Kind == "step" && runningStep.MatchString(l.Text):
+		delete(b.sending, k)
+	case sendFailed.MatchString(l.Text) && b.sending[k] && h.Job == "checking the tests":
+		// The send was said by another desk; this one's check passed.
+		h.Failed = false
+	case sendFailed.MatchString(l.Text):
+		if h.Job != sendJob {
+			// The job before it ended well: its times are not the send's.
+			h.Job, h.JobStart, h.JobEnd = sendJob, "", at
+		}
+	case b.sending[k] && h.Job == stageJobs["plan"], said && l.Kind == "step":
+		h.Job = sendJob
+	}
+	if said {
+		if b.sending == nil {
+			b.sending = map[[2]string]bool{}
+		}
+		b.sending[k] = true
 	}
 }
 

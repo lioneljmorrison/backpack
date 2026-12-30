@@ -26,14 +26,24 @@ var modelJobs = map[string]string{
 	"write_tests":    "writing the tests",
 	"check_tests":    "checking the tests",
 	"find_defects":   "looking for defects",
+	"check_claim":    claimJob,
 	"decide":         "deciding a question",
 	"write_question": "writing a question",
 	"rescue":         "working out a rescue",
 }
 
+// sendJob is what a try does when it only delivers a task already written and
+// checked: nothing is being planned.
+const sendJob = "sending the task to the builder"
+
+// claimJob is a model reading a builder's claim that the tests cannot be
+// passed.
+const claimJob = "checking the builder's claim"
+
 // jobsDone is each job as it is said once it has ended, before the story's id.
 var jobsDone = map[string]string{
 	"planning the story":             "planned",
+	sendJob:                          "sent the task to the builder for",
 	"writing the tests":              "wrote the tests for",
 	"writing and checking the tests": "wrote and checked the tests for",
 	"checking the tests":             "checked the tests for",
@@ -43,6 +53,7 @@ var jobsDone = map[string]string{
 	"publishing the pull request":    "published the pull request for",
 	"arranging the merge":            "arranged the merge of",
 	"looking for defects":            "looked for defects in",
+	claimJob:                         "checked the builder's claim on",
 	"deciding a question":            "decided a question on",
 	"writing a question":             "wrote a question on",
 	"working out a rescue":           "worked out a rescue for",
