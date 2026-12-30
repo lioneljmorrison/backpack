@@ -1386,6 +1386,7 @@ paths:
                 goal: { type: string }
                 plan: { type: string }
                 kind: { type: string, enum: [bug], description: "Mark the story as a bug; omit for any other story" }
+                effort: { type: integer, enum: [1, 2, 3, 5, 8, 13], description: "The story's Planning Poker number; omit for none" }
                 found_in: { type: string, example: S-3, description: "The story this one was found while building; 404 if unknown, 409 if closed" }
                 follow_up_reason: { type: string, example: "The export test is missing a case", description: "Why this story, found while building found_in, may go ahead in an approved phase. Needs found_in" }
                 phase: { type: integer, minimum: 1, description: "Omit for a story with no phase; 404 if unknown, 409 if the phase is closed" }
@@ -1446,6 +1447,7 @@ paths:
                 branch: { type: string }
                 pr_url: { type: string }
                 kind: { type: string, enum: [bug, ""], description: "bug marks the story as a bug; an empty string clears the mark" }
+                effort: { type: integer, enum: [0, 1, 2, 3, 5, 8, 13], description: "The story's Planning Poker number; 0 clears it, omit to leave it" }
                 auto_build: { type: boolean, description: "true marks the story for a program to build; false clears the mark; omit to leave it" }
                 phase: { type: integer, minimum: 0, description: "The phase to move the story into; 0 takes it out of its phase" }
       responses:
@@ -2651,6 +2653,7 @@ components:
         goal: { type: string }
         plan: { type: string }
         kind: { type: string, enum: [bug], description: "Absent unless the story is a bug" }
+        effort: { type: integer, enum: [1, 2, 3, 5, 8, 13], description: "The story's Planning Poker number; absent when it has none" }
         auto_build: { type: boolean, description: "Present (true) only when a person marked the story for a program to build" }
         taken_by: { type: string, description: "The caller that took the story to build it; present only while it is in progress, and cleared by every move out of it. Only the holder can send a taken story to review; anyone can hold or close it. A move to the backlog by anyone else also clears auto_build; Backpack's own return of a vanished program's story keeps it" }
         phase: { type: integer, description: "Absent for a story with no phase" }

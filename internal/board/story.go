@@ -3,6 +3,7 @@ package board
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/FalkorDB/falkordb-go/v2"
@@ -19,6 +20,8 @@ type Story struct {
 	Plan        string `json:"plan"`
 	// Kind is "bug" for a bug; none for any other story.
 	Kind string `json:"kind,omitempty"`
+	// Effort is the story's Planning Poker number; 0 means none.
+	Effort int `json:"effort,omitempty"`
 	// AutoBuild marks a story a program may take and build by itself; set by
 	// a person, never by adding a story.
 	AutoBuild bool `json:"auto_build,omitempty"`
@@ -105,6 +108,8 @@ type NewStory struct {
 	Goal        string `json:"goal"`
 	Plan        string `json:"plan"`
 	Kind        string `json:"kind"`
+	// Effort is a number on the scale, or 0 for none.
+	Effort int `json:"effort"`
 	// FoundIn names the story this one was found while building.
 	FoundIn string `json:"found_in"`
 	// Repo names the repository that holds the story, fixed from then on. It
@@ -197,6 +202,8 @@ type StoryPatch struct {
 	PRURL       *string `json:"pr_url"`
 	// Kind "bug" marks the story as a bug; "" clears the mark.
 	Kind *string `json:"kind"`
+	// Effort sets the number; 0 clears it.
+	Effort *int `json:"effort"`
 	// AutoBuild marks the story for automatic building, or clears the mark.
 	AutoBuild *bool `json:"auto_build"`
 	// Phase is the number of the phase to move the story into; 0 takes it out of
@@ -211,6 +218,17 @@ const kindBug = "bug"
 func checkKind(k string) error {
 	if k != "" && k != kindBug {
 		return refuse(Invalid, "kind is %q, or empty for none", kindBug)
+	}
+	return nil
+}
+
+// efforts is the Planning Poker scale; 0 is no number.
+var efforts = []int{0, 1, 2, 3, 5, 8, 13}
+
+// checkEffort refuses a number off the scale. A big one is never refused.
+func checkEffort(n int) error {
+	if !slices.Contains(efforts, n) {
+		return refuse(Invalid, "effort is 1, 2, 3, 5, 8 or 13, or 0 for none")
 	}
 	return nil
 }
@@ -252,6 +270,9 @@ func (b *Board) AddStory(ws, actor string, s NewStory) (out Story, err error) {
 	if err := checkKind(s.Kind); err != nil {
 		return Story{}, err
 	}
+	if err := checkEffort(s.Effort); err != nil {
+		return Story{}, err
+	}
 	if s.StraightIn != nil {
 		if err := checkStraightIn(s); err != nil {
 			return Story{}, err
@@ -273,6 +294,10 @@ func (b *Board) AddStory(ws, actor string, s NewStory) (out Story, err error) {
 	// A follow-up's placement text is decided in the query, by whether it went
 	// ahead; this is the text when it did.
 	aheadText := "Straight into the backlog" + strings.TrimPrefix(placed, "Proposed") + ", a follow-up inside the approved phase"
+	var effort any
+	if s.Effort != 0 {
+		effort = s.Effort
+	}
 	var straight any
 	if x := s.StraightIn; x != nil {
 		straight = true
@@ -319,7 +344,7 @@ func (b *Board) AddStory(ws, actor string, s NewStory) (out Story, err error) {
 			FOREACH (_ IN CASE WHEN violation IS NULL THEN [1] ELSE [] END |
 				SET w.next_story = w.next_story + 1
 				CREATE (s:Story {id: id, title: $title, description: $description, goal: $goal,
-					plan: $plan, kind: $kind, straight_in: $straightIn, rank: $rank, created_by: $actor, created_at: $now,
+					plan: $plan, kind: $kind, effort: $effort, straight_in: $straightIn, rank: $rank, created_by: $actor, created_at: $now,
 					status: CASE WHEN NOT $follow THEN $status WHEN ahead THEN 'backlog' ELSE 'proposed' END,
 					auto_build: CASE WHEN ahead THEN true END})
 				CREATE (rp)-[:HOLDS]->(s)
@@ -337,7 +362,7 @@ func (b *Board) AddStory(ws, actor string, s NewStory) (out Story, err error) {
 			map[string]any{
 				"repo": s.Repo, "phase": s.Phase, "anchor": at.anchor, "anchorRank": at.anchorRank, "lo": at.lo, "hi": at.hi,
 				"rank": Between(at.lo, at.hi), "title": s.Title, "description": s.Description,
-				"goal": s.Goal, "plan": s.Plan, "kind": orNull(s.Kind), "found": s.FoundIn, "status": status, "placed": placed, "ahead": aheadText, "follow": s.FollowUp != "", "reasoning": orNull(s.Reasoning),
+				"goal": s.Goal, "plan": s.Plan, "kind": orNull(s.Kind), "effort": effort, "found": s.FoundIn, "status": status, "placed": placed, "ahead": aheadText, "follow": s.FollowUp != "", "reasoning": orNull(s.Reasoning),
 				"actor": actor, "now": now(), "straight": s.StraightIn != nil, "straightIn": straight, "complete": complete,
 			}, nil)
 		if err != nil {
@@ -526,6 +551,11 @@ func (b *Board) UpdateStoryDetail(ws, actor, id string, patch StoryPatch) (_ Sto
 	if err := checkKind(deref(patch.Kind)); err != nil {
 		return StoryUpdate{}, err
 	}
+	if patch.Effort != nil {
+		if err := checkEffort(*patch.Effort); err != nil {
+			return StoryUpdate{}, err
+		}
+	}
 	if patch.Phase != nil && *patch.Phase < 0 {
 		return StoryUpdate{}, refuse(Invalid, "phase is a phase number, or 0 for none")
 	}
@@ -541,11 +571,20 @@ func (b *Board) UpdateStoryDetail(ws, actor, id string, patch StoryPatch) (_ Sto
 	if patch.Phase != nil {
 		phase = *patch.Phase
 	}
+	// old and given compare as text, so the number does too.
+	var effort any
+	var effortText *string
+	if patch.Effort != nil {
+		effort = *patch.Effort
+		t := strconv.Itoa(*patch.Effort)
+		effortText = &t
+	}
 	res, err := g.Query(`
 		MATCH (w:Workspace), (s:Story {id: $id})
 		WITH w, s, coalesce($activity, s.activity) AS activity, coalesce(w.next_log, 1) AS n,
 			[coalesce(s.title, ''), coalesce(s.description, ''), coalesce(s.goal, ''), coalesce(s.plan, ''),
-				coalesce(s.activity, ''), coalesce(s.waiting_on, ''), coalesce(s.branch, ''), coalesce(s.pr_url, ''), coalesce(s.kind, '')] AS old
+				coalesce(s.activity, ''), coalesce(s.waiting_on, ''), coalesce(s.branch, ''), coalesce(s.pr_url, ''), coalesce(s.kind, ''),
+				toString(coalesce(s.effort, 0))] AS old
 		OPTIONAL MATCH (sp:Phase)-[ce:CONTAINS]->(s)
 		OPTIONAL MATCH (tp:Phase {number: $phase})
 		WITH w, s, activity, n, old, sp, ce, tp,
@@ -583,6 +622,7 @@ func (b *Board) UpdateStoryDetail(ws, actor, id string, patch StoryPatch) (_ Sto
 				s.branch = coalesce($branch, s.branch),
 				s.pr_url = coalesce($pr, s.pr_url),
 				s.kind = CASE WHEN $kind IS NULL THEN s.kind WHEN $kind = '' THEN null ELSE $kind END,
+				s.effort = CASE WHEN $effort IS NULL THEN s.effort WHEN $effort = 0 THEN null ELSE $effort END,
 				s.auto_build = CASE WHEN $auto IS NULL THEN s.auto_build WHEN $auto THEN true END,
 				s.updated_by = $actor, s.updated_at = $now
 			FOREACH (__ IN CASE WHEN goalChanged OR planChanged THEN [1] ELSE [] END |
@@ -604,7 +644,7 @@ func (b *Board) UpdateStoryDetail(ws, actor, id string, patch StoryPatch) (_ Sto
 			moves, sp.number AS fromPhase, lateOn, lateOnPhase, earlyDep, earlyDepPhase`,
 		map[string]any{"id": id, "title": opt(patch.Title), "description": opt(patch.Description),
 			"goal": opt(patch.Goal), "plan": opt(patch.Plan), "activity": opt(patch.Activity),
-			"waiting": opt(patch.WaitingOn), "branch": opt(patch.Branch), "pr": opt(patch.PRURL), "kind": opt(patch.Kind),
+			"waiting": opt(patch.WaitingOn), "branch": opt(patch.Branch), "pr": opt(patch.PRURL), "kind": opt(patch.Kind), "effort": effort,
 			"auto": optBool(patch.AutoBuild), "phase": phase,
 			"done": append(slices.Clone(complete), Closed), "actor": actor, "now": now()}, nil)
 	if err != nil {
@@ -646,7 +686,8 @@ func (b *Board) UpdateStoryDetail(ws, actor, id string, patch StoryPatch) (_ Sto
 		name string
 		to   *string
 	}{{"title", patch.Title}, {"description", patch.Description}, {"goal", patch.Goal}, {"plan", patch.Plan},
-		{"activity", patch.Activity}, {"waiting_on", patch.WaitingOn}, {"branch", patch.Branch}, {"pr_url", patch.PRURL}, {"kind", patch.Kind}}
+		{"activity", patch.Activity}, {"waiting_on", patch.WaitingOn}, {"branch", patch.Branch}, {"pr_url", patch.PRURL}, {"kind", patch.Kind},
+		{"effort", effortText}}
 	changed := []string{}
 	for i, f := range given {
 		if f.to != nil && i < len(old) && *f.to != old[i] {
@@ -694,7 +735,7 @@ func stories(g *falkordb.Graph, id string) ([]Story, error) {
 		OPTIONAL MATCH (s)-[:HAS_ATTACHMENT]->(at:Attachment)
 		WITH s, rp, p, rel, blocked_by, blocks, linked, fi, found, collect(CASE WHEN at IS NULL THEN null ELSE {id: at.id, name: at.name, type: at.type, size: at.size} END) AS attachments
 		RETURN s.id AS id, rp.name AS repo, s.title AS title, s.description AS description, s.goal AS goal,
-			s.plan AS plan, s.kind AS kind, s.auto_build AS auto_build, s.taken_by AS taken_by, s.straight_in AS straight_in, fi.id AS found_in, found, attachments, s.status AS status, p.number AS phase, blocked_by, blocks, linked,
+			s.plan AS plan, s.kind AS kind, s.effort AS effort, s.auto_build AS auto_build, s.taken_by AS taken_by, s.straight_in AS straight_in, fi.id AS found_in, found, attachments, s.status AS status, p.number AS phase, blocked_by, blocks, linked,
 			rel.id AS release_id, rel.version AS release_version,
 			s.held_from AS held_from, s.hold_reason AS hold_reason, s.activity AS activity,
 			s.waiting_on AS waiting_on, s.branch AS branch, s.into AS into, s.pr_url AS pr_url, s.workaround AS workaround,
@@ -725,7 +766,7 @@ func stories(g *falkordb.Graph, id string) ([]Story, error) {
 		}
 		out = append(out, Story{
 			ID: str(r, "id"), Repo: str(r, "repo"), Title: str(r, "title"), Description: str(r, "description"),
-			Goal: str(r, "goal"), Plan: str(r, "plan"), Kind: str(r, "kind"), AutoBuild: flag(r, "auto_build"), TakenBy: str(r, "taken_by"), StraightIn: flag(r, "straight_in"), FoundIn: str(r, "found_in"), Found: byNumber(strs(r, "found")), Status: str(r, "status"), Phase: num(r, "phase"),
+			Goal: str(r, "goal"), Plan: str(r, "plan"), Kind: str(r, "kind"), Effort: num(r, "effort"), AutoBuild: flag(r, "auto_build"), TakenBy: str(r, "taken_by"), StraightIn: flag(r, "straight_in"), FoundIn: str(r, "found_in"), Found: byNumber(strs(r, "found")), Status: str(r, "status"), Phase: num(r, "phase"),
 			BlockedBy: blockedBy, Blocks: byNumber(strs(r, "blocks")),
 			Blocked: len(blockedBy) > 0, linked: flag(r, "linked"),
 			HeldFrom: str(r, "held_from"), HoldReason: str(r, "hold_reason"), Activity: str(r, "activity"),

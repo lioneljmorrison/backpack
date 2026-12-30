@@ -101,6 +101,15 @@ a story of no kind is an ordinary story. The mark shows on the story's reads,
 in search and as a badge on the web card. It changes nothing about rank or
 status.
 
+**Effort.** A story can carry a Planning Poker number, `effort`: 1, 2, 3, 5,
+8 or 13, set when it is added or with an edit, where 0 clears it. Anything else
+is refused, and a story with none shows none. Backpack stores the number and
+never refuses a big one, since a person may keep a story whole; the planning
+rules carry the limit: 1 to 3 is the target, 5 is allowed when the plan says
+why it can't be smaller, and 8 or 13 is split before it is proposed into slices
+that each work and can be tested alone. Changing it marks no dependent as
+upstream changed, and a new goal or plan leaves it as it was.
+
 **Found in.** When building one story turns up another, the new story can
 name the story it was found in (stories only, not ideas), as `found_in` on
 add. The link is made when the story is created, an unknown story is refused,

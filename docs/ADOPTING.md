@@ -377,6 +377,9 @@ is never committed. `actions` lists rarer actions; run rarer changes through
   `add_story` and its `reasoning`, waits as proposed for a person (a bug with a
   clear fix: `add_bug_fix`), then `add_dependency`. Break an `add_idea`
   into proposed stories and any phase, then `refine_idea` it.
+- **Size each story** with `effort` (1, 2, 3, 5, 8, 13). 1 to 3 is the target;
+  5 is allowed when the plan says why it can't be smaller; 8 or 13 is split
+  before it is proposed, each slice working and testable alone.
 - **Many changes** go in one `batch`; read each answer.
 ```
 
