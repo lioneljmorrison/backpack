@@ -165,3 +165,68 @@ func TestScorecardRefusesAndKeepsTheSavedList(t *testing.T) {
 		})
 	}
 }
+
+// Place, points and note are optional (S-191).
+func TestScorecardTakesPlacesPointsAndNotesAndKeepsTheSavedListOnARefusal(t *testing.T) {
+	h, token, b := scorecardAPI(t)
+	placedMember := func(source string, place int) map[string]any {
+		m := scoreMember()
+		maps.Copy(m, map[string]any{"source": source, "place": place, "risk": 1, "time": 2, "cost": 0, "note": "Free and quick."})
+		return m
+	}
+	unplaced := scoreMember()
+	unplaced["source"] = "service-b"
+	if w := scorecardCall(h, token, scoresJSON(t, placedMember("service-a", 1), unplaced)); w.Code != http.StatusNoContent {
+		t.Fatalf("code %d body %q", w.Code, w.Body)
+	}
+	saved := scorecards(t, b)
+	got := saved[0].Scores
+	if len(got) != 2 || got[0].Place == nil || *got[0].Place != 1 || got[0].Risk == nil || *got[0].Risk != 1 ||
+		got[0].Time == nil || *got[0].Time != 2 || got[0].Cost == nil || *got[0].Cost != 0 || got[0].Note != "Free and quick." {
+		t.Fatalf("stored %+v", got)
+	}
+	if p := got[1]; p.Place != nil || p.Risk != nil || p.Time != nil || p.Cost != nil || p.Note != "" {
+		t.Fatalf("a row that sent none holds %+v", p)
+	}
+
+	type refusal struct {
+		name, field string
+		rows        []map[string]any
+	}
+	cases := []refusal{
+		{"two rows in one place", "place", []map[string]any{placedMember("service-a", 1), placedMember("service-b", 1)}},
+		{"a note that is too long", "note", []map[string]any{func() map[string]any {
+			m := placedMember("service-a", 1)
+			m["note"] = strings.Repeat("n", 201)
+			return m
+		}()}},
+	}
+	wrong := map[string]any{"place": "1", "risk": 1.5, "time": "2", "cost": false, "note": 4}
+	for field, value := range wrong {
+		null, typed := placedMember("service-a", 1), placedMember("service-a", 1)
+		null[field], typed[field] = nil, value
+		cases = append(cases,
+			refusal{"null " + field, field, []map[string]any{null}},
+			refusal{"wrong type " + field, field, []map[string]any{typed}})
+	}
+	for _, field := range []string{"risk", "time", "cost"} {
+		half := placedMember("service-a", 1)
+		delete(half, field)
+		cases = append(cases, refusal{"points without " + field, field, []map[string]any{half}})
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := scorecardCall(h, token, scoresJSON(t, c.rows...))
+			var answer struct{ Error string }
+			if err := json.Unmarshal(w.Body.Bytes(), &answer); err != nil {
+				t.Fatalf("code %d body %q", w.Code, w.Body)
+			}
+			if w.Code != http.StatusBadRequest || !strings.Contains(answer.Error, c.field) {
+				t.Fatalf("code %d error %q, want 400 naming %q", w.Code, answer.Error, c.field)
+			}
+			if now := scorecards(t, b); !reflect.DeepEqual(now, saved) {
+				t.Fatalf("the saved list changed: %+v", now)
+			}
+		})
+	}
+}

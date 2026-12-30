@@ -81,20 +81,32 @@ func decodeScores(w http.ResponseWriter, r *http.Request) ([]board.Score, error)
 	return scores, nil
 }
 
-// decodeScore reads one row from dec. Every member is required.
+// decodeScore reads one row from dec. Every member but the last five, the
+// program's order, is required.
 func decodeScore(dec *json.Decoder) (board.Score, error) {
 	var s board.Score
 	// Each member's destination and what it must be, in the contract's order.
 	fields := []struct {
 		name, kind string
 		into       any
+		optional   bool
 	}{
-		{"job", "a string", &s.Job}, {"source", "a string", &s.Source}, {"model", "a string", &s.Model},
-		{"usable", "an integer", &s.Usable}, {"tries", "an integer", &s.Tries},
-		{"recent_usable", "an integer", &s.RecentUsable}, {"recent_tries", "an integer", &s.RecentTries},
-		{"average_seconds", "a number", &s.AverageSeconds},
-		{"last_used", "a string", &s.LastUsed}, {"group", "a string", &s.Group},
-		{"in_use", "a boolean", &s.InUse},
+		{name: "job", kind: "a string", into: &s.Job},
+		{name: "source", kind: "a string", into: &s.Source},
+		{name: "model", kind: "a string", into: &s.Model},
+		{name: "usable", kind: "an integer", into: &s.Usable},
+		{name: "tries", kind: "an integer", into: &s.Tries},
+		{name: "recent_usable", kind: "an integer", into: &s.RecentUsable},
+		{name: "recent_tries", kind: "an integer", into: &s.RecentTries},
+		{name: "average_seconds", kind: "a number", into: &s.AverageSeconds},
+		{name: "last_used", kind: "a string", into: &s.LastUsed},
+		{name: "group", kind: "a string", into: &s.Group},
+		{name: "in_use", kind: "a boolean", into: &s.InUse},
+		{name: "place", kind: "an integer", into: &s.Place, optional: true},
+		{name: "risk", kind: "an integer", into: &s.Risk, optional: true},
+		{name: "time", kind: "an integer", into: &s.Time, optional: true},
+		{name: "cost", kind: "an integer", into: &s.Cost, optional: true},
+		{name: "note", kind: "a string", into: &s.Note, optional: true},
 	}
 	seen, err := readJSONFields(dec, func(name string) error {
 		for _, f := range fields {
@@ -125,7 +137,7 @@ func decodeScore(dec *json.Decoder) (board.Score, error) {
 		return board.Score{}, err
 	}
 	for _, f := range fields {
-		if !seen[f.name] {
+		if !seen[f.name] && !f.optional {
 			return board.Score{}, fmt.Errorf("missing field %s", f.name)
 		}
 	}

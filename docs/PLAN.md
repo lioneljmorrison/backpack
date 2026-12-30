@@ -771,9 +771,13 @@ and its own token, and a new list replaces the old one. Each row is a `job`, a
 `recent_tries` (the latest, at most 10), `average_seconds` (0 is not timed),
 `last_used` (empty exactly when never tried), the `group` it is asked in
 (`ok`, `unproven`, `unreliable`, or empty where the scorecard does not choose)
-and whether it is `in_use`. It is as strict as the sources route: every member
-is required, unknown and repeated ones are refused, the same job, source and
-model twice is refused, and so are counts that cannot be true. A refusal
+and whether it is `in_use`. A row may also carry what the program's order makes
+of it (S-191): its `place` in the job (1 first, only when in use, one row to a
+place), its points for `risk`, `time` and `cost` (0 to 9, all three or none)
+and a `note` saying why (one line, at most 200 characters). It is as strict as
+the sources route: every other member is required, unknown, null and repeated
+ones are refused, the same job, source and model twice is refused, and so are
+counts that cannot be true. A refusal
 leaves the saved list as it was. Jobs and models are not checked against
 anything. Each program's list is one node in the system graph; HTTP only, no
 MCP tool and no read-back route.
@@ -1190,6 +1194,17 @@ Builds carry no "Asked" label, because builders are chosen by a different
 record, and the block says so. The page says that usable means the answer
 could be read, not that it was right. It watches nothing: a reload shows the
 latest list, with when it was sent.
+
+**Models: the engine's own order, and why** (2026-12-30, S-191). The page used
+to guess the order from the groups and never said why. Where a program sends
+places, a job's models are shown in that order (any without a place after
+them), each with its place, its reason in words and the total and three points.
+The place says when it is asked, so only two tags stay beside it: "Asked last"
+for a failing model and "Gets a turn" for a new one, which may sit ahead of
+models with fewer points. The total is risk + time + cost, which is the order
+for a small story; a hard one counts risk twice, and the page says so above.
+A scorecard without places looks as it did. Builds send no points. Moving a
+model by hand is another story.
 
 **The idle-capacity alarm** (2026-12-16, S-145). Free capacity that sits idle
 raises an alarm: a source that is open and free while none of its agents holds

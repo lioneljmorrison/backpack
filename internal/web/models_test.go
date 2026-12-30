@@ -222,3 +222,69 @@ func TestTheFloorLinksToTheModelsPage(t *testing.T) {
 	h, _, _, _ := payrollSite(t)
 	wantPage(t, getAt(h, "/", modelsAt), `href="/models">models</a>`)
 }
+
+// A program may say where its order puts each model, and why (S-191).
+
+// withPlace is a row the program's order puts at place, with its points.
+func withPlace(s board.Score, place, risk, spent, cost int, note string) board.Score {
+	s.Place, s.Risk, s.Time, s.Cost, s.Note = &place, &risk, &spent, &cost, note
+	return s
+}
+
+const (
+	oldOrder = "Among models marked the same, free ones are asked first"
+	newOrder = "Where models have a place, the fewest points goes first: risk (double on a hard story), time and cost. " +
+		"A failing model goes last. A new one gets a turn, even with more points. The order shown is for a small story."
+)
+
+func TestModelsWithPlacesAreShownInThatOrderAndSayWhy(t *testing.T) {
+	failing := tried("decide", "s", "failing-one")
+	failing.Group = "unreliable"
+	page := modelsPage(t,
+		tried("decide", "s", "no-place"),
+		withPlace(failing, 3, 2, 2, 0, "Failing, so it goes last."),
+		withPlace(tried("decide", "s", "second-one"), 2, 1, 1, 0, "Free and quick."),
+		withPlace(untried("decide", "s", "new-one", "unproven"), 1, 3, 2, 1, "New, so it gets a turn."),
+	)
+	wantOrder(t, page, ">new-one<", ">second-one<", ">failing-one<", ">no-place<")
+	wantAll(t, page,
+		`<span class="score-place">#1</span> <span class="tag">Gets a turn</span>`,
+		`<span class="score-place">#2</span></span>`,
+		`<span class="score-place">#3</span> <span class="tag bad">Asked last</span>`,
+		"New, so it gets a turn.", "Free and quick.", "Failing, so it goes last.",
+		"6 points: risk 3, time 2, cost 1",
+		"2 points: risk 1, time 1, cost 0",
+		`class="score-bar poor"`,
+		newOrder,
+	)
+	wantNone(t, page, oldOrder)
+	// The row with no place is as it was: only it says when it is asked.
+	if n := strings.Count(page, "Asked first"); n != 1 {
+		t.Errorf("Asked first %d times, want once: %s", n, page)
+	}
+}
+
+func TestAPlaceAPointsSumAndANoteEachShowAlone(t *testing.T) {
+	place := 1
+	alone := tried("decide", "s", "placed-only")
+	alone.Place = &place
+	page := modelsPage(t, alone)
+	wantAll(t, page, `<span class="score-place">#1</span>`)
+	wantNone(t, page, "points:", `class="score-why`)
+
+	one := withPlace(tried("decide", "s", "m"), 1, 1, 0, 0, "")
+	page = modelsPage(t, one)
+	wantAll(t, page, "1 point: risk 1, time 0, cost 0")
+
+	noted := tried("decide", "s", "m")
+	noted.Note = "<b>why</b>"
+	page = modelsPage(t, noted)
+	wantAll(t, page, "&lt;b&gt;why", "Asked first", oldOrder)
+	wantNone(t, page, "<b>why", "points:")
+}
+
+func TestAScorecardWithoutPlacesReadsAsBefore(t *testing.T) {
+	page := modelsPage(t, tried("decide", "s", "m"))
+	wantAll(t, page, oldOrder, `<span class="score-when tag good">Asked first</span>`)
+	wantNone(t, page, "score-place", "score-why", "fewest points")
+}

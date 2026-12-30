@@ -114,3 +114,77 @@ func TestSetScorecardReplacesTheWholeList(t *testing.T) {
 		t.Fatalf("after an empty list: %+v", list)
 	}
 }
+
+// A row may also say where the program's order puts the model, and why
+// (S-191). Every one of those members is optional.
+
+func n(v int) *int { return &v }
+
+// placed is a valid row with a place, its points and a note.
+func placed(source string, place int) board.Score {
+	s := score()
+	s.Source, s.Place = source, n(place)
+	s.Risk, s.Time, s.Cost = n(1), n(2), n(0)
+	s.Note = "Free and nearly always usable."
+	return s
+}
+
+func TestValidateScorecardAcceptsPlacesPointsAndNotes(t *testing.T) {
+	first := placed("service-a", 1)
+	first.Risk, first.Time, first.Cost = n(0), n(0), n(0)
+	first.Note = strings.Repeat("é", 200)
+	// Gaps are the program's business, and so are a place without points,
+	// points without a place, and a row with neither in the same job.
+	gap := placed("service-b", 7)
+	gap.Risk, gap.Time, gap.Cost, gap.Note = nil, nil, nil, ""
+	points := placed("service-c", 1)
+	points.Place, points.InUse = nil, false
+	points.Risk, points.Time, points.Cost = n(9), n(9), n(9)
+	plain := score()
+	plain.Source = "service-d"
+	// Another job has its own places.
+	other := placed("service-a", 1)
+	other.Job = "decide"
+	if err := board.ValidateScorecard([]board.Score{first, gap, points, plain, other}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestValidateScorecardRefusesAHalfFilledOrImpossiblePlacing(t *testing.T) {
+	cases := []struct {
+		name, field string
+		change      func(*board.Score)
+	}{
+		{"place 0", "place", func(s *board.Score) { s.Place = n(0) }},
+		{"negative place", "place", func(s *board.Score) { s.Place = n(-1) }},
+		{"place on a model not in use", "place", func(s *board.Score) { s.InUse = false }},
+		{"risk missing", "risk", func(s *board.Score) { s.Risk = nil }},
+		{"time missing", "time", func(s *board.Score) { s.Time = nil }},
+		{"cost missing", "cost", func(s *board.Score) { s.Cost = nil }},
+		{"only risk", "time", func(s *board.Score) { s.Time, s.Cost = nil, nil }},
+		{"negative risk", "risk", func(s *board.Score) { s.Risk = n(-1) }},
+		{"risk above 9", "risk", func(s *board.Score) { s.Risk = n(10) }},
+		{"time above 9", "time", func(s *board.Score) { s.Time = n(10) }},
+		{"cost above 9", "cost", func(s *board.Score) { s.Cost = n(10) }},
+		{"two-line note", "note", func(s *board.Score) { s.Note = "a\nb" }},
+		{"long note", "note", func(s *board.Score) { s.Note = strings.Repeat("n", 201) }},
+		{"control character in note", "note", func(s *board.Score) { s.Note = "a\x00" }},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s := placed("service-a", 1)
+			c.change(&s)
+			err := board.ValidateScorecard([]board.Score{s})
+			if err == nil || !strings.Contains(err.Error(), c.field) {
+				t.Fatalf("err = %v, want a refusal naming %s", err, c.field)
+			}
+		})
+	}
+}
+
+func TestValidateScorecardRefusesTwoRowsOfAJobInOnePlace(t *testing.T) {
+	err := board.ValidateScorecard([]board.Score{placed("service-a", 2), placed("service-b", 2)})
+	if err == nil || !strings.Contains(err.Error(), "place") {
+		t.Fatalf("err = %v, want a refusal of the shared place", err)
+	}
+}

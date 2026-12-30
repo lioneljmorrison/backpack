@@ -3,6 +3,7 @@ package web
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -62,6 +63,9 @@ type modelsRow struct {
 	Percent float64
 	// Average is how long a try takes, empty when none was timed.
 	Average string
+	// Points is the total of risk, time and cost and each of them, empty when
+	// the row has none.
+	Points string
 }
 
 // askedRank is where each group comes among the models in use, and askedTag
@@ -82,6 +86,25 @@ func modelRow(s board.Score) modelsRow {
 	if s.RecentTries > 0 {
 		r.Percent = float64(s.RecentUsable) / float64(s.RecentTries) * 100
 	}
+	// A placed model's number says when it is asked, so it is tagged only
+	// when its group is worth saying beside it.
+	if s.Place != nil {
+		switch s.Group {
+		case "unproven":
+			r.When = "Gets a turn"
+		case "ok":
+			r.When, r.Tone = "", ""
+		}
+	}
+	if s.Risk != nil && s.Time != nil && s.Cost != nil {
+		// The total for a small story: a hard one counts the risk twice.
+		total := *s.Risk + *s.Time + *s.Cost
+		word := "points"
+		if total == 1 {
+			word = "point"
+		}
+		r.Points = fmt.Sprintf("%d %s: risk %d, time %d, cost %d", total, word, *s.Risk, *s.Time, *s.Cost)
+	}
 	switch {
 	case s.AverageSeconds == 0:
 	case s.AverageSeconds < 90:
@@ -100,8 +123,9 @@ func shortModel(id string) string {
 	return cmp.Or(short, id)
 }
 
-// modelJobBlocks sorts a program's rows into its job blocks. Rows that tie keep
-// the order they were sent in.
+// modelJobBlocks sorts a program's rows into its job blocks. Rows with a place
+// come in that order, ahead of any without; rows that tie keep the order they
+// were sent in.
 func modelJobBlocks(scores []board.Score) []modelsJob {
 	var jobs []modelsJob
 	at := map[string]int{}
@@ -133,15 +157,29 @@ func modelJobBlocks(scores []board.Score) []modelsJob {
 		}
 		return 0
 	}
+	place := func(r modelsRow) int {
+		if r.Place == nil {
+			return math.MaxInt
+		}
+		return *r.Place
+	}
 	for i := range jobs {
 		if n := rank(jobs[i]); n < len(modelJobNames) {
 			jobs[i].Name = modelJobNames[n].name
 		}
 		slices.SortStableFunc(jobs[i].Used, func(a, b modelsRow) int {
-			return cmp.Or(cmp.Compare(askedRank[a.Group], askedRank[b.Group]), cmp.Compare(untried(a), untried(b)))
+			return cmp.Or(cmp.Compare(place(a), place(b)),
+				cmp.Compare(askedRank[a.Group], askedRank[b.Group]), cmp.Compare(untried(a), untried(b)))
 		})
 	}
 	return jobs
+}
+
+// modelsData is the models page: the programs' scorecards, and whether any of
+// them says where a model comes.
+type modelsData struct {
+	Placed   bool
+	Programs []modelsProgram
 }
 
 // models renders the models page: each program's scorecard.
@@ -154,7 +192,7 @@ func (s *site) models(w http.ResponseWriter, r *http.Request) {
 	// The board's order is unspecified; the actor keeps the page stable.
 	slices.SortFunc(list, func(a, b board.ProgramScorecard) int { return cmp.Compare(a.Actor, b.Actor) })
 	now := deskNow(r)
-	programs := make([]modelsProgram, 0, len(list))
+	data := modelsData{Programs: make([]modelsProgram, 0, len(list))}
 	for _, p := range list {
 		if len(p.Scores) == 0 {
 			continue
@@ -163,7 +201,8 @@ func (s *site) models(w http.ResponseWriter, r *http.Request) {
 		if t, err := time.Parse(time.RFC3339, p.SentAt); err == nil {
 			m.SentAgo = heardAgo(now.Sub(t))
 		}
-		programs = append(programs, m)
+		data.Programs = append(data.Programs, m)
+		data.Placed = data.Placed || slices.ContainsFunc(p.Scores, func(s board.Score) bool { return s.Place != nil })
 	}
-	s.render(w, r, http.StatusOK, "models", page{Title: "Models", Data: programs})
+	s.render(w, r, http.StatusOK, "models", page{Title: "Models", Data: data})
 }

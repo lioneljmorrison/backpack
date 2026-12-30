@@ -282,7 +282,9 @@ A models link beside it leads to `/models`: a block per job showing how each
 model from each service has done — when it is asked (first, next or last), a
 bar for its last 10 tries, the average time and the tries in all. Models not
 used now are folded away. "Usable" means the answer could be read, not that
-it was right. A program sends the list with `PUT /v1/programs/scorecard`, and
+it was right. Where a program also sends its order, the models come in it, each
+with its place, the reason and its points for risk, time and cost (fewest goes
+first, for a small story). A program sends the list with `PUT /v1/programs/scorecard`, and
 the page reloads for the latest.
 A link in the header (an icon named "Activity", beside "Projects") leads
 to `/activity`: the latest notable events across the workspaces — stories
