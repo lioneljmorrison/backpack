@@ -12,10 +12,11 @@ import (
 // the count the record beside the lines kept of every line ever posted, and
 // recordOK says whether that record could be read. A story whose kept lines
 // are none has nothing to summarise and answers "". Each stage is measured
-// from its stage line to the end its agent reported, or to the next stage
-// line when cut short; a stage cut short on its last run is marked
-// unfinished. Every attempt keeps its job, model, time and outcome, as WalkRun
-// reads them; the summary says models are not recorded only when none is named.
+// from its stage line to the end its agent reported, or when cut short to the
+// next stage line, or to the story's last line when no stage line follows; a
+// stage cut short on its last run is marked unfinished. Every attempt keeps
+// its job, model, time and outcome, as WalkRun reads them; the summary says
+// models are not recorded only when none is named.
 func buildStreamSummary(data []byte, appended int, recordOK bool) string {
 	lines := parseWorkLines(data)
 	if len(lines) == 0 {
