@@ -30,7 +30,7 @@
     {{if .RecentTries}}
     <span class="score-bar{{if .Poor}} poor{{end}}" role="img" aria-label="{{.RecentUsable}} of the last {{.RecentTries}} usable"><span style="width: {{printf "%.0f" .Percent}}%"></span></span>
     <span class="score-n">{{.RecentUsable}} of last {{.RecentTries}}</span>
-    {{else if not .Tries}}<span class="score-n muted">Never tried</span>{{end}}
+    {{else if not .Tries}}<span class="score-n muted">No tries recorded</span>{{end}}
   </span>
   <span class="score-rest muted">{{if .Tries}}{{with .Average}}{{.}} on average · {{end}}{{.Tries}} {{if eq .Tries 1}}try{{else}}tries{{end}} in all{{end}}</span>
 </li>

@@ -143,7 +143,7 @@ func TestAJobWithNoModelInUseShowsOnlyItsFold(t *testing.T) {
 
 func TestAModelNeverTriedSaysSo(t *testing.T) {
 	page := modelsPage(t, untried("decide", "s", "m", "ok"))
-	wantAll(t, page, "Never tried")
+	wantAll(t, page, "No tries recorded")
 	wantNone(t, page, `class="score-bar`, "on average", "in all")
 }
 
@@ -163,7 +163,7 @@ func TestTheAverageAndTriesAreSaidPlainly(t *testing.T) {
 	// Tries with none of them recent: no bar to fill, and not "never".
 	noRecent := modelsPage(t, row(30, 3, 0))
 	wantAll(t, noRecent, "3 tries in all")
-	wantNone(t, noRecent, "Never tried", `class="score-bar`, "of last")
+	wantNone(t, noRecent, "No tries recorded", `class="score-bar`, "of last")
 }
 
 func TestTheBuildBlockSaysHowBuildersAreChosen(t *testing.T) {
