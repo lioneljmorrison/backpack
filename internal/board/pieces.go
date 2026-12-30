@@ -52,10 +52,11 @@ func PieceDoneWords(p StepPieces) string {
 }
 
 // IsBuildJob says whether a job is part of the build, the step whose pieces
-// are named.
+// are named. Reading a builder's claim is done at that step but is no piece of
+// it.
 func IsBuildJob(job string) bool {
 	step, ok := jobSteps[job]
-	return ok && step == BuildStep
+	return ok && step == BuildStep && job != claimJob
 }
 
 // stepPieces is the pieces a kept line carries, nil for none. Working left out
