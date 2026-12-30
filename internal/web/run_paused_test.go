@@ -149,7 +149,8 @@ func TestAQuietStepBeingPausedStillSaysQuiet(t *testing.T) {
 	f, id := pausedStory(t, checking[:4]...)
 	f.pause(t, id, "tester")
 	p := panel(t, f.page(t, "/", id, 3*time.Minute), id)
-	says(t, "the panel", p, "Nothing heard for 3 min", "Gone quiet", "Paused by you")
+	says(t, "the panel", p, "Nothing heard for 3 min", "Gone quiet", "Paused by you", "Nothing heard since")
+	neverSays(t, "the panel", p, "No end reported")
 	resumeForm(t, p, id)
 }
 

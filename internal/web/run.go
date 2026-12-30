@@ -399,7 +399,7 @@ func buildRun(in runInput) (runView, time.Time) {
 		v.Now = "Being worked"
 	case last == nil:
 		v.Now = "Taken by " + in.actor + ", no work reported yet"
-	case open && !paused:
+	case open:
 		work()
 	case silent:
 		silence()
