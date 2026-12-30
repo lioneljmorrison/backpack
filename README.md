@@ -248,8 +248,8 @@ refused with its reason, updating live; the program holding the story hears
 each one on its jobs stream.
 The floor also carries the company conversation: ask Backpack from its side
 panel and every question is kept — who asked, what and when — and shown
-there live to every page watching the company. The toggle at the page's edge
-opens the panel over the desks; its badge counts the messages that arrived
+there live to every page watching the company. The **Ask** button in the floor's
+header row opens the panel over the desks; its badge counts the messages that arrived
 while it was shut, the conversation is read again on opening so the panel is
 never stale, Escape or the close button shuts it again, and whether it was
 open is remembered across reloads. On a narrow screen it is a full-width

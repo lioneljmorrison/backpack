@@ -92,3 +92,19 @@ func TestFloorNoNoteWhenChatProgramConnected(t *testing.T) {
 		t.Fatal("the waiting note showed while a chat-capable program was connected")
 	}
 }
+
+// TestTheAskButtonSitsInTheFloorsHeaderRow: the button that opens the chat
+// is part of the header row, so it floats over nothing on the floor.
+func TestTheAskButtonSitsInTheFloorsHeaderRow(t *testing.T) {
+	h, _, _ := chatFloorSite(t)
+	_, rest, ok := strings.Cut(get(h, "/", "bp_good").Body.String(), `<div class="floor-head">`)
+	head, _, done := strings.Cut(rest, "</div>")
+	if !ok || !done {
+		t.Fatal("the floor has no header row")
+	}
+	for _, want := range []string{`data-chat-toggle`, `data-chat-badge`} {
+		if !strings.Contains(head, want) {
+			t.Errorf("the header row lacks %s:\n%s", want, head)
+		}
+	}
+}
