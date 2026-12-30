@@ -57,6 +57,9 @@ type Outcome struct {
 type InstructionView struct {
 	Open []Instruction `json:"open"`
 	Last *Outcome      `json:"last"`
+	// Paused is whether a pause, not a resume, was last asked: an open one
+	// says so, else the story keeps the last one its program took.
+	Paused bool `json:"paused"`
 }
 
 func (n NewInstruction) check() (NewInstruction, error) {
@@ -231,6 +234,8 @@ func (b *Board) AckInstruction(ws, actor, id string, a Ack) (err error) {
 				s.instr_last_reason = CASE WHEN $done THEN null ELSE $reason END,
 				s.instr_last_by = $actor,
 				s.instr_last_at = $at,
+				s.instr_paused = CASE WHEN NOT $done THEN s.instr_paused
+					WHEN kind = 'pause' THEN true WHEN kind = 'resume' THEN null ELSE s.instr_paused END,
 				w.next_log = ln + 1
 			CREATE (s)-[:LOGGED]->(:LogEntry {id: 'L-' + toString(ln), at: $at, actor: $actor,
 				kind: 'note', text: note})
@@ -274,7 +279,7 @@ func (b *Board) InstructionView(ws, id string) (_ InstructionView, err error) {
 		OPTIONAL MATCH (s)-[:INSTRUCTION]->(i:Instruction)
 		WITH s, i ORDER BY i.seq
 		RETURN s.instr_last_kind AS last_kind, s.instr_last_done AS last_done,
-			s.instr_last_reason AS last_reason, s.instr_last_by AS last_by, s.instr_last_at AS last_at,
+			s.instr_last_reason AS last_reason, s.instr_paused AS paused, s.instr_last_by AS last_by, s.instr_last_at AS last_at,
 			i.id AS id, i.kind AS kind, i.text AS text, i.agent AS agent, i.by AS by, i.at AS at`,
 		map[string]any{"id": id}, nil)
 	if err != nil {
@@ -282,10 +287,15 @@ func (b *Board) InstructionView(ws, id string) (_ InstructionView, err error) {
 	}
 	out := InstructionView{}
 	found := false
+	asked := "" // the open pause or resume, of which there is at most one
 	for res.Next() {
 		found = true
 		r := res.Record()
+		out.Paused = flag(r, "paused")
 		if k := str(r, "kind"); k != "" {
+			if k == Pause || k == Resume {
+				asked = k
+			}
 			out.Open = append(out.Open, Instruction{
 				Story: id, ID: str(r, "id"), Kind: k, Text: str(r, "text"), Agent: str(r, "agent"),
 				By: str(r, "by"), At: str(r, "at"),
@@ -295,6 +305,9 @@ func (b *Board) InstructionView(ws, id string) (_ InstructionView, err error) {
 			out.Last = &Outcome{Kind: k, Done: flag(r, "last_done"), Reason: str(r, "last_reason"),
 				By: str(r, "last_by"), At: str(r, "last_at")}
 		}
+	}
+	if asked != "" {
+		out.Paused = asked == Pause
 	}
 	if !found {
 		return InstructionView{}, refuse(NotFound, "no story %q", id)

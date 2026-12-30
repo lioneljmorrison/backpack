@@ -468,7 +468,15 @@ panel shows what is sent and the last outcome — right on every page load, and
 live while the panel is open: the story's own lines stream also sends an
 `instruction` event carrying the story's current view whenever a change to
 the story leaves that view different from the last sent, so no new push
-machinery exists.
+machinery exists. A stream opened on a story already told something starts
+with that view, so a panel rendered earlier catches up.
+
+**Pause or Resume (S-216).** The desk offers one of the two: Pause while the
+story runs, Resume once a pause was asked. An open pause or resume says which
+was last asked; when the program takes one, the story keeps it
+(`instr_paused`), so a refusal needs nothing put back. Leaving In progress
+(a move, a question, a give-back) forgets it. A pause taken before the story
+kept this shows Pause.
 
 **A program that vanishes.** Backpack counts a program as present while it has
 a jobs connection open on the workspace (one name may have several). When its

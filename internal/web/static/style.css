@@ -889,6 +889,7 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
 .instr-outcome { color: var(--muted); }
 .shoulder-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .shoulder-controls .heard { margin-left: auto; }
+.shoulder-form[hidden] { display: none; }
 .shoulder-controls input[type="text"] { min-width: 0; width: 120px; }
 
 @media (max-width: 640px) {

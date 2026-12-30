@@ -149,7 +149,7 @@
   {{with $d.Instruction}}
   {{if or .Open .Last}}
   <div class="shoulder-instructions">
-    {{range $i := .Open}}<p class="instr instr-{{$i.Kind}}"><strong>{{$i.Kind}}</strong>{{with $i.Text}} — {{.}}{{end}}{{with $i.Agent}} → {{.}}{{end}}</p>
+    {{range $i := .Open}}<p class="instr instr-{{$i.Kind}}"><strong>{{$i.Kind}}</strong>{{if or (eq $i.Kind "pause") (eq $i.Kind "resume")}} asked{{end}}{{with $i.Text}} — {{.}}{{end}}{{with $i.Agent}} → {{.}}{{end}}</p>
     {{end}}
     {{with .Last}}<p class="instr instr-outcome">{{if .Done}}{{.Kind}} done{{else}}{{.Kind}} refused: {{.Reason}}{{end}} <span class="muted">by {{.By}}</span></p>{{end}}
   </div>
@@ -177,10 +177,10 @@
       <input type="text" name="text" maxlength="1000" placeholder="Nudge the agent">
       <button type="submit" name="kind" value="nudge">Nudge</button>
     </form>
-    <form class="shoulder-form" method="post" action="/w/{{$d.Workspace}}/stories/{{$d.Story}}/instruction">
+    <form class="shoulder-form" data-act="pause" method="post" action="/w/{{$d.Workspace}}/stories/{{$d.Story}}/instruction"{{if $d.Instruction.Paused}} hidden{{end}}>
       <button type="submit" name="kind" value="pause">Pause</button>
     </form>
-    <form class="shoulder-form" method="post" action="/w/{{$d.Workspace}}/stories/{{$d.Story}}/instruction">
+    <form class="shoulder-form" data-act="resume" method="post" action="/w/{{$d.Workspace}}/stories/{{$d.Story}}/instruction"{{if not $d.Instruction.Paused}} hidden{{end}}>
       <button type="submit" name="kind" value="resume">Resume</button>
     </form>
     <form class="shoulder-form" method="post" action="/w/{{$d.Workspace}}/stories/{{$d.Story}}/instruction">

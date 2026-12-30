@@ -1035,6 +1035,40 @@ async function alarmListScenario() {
   check(shut === 1, "the list did not shut as the last alarm cleared: " + shut);
 }
 
+// pauseButtonScenario checks that the panel offers Pause or Resume by the
+// story's view, never both, and keeps to it when the controls are rebuilt.
+function pauseButtonScenario() {
+  const sec = restShoulder("a1", ["earlier"]);
+  emit("agents", [state({ agent_id: "a1" })]);
+  emit("agent", a1({ taken: true }));
+  fire(deskOf("a1"), "click", { target: deskOf("a1").querySelector(".who") });
+  const form = (act) => sec.querySelector(".shoulder-controls").children
+    .find((c) => c.getAttribute && c.getAttribute("data-act") === act);
+  const shown = () => ["pause", "resume"].filter((a) => form(a) && !form(a).hidden).join(",");
+  check(shown() === "pause", "a running story offers " + shown());
+  fireLine("instruction", { open: [{ kind: "pause", by: "Jev" }], last: null, paused: true });
+  check(shown() === "resume", "a story asked to pause offers " + shown());
+  let t = textOf(sec.querySelector(".shoulder-instructions"));
+  check(t.includes("pause asked"), "an untaken pause does not say asked: " + t);
+  fireLine("instruction", { open: [], last: { kind: "nudge", done: true, by: "prog" }, paused: true });
+  check(shown() === "resume", "a paused story offers " + shown());
+  // The job ends and the next begins: the controls are built afresh.
+  emit("agent", a1({ taken: true, ended: true, job_end: iso(fakeNow) }));
+  check(shown() === "", "a resting panel offers " + shown());
+  emit("agent", a1({ taken: true, story: "S-2" }));
+  check(shown() === "pause", "the next story offers " + shown());
+  fireLine("instruction", { open: [], last: { kind: "pause", done: true, by: "prog" }, paused: true });
+  check(shown() === "resume", "the next story, paused, offers " + shown());
+  fireLine("instruction", { open: [{ kind: "resume", by: "Jev" }], last: null, paused: false });
+  check(shown() === "pause", "a story asked to resume offers " + shown());
+  t = textOf(sec.querySelector(".shoulder-instructions"));
+  check(t.includes("resume asked"), "an untaken resume does not say asked: " + t);
+  // Straight from a paused story to the next, without a rest between.
+  fireLine("instruction", { open: [], last: { kind: "pause", done: true, by: "prog" }, paused: true });
+  emit("agent", a1({ taken: true, story: "S-3" }));
+  check(shown() === "pause", "a paused story's Resume stayed on the next: " + shown());
+}
+
 // alarmScenario checks the alarm: an alarm event raises the alarm on its
 // desk and in the header's count, a cleared event takes them away, an alarm
 // for an agent with no desk is counted and lands when a desk arrives, an
@@ -1610,6 +1644,8 @@ if (scenario === "stamps") {
   alarmScenario();
 } else if (scenario === "paused") {
   pausedScenario();
+} else if (scenario === "pausebutton") {
+  pauseButtonScenario();
 } else if (scenario === "kinds") {
   kindsScenario();
 } else if (scenario === "alarmlist") {
@@ -2074,4 +2110,9 @@ func TestTheFloorScriptKeepsTheAlarmList(t *testing.T) {
 // line put on the reader's clock is still known after a reconnect.
 func TestTheFloorScriptStampsItsTimes(t *testing.T) {
 	runFloorHarness(t, "stamps")
+}
+
+// The panel offers Pause or Resume, whichever applies, live.
+func TestTheFloorScriptOffersPauseOrResume(t *testing.T) {
+	runFloorHarness(t, "pausebutton")
 }

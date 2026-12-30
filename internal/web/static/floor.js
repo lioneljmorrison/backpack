@@ -646,6 +646,8 @@ document.addEventListener("DOMContentLoaded", () => {
   // words and a refusal's reason are the poster's, and markup in them is
   // shown as text.
   function renderInstructions(sec, v) {
+    sec.setAttribute("data-paused", v.paused ? "true" : "");
+    showApplicable(sec);
     const word = (s) => (s == null ? "" : String(s));
     const open = Array.isArray(v.open) ? v.open : [];
     const last = v.last && typeof v.last === "object" ? v.last : null;
@@ -669,6 +671,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const strong = document.createElement("strong");
       strong.textContent = word(i.kind);
       p.appendChild(strong);
+      if (i.kind === "pause" || i.kind === "resume") p.appendChild(document.createTextNode(" asked"));
       if (i.text) p.appendChild(document.createTextNode(" — " + word(i.text)));
       if (i.agent) p.appendChild(document.createTextNode(" → " + word(i.agent)));
       area.appendChild(p);
@@ -822,8 +825,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // controlForm is one of the panel's forms on a taken story, as the page
   // renders them.
-  function controlForm(action, fields) {
+  function controlForm(action, fields, act) {
     const form = el("form", "shoulder-form");
+    if (act) form.setAttribute("data-act", act);
     form.setAttribute("method", "post");
     form.setAttribute("action", action);
     for (const [tag, attrs, text] of fields) {
@@ -853,8 +857,8 @@ document.addEventListener("DOMContentLoaded", () => {
         ["button", { type: "submit" }, "Take back"]]),
       controlForm(base + "instruction", [["input", { type: "text", name: "text", maxlength: "1000", placeholder: "Nudge the agent" }],
         button("nudge", "Nudge")]),
-      controlForm(base + "instruction", [button("pause", "Pause")]),
-      controlForm(base + "instruction", [button("resume", "Resume")]),
+      controlForm(base + "instruction", [button("pause", "Pause")], "pause"),
+      controlForm(base + "instruction", [button("resume", "Resume")], "resume"),
       controlForm(base + "instruction", [["input", { type: "text", name: "agent", placeholder: "Agent" }],
         button("reassign", "Reassign")]),
     ];
@@ -862,6 +866,19 @@ document.addEventListener("DOMContentLoaded", () => {
     for (const f of made) {
       if (heard) box.insertBefore(f, heard);
       else box.appendChild(f);
+    }
+    showApplicable(sec);
+  }
+
+  // showApplicable shows Pause while the story runs and Resume once a pause
+  // was asked, as the story's view last said. Both forms stand; one is hidden.
+  function showApplicable(sec) {
+    const box = sec.querySelector(".shoulder-controls");
+    if (!box) return;
+    const paused = sec.getAttribute("data-paused") === "true";
+    for (const f of box.children) {
+      const act = f.getAttribute && f.getAttribute("data-act");
+      if (act) f.hidden = (act === "resume") !== paused;
     }
   }
 
@@ -948,6 +965,8 @@ document.addEventListener("DOMContentLoaded", () => {
   // old story lands in the area the panel dropped, on nothing it shows.
   function followMove(sec, st) {
     retargetShoulder(sec, st, sec.getAttribute("data-ws"), sec.getAttribute("data-story"));
+    sec.setAttribute("data-paused", ""); // the new story runs until its view says otherwise
+    showApplicable(sec);
     clearShoulderBody(sec);
     closeLines();
     openLines(sec);
