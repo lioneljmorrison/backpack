@@ -103,3 +103,52 @@ func TestTheBoardNamesAStoryWaitingOnAnAnswer(t *testing.T) {
 	asked(t, b)
 	wantPage(t, get(h, "/w/demo", "bp_good"), "Pick a scheduler")
 }
+
+// cardOn is one story's card as the board paints it, markup and all.
+func cardOn(t *testing.T, board, id string) string {
+	t.Helper()
+	_, rest, ok := strings.Cut(board, `data-id="`+id+`"`)
+	body, _, done := strings.Cut(rest, `</article>`)
+	if !ok || !done {
+		t.Fatalf("no card for %s", id)
+	}
+	return body
+}
+
+func TestACardWithAnOpenQuestionSaysItNeedsAnAnswerAndLeadsToTheStory(t *testing.T) {
+	h, b := withDemo(t)
+	s, page := asked(t, b)
+	got := cardOn(t, get(h, "/w/demo", "bp_good").Body.String(), s.ID)
+	if !strings.Contains(got, `<a class="tag warn ask" href="`+page+`">Needs your answer</a>`) {
+		t.Errorf("the card lacks the link to its question:\n%s", got)
+	}
+	if strings.Contains(got, "cron") {
+		t.Errorf("the card shows the question itself:\n%s", got)
+	}
+}
+
+func TestACardStopsAskingOnceTheQuestionIsAnsweredOrWithdrawn(t *testing.T) {
+	for name, end := range map[string]func(*board.Board, board.Story){
+		"answered": func(b *board.Board, s board.Story) {
+			must[board.Story](t)(b.AnswerQuestion("demo", "tester", s.ID, board.Answer{Text: "Queue"}))
+		},
+		"withdrawn": func(b *board.Board, s board.Story) {
+			must[board.Story](t)(b.SetStatus("demo", "tester", s.ID, board.StatusChange{To: board.Backlog}))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, b := withDemo(t)
+			s, _ := asked(t, b)
+			end(b, s)
+			if got := cardOn(t, get(h, "/w/demo", "bp_good").Body.String(), s.ID); strings.Contains(got, "Needs your answer") {
+				t.Errorf("the card still asks:\n%s", got)
+			}
+			// Held again, for an ordinary reason: the card says that reason.
+			must[board.Story](t)(b.SetStatus("demo", "tester", s.ID, board.StatusChange{To: board.OnHold, Reason: "Waiting on parts"}))
+			got := cardOn(t, get(h, "/w/demo", "bp_good").Body.String(), s.ID)
+			if !strings.Contains(got, "Waiting on parts") || strings.Contains(got, "Needs your answer") {
+				t.Errorf("an ordinary hold is not shown as one:\n%s", got)
+			}
+		})
+	}
+}
