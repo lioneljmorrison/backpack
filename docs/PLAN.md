@@ -698,13 +698,17 @@ the move, counting the lines kept and the total posted with the drops the
 cap made — from a small record kept beside the lines and updated with each
 batch, so it counts the lines written before a restart too — the time from
 the first to the last line, the tries and real time of each stage — each
-stage line measured from its start to the end its agent reported, or to the
-next stage line when cut short and marked unfinished, with the runs of the
-stage added up — every attempt's job, model, time and outcome, read the way
-the run view reads them, without the failure's reason, and the agents that
-worked. The summary says models are not recorded on work lines only when no
-attempt names one; a record that is missing or broken never stops a story
-completing: the summary then says so. The story's
+stage line measured from its start to the end its agent reported, or when cut
+short to the next stage line, or to the story's last line when no stage line
+follows, and a stage is marked unfinished only when its last run has no end,
+with the runs of the stage added up — every attempt's job, model, time and
+outcome, read the way the run view reads them, without the failure's reason,
+and the agents that worked. One exception: a stage's failure added after
+other agents did its work is timed from the stage line to the failure, unlike
+in the run view, where it is a moment with no length. The summary says
+models are not recorded on work lines only when no attempt names one; a
+record that is missing or broken never stops a story completing: the summary
+then says so. The story's
 files are then removed; a removal that fails is left for the next start,
 which removes the files of every completed story. The lines are kept
 through a hold and a return to the backlog, and a later merge into main
