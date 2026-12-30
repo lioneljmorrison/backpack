@@ -43,12 +43,12 @@
 <section class="paused-banner"{{if not .Paused}} hidden{{end}}>
   {{range .Paused}}
   <article class="paused-item">
-    <p class="paused-head"><strong>{{.Actor}}</strong> is paused <span class="paused-since">since {{when .Since}}{{if not .Connected}} · not connected{{end}}</span></p>
+    <p class="paused-head"><strong>{{.Actor}}</strong> is paused <span class="paused-since">since <time datetime="{{.Since}}">{{when .Since}}</time>{{if not .Connected}} · not connected{{end}}</span></p>
     <ul class="paused-problems">
       {{range .Problems}}<li><span class="paused-text">{{.Text}}</span> <span class="paused-fix">{{.Fix}}</span></li>
       {{end}}
     </ul>
-    {{with .CheckedAt}}<p class="paused-note">Checked again at {{when .}}: still paused.</p>{{end}}
+    {{with .CheckedAt}}<p class="paused-note">Checked again at <time datetime="{{.}}">{{when .}}</time>: still paused.</p>{{end}}
     {{if .TryAsked}}<p class="paused-note paused-checking">{{if .Connected}}Checking again…{{else}}It will check again when it connects.{{end}}</p>
     {{else}}<form class="paused-try" method="post" action="/programs/try-again">
       <input type="hidden" name="program" value="{{.Actor}}">
@@ -108,7 +108,7 @@
     <p class="heard">Not heard from yet</p>
     {{else}}
     <p class="desk-free">Waiting for the next story</p>
-    {{with $d.LastJob}}<p class="last-job">{{.}}</p>{{end}}
+    {{if $d.LastJob}}{{with $d.LastJobParts}}<p class="last-job">{{.Before}}{{with .Ended}}<time datetime="{{.At}}" data-time="hm">{{.Text}}</time>{{end}}{{.After}}</p>{{end}}{{end}}
     {{end}}
     {{with $d.Alarm}}<p class="desk-alarm">{{.Text}}</p>{{end}}
   </article>
@@ -140,7 +140,7 @@
   <p class="desk-job"><span class="job">{{$d.Job}}</span>{{if $d.Since}}<span class="elapsed" data-since="{{$d.Since}}">{{$d.Elapsed}}</span>{{end}}</p>
   {{if $d.Lines}}
   <div class="shoulder-lines">
-    {{range $l := $d.Lines}}<p class="wl"><span class="wl-at">{{when $l.At}}</span><span class="wl-line wl-{{$l.Kind}}">{{$l.Text}}</span></p>
+    {{range $l := $d.Lines}}<p class="wl"><time datetime="{{$l.At}}" class="wl-at">{{when $l.At}}</time><span class="wl-line wl-{{$l.Kind}}">{{$l.Text}}</span></p>
     {{end}}
   </div>
   {{else}}
@@ -160,7 +160,7 @@
   {{if $d.Recent}}
   <p class="shoulder-rest-note muted">Last lines from its open stories:</p>
   <div class="shoulder-lines">
-    {{range $l := $d.Recent}}<p class="wl"><span class="wl-at">{{when $l.At}}</span><span class="wl-line wl-{{$l.Kind}}">{{$l.Text}}</span></p>
+    {{range $l := $d.Recent}}<p class="wl"><time datetime="{{$l.At}}" class="wl-at">{{when $l.At}}</time><span class="wl-line wl-{{$l.Kind}}">{{$l.Text}}</span></p>
     {{end}}
   </div>
   {{else}}

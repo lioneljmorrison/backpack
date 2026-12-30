@@ -52,6 +52,7 @@ type runView struct {
 	// Now is the status line; Since, when set, is what its time counts from.
 	Now, Since, Elapsed string
 	Join                string // what stands between Now and its time
+	Until               *stamp // the time Now ends on, nil when it names none
 	Detail              string
 	// Need is the chip, and Tone its class: "calm", "warn" or "ask".
 	Need, Tone string
@@ -89,7 +90,8 @@ type runHearts struct {
 
 // runRow is one attempt.
 type runRow struct {
-	At, What, Who, Took, Since, Result, Tone string
+	At, Heard                            *stamp // Heard is the time Result ends on
+	What, Who, Took, Since, Result, Tone string
 }
 
 // runInput is everything a run is told from.
@@ -169,6 +171,7 @@ func buildRun(in runInput) (runView, time.Time) {
 	// working is the one state in which the last attempt is shown as running.
 	working := false
 	lastResult := "No end reported"
+	var lastHeard *stamp
 	watch := func() {
 		if heardErr == nil && !silent {
 			next = heard.Add(silentAfter)
@@ -204,7 +207,8 @@ func buildRun(in runInput) (runView, time.Time) {
 		}
 		if last == nil || last.Outcome != board.AttemptFailed {
 			if !until.IsZero() {
-				v.Now += ", until " + clockText(until, now)
+				v.Now += ", until"
+				v.Until = clockStamp(until, now)
 			}
 			return
 		}
@@ -214,7 +218,8 @@ func buildRun(in runInput) (runView, time.Time) {
 		}
 		v.Now = what + " failed"
 		if !until.IsZero() {
-			v.Now += ", trying again at " + clockText(until, now)
+			v.Now += ", trying again at"
+			v.Until = clockStamp(until, now)
 		}
 		if reason := strings.TrimSuffix(last.Reason, "."); reason != "" {
 			v.Detail = sentence(reason) + ". "
@@ -225,7 +230,8 @@ func buildRun(in runInput) (runView, time.Time) {
 	work := func() {
 		if silent {
 			silence()
-			lastResult = "Nothing heard since " + heard.UTC().Format("15:04")
+			lastResult = "Nothing heard since"
+			lastHeard = hmStamp(heard)
 			return
 		}
 		working = true
@@ -371,7 +377,7 @@ func buildRun(in runInput) (runView, time.Time) {
 	if t := h.Tries; t != nil && at == h.Step && !idle && s.Status != board.Closed {
 		v.Hearts = heartsOf(*t)
 	}
-	v.Rows = runRows(in, working, lastResult)
+	v.Rows = runRows(in, working, lastResult, lastHeard)
 	return v, next
 }
 
@@ -422,7 +428,7 @@ func heartsOf(t board.StepTries) *runHearts {
 
 // runRows is the attempts, newest first. Only the newest of a working run is
 // shown as running.
-func runRows(in runInput, working bool, unfinished string) []runRow {
+func runRows(in runInput, working bool, unfinished string, heard *stamp) []runRow {
 	attempts := in.history.Attempts
 	rows := make([]runRow, 0, len(attempts))
 	for i := len(attempts) - 1; i >= 0; i-- {
@@ -459,9 +465,9 @@ func runRows(in runInput, working bool, unfinished string) []runRow {
 		end, endErr := time.Parse(time.RFC3339, a.End)
 		switch {
 		case startErr == nil:
-			r.At = clockText(start, in.now)
+			r.At = clockStamp(start, in.now)
 		case endErr == nil:
-			r.At = clockText(end, in.now)
+			r.At = clockStamp(end, in.now)
 		}
 		if startErr == nil && endErr == nil {
 			r.Took = spanText(end.Sub(start))
@@ -486,7 +492,7 @@ func runRows(in runInput, working bool, unfinished string) []runRow {
 					r.Since, r.Took = a.Start, spanText(in.now.Sub(start))
 				}
 			case i == len(attempts)-1:
-				r.Result = unfinished
+				r.Result, r.Heard = unfinished, heard
 				if in.story.Question != nil && in.story.Question.State == board.QuestionOpen {
 					r.Tone = "ask"
 				}
@@ -546,8 +552,20 @@ func progressNote(line string) string {
 	return sentence(strings.TrimSuffix(line, ".")) + "."
 }
 
-// clockText is a row's time, UTC as the pages' other times, with the date when
-// it was not today.
+// stamp is a time a page paints: the instant, which times.js puts on the
+// reader's clock, and the UTC text shown without it.
+type stamp struct{ At, Text string }
+
+func clockStamp(t, now time.Time) *stamp {
+	return &stamp{t.UTC().Format(time.RFC3339), clockText(t, now)}
+}
+
+// hmStamp is a time shown as its hour and minute alone.
+func hmStamp(t time.Time) *stamp {
+	return &stamp{t.UTC().Format(time.RFC3339), t.UTC().Format("15:04")}
+}
+
+// clockText is a row's time in UTC, with the date when it was not today.
 func clockText(t, now time.Time) string {
 	t, now = t.UTC(), now.UTC()
 	if t.YearDay() == now.YearDay() && t.Year() == now.Year() {

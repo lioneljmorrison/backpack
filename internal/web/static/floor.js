@@ -272,6 +272,28 @@ document.addEventListener("DOMContentLoaded", () => {
     return p;
   }
 
+  // timeOf is a time element for the instant at, saying text in UTC; the
+  // page's times.js puts it on the reader's clock. form is its data-time.
+  function timeOf(at, cls, text, form) {
+    const time = el("time", cls, text);
+    time.setAttribute("datetime", String(at == null ? "" : at));
+    if (form) time.setAttribute("data-time", form);
+    return time;
+  }
+
+  // lastJobOf is a resting desk's last-job line, the hour and minute it ended
+  // at carrying the instant, as the floor page renders it.
+  function lastJobOf(st) {
+    const text = String(st.last_job);
+    const hm = isNaN(Date.parse(st.job_end)) ? "" : whenAt(st.job_end).slice(11);
+    const i = hm ? text.lastIndexOf(", at " + hm) : -1;
+    if (i < 0) return el("p", "last-job", text);
+    const p = el("p", "last-job", text.slice(0, i) + ", at ");
+    p.appendChild(timeOf(st.job_end, "", hm, "hm"));
+    p.appendChild(document.createTextNode(text.slice(i + ", at ".length + hm.length)));
+    return p;
+  }
+
   function buildDesk(st) {
     const art = el("article", "desk");
     art.setAttribute("data-agent", st.agent_id);
@@ -309,7 +331,7 @@ document.addEventListener("DOMContentLoaded", () => {
       art.appendChild(el("p", "heard", "Not heard from yet"));
     } else {
       art.appendChild(el("p", "desk-free", "Waiting for the next story"));
-      if (st.last_job) art.appendChild(el("p", "last-job", String(st.last_job)));
+      if (st.last_job) art.appendChild(lastJobOf(st));
     }
     // The alarm, when one is raised for this agent — the desk shows one
     // per agent, the kind that sorts last — as a red line at its foot, the
@@ -510,13 +532,14 @@ document.addEventListener("DOMContentLoaded", () => {
   // shown as text, never as markup.
   function lineOf(l) {
     const p = el("p", "wl");
-    p.appendChild(el("span", "wl-at", whenAt(l.at)));
+    p.appendChild(timeOf(l.at, "wl-at", whenAt(l.at)));
     p.appendChild(el("span", "wl-line wl-" + String(l.kind || ""), String(l.text == null ? "" : l.text)));
     return p;
   }
 
-  // whenAt is the line's time as the floor page says it: the UTC date and
-  // the minute, or the value itself when it is not a time.
+  // whenAt is the line's time as the server writes it: the UTC date and the
+  // minute, or the value itself when it is not a time. times.js puts what is
+  // painted on the reader's clock.
   function whenAt(at) {
     const t = new Date(at);
     if (isNaN(t.getTime())) return String(at == null ? "" : at);
@@ -709,9 +732,10 @@ document.addEventListener("DOMContentLoaded", () => {
     return at + "\u0000" + String(kind == null ? "" : kind) + "\u0000" + String(text == null ? "" : text);
   }
 
-  // newestKeyOf is the identity of the panel's newest line, read from what
-  // it shows: the time, the kind and the text of its last line. Null when
-  // the panel shows no lines.
+  // newestKeyOf is the identity of the panel's newest line: the time, the
+  // kind and the text of its last line. The time is worked out from the
+  // line's instant, not read from the screen, which is on the reader's clock.
+  // Null when the panel shows no lines.
   function newestKeyOf(lines) {
     let last = null;
     for (const c of lines.children) {
@@ -725,7 +749,8 @@ document.addEventListener("DOMContentLoaded", () => {
     for (const t of String(text.className || "").split(/\s+/)) {
       if (t.indexOf("wl-") === 0 && t !== "wl-line") kind = t.slice(3);
     }
-    return lineKey(at.textContent, kind, text.textContent);
+    const instant = at.getAttribute("datetime");
+    return lineKey(instant ? whenAt(instant) : at.textContent, kind, text.textContent);
   }
 
   // followPanel keeps the open panel on its desk: its dot, chip and quiet
@@ -1369,7 +1394,10 @@ document.addEventListener("DOMContentLoaded", () => {
     const top = el("p", "paused-head");
     top.appendChild(el("strong", "", String(p.actor || "")));
     top.appendChild(document.createTextNode(" is paused "));
-    top.appendChild(el("span", "paused-since", "since " + whenAt(p.since) + (p.connected ? "" : " · not connected")));
+    const since = el("span", "paused-since", "since ");
+    since.appendChild(timeOf(p.since, "", whenAt(p.since)));
+    if (!p.connected) since.appendChild(document.createTextNode(" · not connected"));
+    top.appendChild(since);
     art.appendChild(top);
     const list = el("ul", "paused-problems");
     for (const x of Array.isArray(p.problems) ? p.problems : []) {
@@ -1380,7 +1408,12 @@ document.addEventListener("DOMContentLoaded", () => {
       list.appendChild(li);
     }
     art.appendChild(list);
-    if (p.checked_at) art.appendChild(el("p", "paused-note", "Checked again at " + whenAt(p.checked_at) + ": still paused."));
+    if (p.checked_at) {
+      const note = el("p", "paused-note", "Checked again at ");
+      note.appendChild(timeOf(p.checked_at, "", whenAt(p.checked_at)));
+      note.appendChild(document.createTextNode(": still paused."));
+      art.appendChild(note);
+    }
     if (p.try_asked) {
       art.appendChild(el("p", "paused-note paused-checking", p.connected ? "Checking again…" : "It will check again when it connects."));
       return art;

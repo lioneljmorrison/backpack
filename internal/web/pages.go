@@ -438,7 +438,8 @@ func moveKeys(ms []board.Move) []string {
 	return out
 }
 
-// when shows a recorded time to the minute, in UTC like the record.
+// when shows a recorded time to the minute, in UTC like the record. A page
+// puts it in a <time datetime> so times.js can show it on the reader's clock.
 func when(at string) string {
 	t, err := time.Parse(time.RFC3339, at)
 	if err != nil {

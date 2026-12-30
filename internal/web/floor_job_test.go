@@ -83,7 +83,7 @@ func TestAFinishedAgentLetsGoAndRests(t *testing.T) {
 		p := page(after)
 		desk := deskOf(t, p, "a1")
 		wantIn(t, "the resting desk", desk, `class="dot resting"`, `class="chip resting"`, ">Free<")
-		if !regexp.MustCompile(`<p class="last-job">Last: built ` + id + `, 0 s, at \d\d:\d\d</p>`).MatchString(desk) {
+		if !regexp.MustCompile(`<p class="last-job">Last: built ` + id + `, 0 s, at <time datetime="[^"]+Z" data-time="hm">\d\d:\d\d</time></p>`).MatchString(desk) {
 			t.Fatalf("the desk does not say what it did last; desk %s", desk)
 		}
 		wantNotIn(t, "the resting desk", desk, "Watched", "desk-story", "linebox", "heard", "segs", "Building the change")

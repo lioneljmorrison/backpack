@@ -559,6 +559,24 @@ func lastJobText(st board.AgentState, on bool) string {
 	return text
 }
 
+// lastJobParts is a desk's last-job line cut around the time it names, so the
+// page can carry that instant: Before, Ended and After read as LastJob does.
+type lastJobParts struct {
+	Before, After string
+	Ended         *stamp
+}
+
+func (d desk) LastJobParts() lastJobParts {
+	if end, err := time.Parse(time.RFC3339, d.JobEnd); err == nil {
+		ended := hmStamp(end)
+		if i := strings.LastIndex(d.LastJob, ", at "+ended.Text); i >= 0 {
+			i += len(", at ")
+			return lastJobParts{Before: d.LastJob[:i], Ended: ended, After: d.LastJob[i+len(ended.Text):]}
+		}
+	}
+	return lastJobParts{Before: d.LastJob}
+}
+
 // spanText is how long, as a desk says it: seconds under a minute, minutes
 // under an hour, hours and minutes over it.
 func spanText(d time.Duration) string {

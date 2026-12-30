@@ -1540,8 +1540,59 @@ async function chatReloadScenario() {
   check(chatRows().length === 3, "the opening message doubled a row on the restored panel: " + chatRows().length + " rows");
 }
 
+// stampsScenario checks the times the script paints (S-214): each is a time
+// element carrying the exact instant, so the page's one script can put it on
+// the reader's clock, and nothing the script compares is the painted text.
+async function stampsScenario() {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const stamps = (n, out = []) => {
+    if (n.tagName === "time") out.push(n);
+    for (const c of n.children || []) stamps(c, out);
+    return out;
+  };
+  const says = (e) => [e.getAttribute("datetime"), e.getAttribute("data-time"), e.textContent].join(" ");
+
+  emit("pauses", [{ actor: "prog", id: "p1", since: "2026-12-28T10:00:00Z", checked_at: "2026-12-28T10:05:00Z",
+    connected: false, try_asked: false, problems: [] }]);
+  const paused = stamps(pausedBanner).map((e) => e.getAttribute("datetime") + " " + e.textContent).join("; ");
+  check(paused === "2026-12-28T10:00:00Z 2026-12-28 10:00; 2026-12-28T10:05:00Z 2026-12-28 10:05",
+    "the paused banner's times are " + paused);
+  check(textOf(pausedBanner).includes("since 2026-12-28 10:00 · not connected"), "the pause reads " + textOf(pausedBanner));
+
+  // A resting desk's last job: the hour and minute are a time of their own.
+  emit("agent", a1({ agent_id: "a9", ended: true, job_end: "2026-12-15T10:00:30Z",
+    last_job: "Last: failed while building on S-1, at 10:00. The reason is on the story" }));
+  const last = deskOf("a9") && deskOf("a9").querySelector(".last-job");
+  const at = last ? stamps(last) : [];
+  check(at.length === 1 && says(at[0]) === "2026-12-15T10:00:30Z hm 10:00", "the last job's time is " + at.map(says));
+  check(textOf(last) === "Last: failed while building on S-1, at 10:00. The reason is on the story", "it reads " + textOf(last));
+
+  // A panel's lines, once the shared script has put them on the reader's
+  // clock: a reconnect still knows the line it has.
+  const sec = shoulder("a1", "demo", "S-1", []);
+  emit("agents", [a1({})]);
+  fire(deskOf("a1"), "click", { target: deskOf("a1").querySelector(".job") });
+  fireLine("line", { agent_id: "a1", kind: "step", text: "third", at: "2026-12-15T10:00:00Z" });
+  const lines = sec.querySelector(".shoulder-lines");
+  const stamp = lines && lines.children[0].children[0];
+  check(stamp && stamp.tagName === "time" && stamp.className === "wl-at" &&
+    stamp.getAttribute("datetime") === "2026-12-15T10:00:00Z", "a live line's time is not a time element");
+  if (!stamp) return;
+  stamp.textContent = "2026-12-15 05:00";
+  pageJson = JSON.stringify({ lines: [
+    { agent_id: "a1", kind: "step", text: "fourth", at: "2026-12-15T10:01:00Z" },
+    { agent_id: "a1", kind: "step", text: "third", at: "2026-12-15T10:00:00Z" },
+  ] });
+  fireLine("error", "{}");
+  fireLine("open", "{}");
+  await sleep(20);
+  check(lines.children.length === 2, "the reconnect left " + lines.children.length + " lines, want 2: " + textOf(lines));
+}
+
 const finish = () => console.log(fails.join("\n"));
-if (scenario === "header") {
+if (scenario === "stamps") {
+  stampsScenario().then(finish);
+} else if (scenario === "header") {
   headerScenario().then(finish);
 } else if (scenario === "reread") {
   rereadScenario().then(finish);
@@ -1791,7 +1842,7 @@ if (scenario === "header") {
   check(false, "unknown scenario " + scenario);
 }
 
-if (scenario !== "header" && scenario !== "reread" && scenario !== "banner" && scenario !== "chatpanel" && scenario !== "chatreload" && scenario !== "panel" && scenario !== "live" && scenario !== "follow" && scenario !== "alarmlist") finish();
+if (scenario !== "header" && scenario !== "reread" && scenario !== "banner" && scenario !== "chatpanel" && scenario !== "chatreload" && scenario !== "panel" && scenario !== "live" && scenario !== "follow" && scenario !== "alarmlist" && scenario !== "stamps") finish();
 `
 
 // runFloorHarness runs the floor's script through the harness under the
@@ -2017,4 +2068,10 @@ func TestTheShoulderPanelOpensAsASideDrawer(t *testing.T) {
 // opens with the alarms raised now.
 func TestTheFloorScriptKeepsTheAlarmList(t *testing.T) {
 	runFloorHarness(t, "alarmlist")
+}
+
+// Every time the floor's script paints carries its exact instant, and a
+// line put on the reader's clock is still known after a reconnect.
+func TestTheFloorScriptStampsItsTimes(t *testing.T) {
+	runFloorHarness(t, "stamps")
 }
