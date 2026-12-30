@@ -1439,8 +1439,12 @@ paths:
       summary: Edit a story, or say what it is doing
       description: >-
         Fields left out are unchanged. Activity is set only while the story is
-        in progress (409 otherwise), and waiting_on only while its activity is
-        waiting. Setting another activity clears waiting_on. Setting phase moves
+        in progress (409 otherwise), and waiting_on and waiting_until only while
+        its activity is waiting (400 otherwise). Setting another activity clears
+        both, and so does leaving In progress. A waiting_on different from the
+        kept one, given without waiting_until, clears the kept time. A
+        waiting_until that is not an RFC 3339 time, an empty one included, is
+        refused (400) and nothing is written. Setting phase moves
         the story into that phase (0 takes it out); it is refused with 404 when
         the phase does not exist, and with 409 when the move would put a story
         in a later phase than one it depends on, or earlier than one that
@@ -1460,6 +1464,7 @@ paths:
                 plan: { type: string }
                 activity: { $ref: "#/components/schemas/Activity" }
                 waiting_on: { type: string, example: the review agent }
+                waiting_until: { type: string, format: date-time, description: "When the wait ends, such as the next try", example: "2027-01-05T14:05:00Z" }
                 branch: { type: string }
                 pr_url: { type: string }
                 kind: { type: string, enum: [bug, ""], description: "bug marks the story as a bug; an empty string clears the mark" }
@@ -2715,6 +2720,7 @@ components:
         hold_reason: { type: string }
         activity: { $ref: "#/components/schemas/Activity" }
         waiting_on: { type: string }
+        waiting_until: { type: string, format: date-time, description: "When the wait ends, in UTC; absent when not given" }
         branch: { type: string }
         into: { type: string, description: "A merged story: the furthest branch it reached" }
         pr_url: { type: string }

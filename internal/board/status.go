@@ -260,6 +260,7 @@ func (b *Board) SetStatus(ws, actor, id string, c StatusChange) (_ Story, err er
 				s.hold_reason = CASE WHEN $to = 'on_hold' THEN $reason END,
 				s.activity = CASE WHEN $to = 'in_progress' THEN 'planning' END,
 				s.waiting_on = null,
+				s.waiting_until = null,
 				s.branch = coalesce($branch, s.branch),
 				s.into = CASE WHEN $to = 'merged' THEN target ELSE s.into END,
 				s.pr_url = coalesce($pr, s.pr_url),

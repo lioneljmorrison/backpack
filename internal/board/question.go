@@ -174,7 +174,7 @@ func (b *Board) AskQuestion(ws, actor, id string, q NewQuestion) (_ Story, err e
 		FOREACH (_ IN CASE WHEN violation IS NULL THEN [1] ELSE [] END |
 			SET w.next_log = n + 1,
 				s.status = 'on_hold', s.held_from = from, s.hold_reason = $text,
-				s.activity = null, s.waiting_on = null, s.taken_by = null,
+				s.activity = null, s.waiting_on = null, s.waiting_until = null, s.taken_by = null,
 				s.q_id = $qid, s.q_text = $text, s.q_options = $options, s.q_by = $actor, s.q_at = $now,
 				s.q_state = 'open', s.q_answer = null, s.q_answered_by = null, s.q_answered_at = null,
 				s.q_msg = null, s.q_shown = null
@@ -240,7 +240,7 @@ func (b *Board) AnswerQuestion(ws, actor, id string, a Answer) (_ Story, err err
 		FOREACH (_ IN CASE WHEN violation IS NULL THEN [1] ELSE [] END |
 			SET w.next_log = n + 2,
 				s.status = 'backlog', s.held_from = null, s.hold_reason = null, s.activity = null,
-				s.waiting_on = null, s.workaround = null, s.taken_by = null,
+				s.waiting_on = null, s.waiting_until = null, s.workaround = null, s.taken_by = null,
 				s.q_state = 'answered', s.q_answer = answer, s.q_answered_by = $actor, s.q_answered_at = $now
 			CREATE (s)-[:LOGGED]->(:LogEntry {id: 'L-' + toString(n), at: $now, actor: $actor, kind: 'decision',
 				text: s.q_text + ' → ' + answer, reason: $reason})

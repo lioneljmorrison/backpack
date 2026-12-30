@@ -31,6 +31,7 @@ type leanStory struct {
 	HoldReason      string                `json:"hold_reason,omitempty"`
 	Activity        string                `json:"activity,omitempty"`
 	WaitingOn       string                `json:"waiting_on,omitempty"`
+	WaitingUntil    string                `json:"waiting_until,omitempty"`
 	Branch          string                `json:"branch,omitempty"`
 	Into            string                `json:"into,omitempty"`
 	PRURL           string                `json:"pr_url,omitempty"`
@@ -60,7 +61,7 @@ func lean(s board.Story) leanStory {
 	return leanStory{Question: q,
 		ID: s.ID, Title: s.Title, Description: s.Description, Goal: s.Goal, Plan: s.Plan, Kind: s.Kind, Effort: s.Effort, AutoBuild: s.AutoBuild, TakenBy: s.TakenBy, FoundIn: s.FoundIn, StraightIn: s.StraightIn, Found: s.Found,
 		Phase: s.Phase, Status: s.Status, Blocked: s.Blocked, BlockedBy: s.BlockedBy, Blocks: s.Blocks,
-		HeldFrom: s.HeldFrom, HoldReason: s.HoldReason, Activity: s.Activity, WaitingOn: s.WaitingOn,
+		HeldFrom: s.HeldFrom, HoldReason: s.HoldReason, Activity: s.Activity, WaitingOn: s.WaitingOn, WaitingUntil: s.WaitingUntil,
 		Branch: s.Branch, Into: s.Into, PRURL: s.PRURL, Workaround: s.Workaround,
 		Release: s.Release, UpstreamChanged: s.UpstreamChanged, Attachments: s.Attachments,
 	}
