@@ -323,6 +323,14 @@ card says which. A service the engine stops listing has no card, so it cannot
 be started until it is listed again; it stays paused meanwhile. It needs an
 engine that answers it (see `paused_sources` in `api/openapi.yaml`).
 
+A card also has a **Remove** button, for a service you don't want. It pauses
+the service the same way and moves its card to a folded **Removed** list under
+the others, where it is not counted as needing attention and offers no limit
+boxes. **Add back and start** there returns the card and lets the service take
+work again, even if it was paused before you removed it. Its limits and other
+records are kept. A removed service the engine stops listing is not shown, and
+cannot be added back until it is listed again.
+
 Where the engine says which stop it uses for an allowance, its card has a box
 for that limit (a whole number from 1 to 100) and a **Save** button, for a
 signed-in browser only. The card shows the limit in use; after a save it says

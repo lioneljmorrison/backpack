@@ -416,9 +416,9 @@ paths:
         with the source still `refused` and no `tried`, or another request's,
         settles nothing.
         `paused_sources` is the complete list of this program's source names a
-        person has paused, sorted, and is left out when none are; it is the
-        same in every workspace's list, and a change is sent at once. Give a
-        paused source no new work (work already running finishes), and say so
+        person has paused (or removed, which pauses), sorted, and is left out
+        when none are; it is the same in every workspace's list, and a change is
+        sent at once. Give a paused source no new work (work already running finishes), and say so
         with `paused: true` on it in `PUT /v1/programs/sources`; leave that out
         once the name has left the list.
         `source_limits` is the complete list of the stops a person has chosen

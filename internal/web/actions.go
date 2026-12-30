@@ -22,6 +22,7 @@ func (s *site) routeActions(mux *http.ServeMux) {
 	mux.HandleFunc("POST /programs/try-again", s.tryAgain)
 	mux.HandleFunc("POST /programs/try-source", s.trySource)
 	mux.HandleFunc("POST /programs/pause-source", s.pauseSource)
+	mux.HandleFunc("POST /programs/remove-source", s.removeSource)
 	mux.HandleFunc("POST /programs/limit-source", s.limitSource)
 	mux.HandleFunc("POST /programs/start-source", s.startSource)
 	mux.HandleFunc("POST /w/{ws}/approve", s.approve)

@@ -1389,6 +1389,18 @@ is already chosen as paused, or there is none, naming the job or agent. Health
 is left out: a refused service is not a paused one. A paused source missing
 from the list has no card until it is listed again.
 
+**Remove and Add back a service** (2026-12-30, S-232). Pause leaves a service's
+card among those in use. **Remove** is the same choice with a `removed` flag on
+the same node: it sets paused and removed in one query, so the engine sees only
+a paused service and needs no change. The card moves to a folded **Removed**
+list, whose **Add back and start** posts Start, which clears both flags; a
+Pause pressed on an old page leaves it removed. The one label is used whether
+or not the service was paused before it was removed, since adding it back
+always starts it. A removed service is never counted as needing attention,
+confirmed or not; the Models page shows it as "Paused" once the engine says so.
+Limits and other records are not touched. A removed service missing from the
+program's list is not shown until it is listed again.
+
 **Limits on a service's card** (2026-12-30, S-208). A person sets how much of
 each allowance a service may use without editing a file on the engine's
 machine. Where the engine reports `limits` on a source, the card has a box and
