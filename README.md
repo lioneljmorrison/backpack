@@ -246,6 +246,9 @@ A taken story's desk also carries the story's instructions — a nudge, a pause,
 a resume or a reassign — what is sent, and the program's answer, done or
 refused with its reason, updating live; the program holding the story hears
 each one on its jobs stream.
+The desk shows Pause while the story runs and Resume once a pause was asked,
+taken or not; an asked pause or resume not yet answered says asked, and a
+refusal puts the button back.
 The floor also carries the company conversation: ask Backpack from its side
 panel and every question is kept — who asked, what and when — and shown
 there live to every page watching the company. The **Ask** button in the floor's
