@@ -489,7 +489,7 @@ paths:
             text/event-stream:
               schema:
                 $ref: "#/components/schemas/JobList"
-              example: { build: [{ story: S-12, repo: backpack }], taken: [S-9], review: [{ story: S-4 }], instructions: [{ story: S-9, id: 9f2a1c, kind: nudge, text: wrap up, by: Jev, at: '2026-12-16T10:00:00Z' }], chat: [{ seq: 7, conversation: [{ seq: 7, actor: Jev, text: what is next, at: '2026-12-16T10:00:00Z', answered: false }] }] }
+              example: { build: [{ story: S-12, repo: backpack }], taken: [S-9], review: [{ story: S-4 }], source_limits: [{ source: claude, window: week, stop: 85 }], instructions: [{ story: S-9, id: 9f2a1c, kind: nudge, text: wrap up, by: Jev, at: '2026-12-16T10:00:00Z' }], chat: [{ seq: 7, conversation: [{ seq: 7, actor: Jev, text: what is next, at: '2026-12-16T10:00:00Z', answered: false }] }] }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
