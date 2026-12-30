@@ -1855,6 +1855,29 @@ if (scenario === "stamps") {
   fire(deskOf("a1"), "click", { target: deskOf("a1").querySelector(".who") });
   check(sec.getAttribute("data-story") === "" && actions().length === 0 && lineSource() === null,
     "a panel closed while the job ended opens with the story");
+} else if (scenario === "clockback") {
+  emit("agents", [a1({})]);
+  emit("agent", a1({ lines: 5 }));
+  const pts = () => String(pulseLine.attrs["points"]).split(" ");
+  const sound = (when) => {
+    check(pts().length === 12 && pts().every((p) => /^\d+\.\d,\d+\.\d$/.test(p)),
+      when + " the pulse is not twelve points of numbers: " + pulseLine.attrs["points"]);
+  };
+  // The computer's clock steps back a little: the line is newer than now,
+  // and counts in the newest slot.
+  fakeNow -= 3000;
+  tickFn();
+  sound("after a small step back");
+  check(pts()[11] === "120.0,2.0", "the line newer than now is not in the newest slot: " + pulseLine.attrs["points"]);
+  // It steps back by ten minutes: the line still leaves the window a minute
+  // later, and does not stay until the clock has caught up.
+  fakeNow -= 600000;
+  tickFn();
+  sound("after a long step back");
+  fakeNow += 61000;
+  tickFn();
+  sound("a minute after the step back");
+  check(pts()[11] === "120.0,23.0", "the line stayed up after its minute: " + pulseLine.attrs["points"]);
 } else if (scenario === "reconnect") {
   emit("agents", [a1({}), state({ agent_id: "a2", name: "Bob", role: "reviewer" })]);
   emit("agent", a1({ text: "Wrote the tests" }));
@@ -1946,6 +1969,12 @@ func TestTheFloorScriptTakesTheFreshFirstMessageOnReconnect(t *testing.T) {
 // changes makes one read and at most one read is in flight.
 func TestTheFloorScriptKeepsTheHeaderCurrent(t *testing.T) {
 	runFloorHarness(t, "header")
+}
+
+// The computer's clock stepping back leaves the header's pulse drawn: a line
+// newer than now counts in the newest slot and still leaves after a minute.
+func TestTheFloorScriptsPulseSurvivesTheClockSteppingBack(t *testing.T) {
+	runFloorHarness(t, "clockback")
 }
 
 // The floor's script re-reads the desks on a board change: the change-

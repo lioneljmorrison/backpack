@@ -171,8 +171,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // pulsePoints is the line's points: each bin's lines as a per-minute
   // rate, scaled to the window's top; a flat line along the bottom when the
-  // window holds no lines.
+  // window holds no lines. The computer's clock can step back, which would
+  // leave a line newer than now: it arrives now instead, so it counts in the
+  // newest bin and still leaves the window a minute later.
   function pulsePoints(now) {
+    for (const a of arrivals) a.at = Math.min(a.at, now);
     while (arrivals.length && now - arrivals[0].at >= WINDOW) arrivals.shift();
     const bins = new Array(BINS).fill(0);
     for (const a of arrivals) {
