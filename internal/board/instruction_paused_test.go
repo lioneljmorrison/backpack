@@ -16,8 +16,8 @@ func must[T any](t *testing.T) func(v T, err error) T {
 	}
 }
 
-// wantPaused checks whether the story's view says a pause was last asked.
-func wantPaused(t *testing.T, b *board.Board, id string, want bool) {
+// wantStoryPaused checks whether the story's view says a pause was last asked.
+func wantStoryPaused(t *testing.T, b *board.Board, id string, want bool) {
 	t.Helper()
 	v, err := b.InstructionView("demo", id)
 	if err != nil {
@@ -46,18 +46,18 @@ func answer(t *testing.T, b *board.Board, id, kind string, done bool) {
 func TestAStoryKeepsWhetherAPauseWasLastAsked(t *testing.T) {
 	b := newWorkspace(t)
 	id := heldStory(t, b, "prog").ID
-	wantPaused(t, b, id, false)
+	wantStoryPaused(t, b, id, false)
 	instruct(t, b, id, board.NewInstruction{Kind: board.Pause})
-	wantPaused(t, b, id, true)
+	wantStoryPaused(t, b, id, true)
 	answer(t, b, id, board.Pause, true)
-	wantPaused(t, b, id, true)
+	wantStoryPaused(t, b, id, true)
 	answer(t, b, id, board.Nudge, true)
-	wantPaused(t, b, id, true)
+	wantStoryPaused(t, b, id, true)
 	instruct(t, b, id, board.NewInstruction{Kind: board.Resume})
-	wantPaused(t, b, id, false)
+	wantStoryPaused(t, b, id, false)
 	answer(t, b, id, board.Resume, true)
 	answer(t, b, id, board.Nudge, true)
-	wantPaused(t, b, id, false)
+	wantStoryPaused(t, b, id, false)
 }
 
 // A refusal leaves the story as it was before the asking.
@@ -65,15 +65,15 @@ func TestARefusedPauseOrResumeIsPutBack(t *testing.T) {
 	b := newWorkspace(t)
 	id := heldStory(t, b, "prog").ID
 	answer(t, b, id, board.Pause, false)
-	wantPaused(t, b, id, false)
+	wantStoryPaused(t, b, id, false)
 	answer(t, b, id, board.Pause, true)
 	answer(t, b, id, board.Resume, false)
-	wantPaused(t, b, id, true)
+	wantStoryPaused(t, b, id, true)
 	// A pause replaced by a resume the program then refuses was never taken.
 	answer(t, b, id, board.Resume, true)
 	instruct(t, b, id, board.NewInstruction{Kind: board.Pause})
 	answer(t, b, id, board.Resume, false)
-	wantPaused(t, b, id, false)
+	wantStoryPaused(t, b, id, false)
 }
 
 // Leaving in progress forgets the pause: the story runs afresh when it is
@@ -106,7 +106,7 @@ func TestLeavingInProgressForgetsThePause(t *testing.T) {
 			if _, err := take(b, "prog", id); err != nil {
 				t.Fatal(err)
 			}
-			wantPaused(t, b, id, false)
+			wantStoryPaused(t, b, id, false)
 		})
 	}
 }
