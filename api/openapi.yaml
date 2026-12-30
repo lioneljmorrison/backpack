@@ -130,6 +130,32 @@ paths:
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/programs/scorecard:
+    put:
+      operationId: put_program_scorecard
+      summary: Replace the calling program's scorecard of models by job
+      description: >-
+        The token's actor names the program whose whole scorecard is replaced
+        in one write. Rows left out of the new list are removed; an empty array
+        clears it. The board sets the time sent from its own clock. No job,
+        service or model is checked against anything the board knows. A
+        refused request leaves the previous list intact. Unknown, missing,
+        null and repeated members, an empty or half-sent body and content
+        after the scores object are refused with a 400 naming the field where
+        there is one, as is the same job, source and model twice or a count
+        that cannot be true. There is no read-back route: the Models page
+        reads it board-side.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ScorecardRequest" }
+      responses:
+        "204":
+          description: The scorecard was replaced; no body is returned
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /v1/programs/pause:
     put:
       operationId: put_program_pause
@@ -3033,6 +3059,90 @@ components:
         staff:
           type: array
           items: { $ref: "#/components/schemas/Agent" }
+    ScorecardRequest:
+      type: object
+      required: [scores]
+      additionalProperties: false
+      description: A program's whole scorecard.
+      properties:
+        scores:
+          type: array
+          description: >-
+            One row per job, source and model, each combination once; an empty
+            array clears the scorecard.
+          items: { $ref: "#/components/schemas/Score" }
+    Score:
+      type: object
+      required: [job, source, model, usable, tries, recent_usable, recent_tries, average_seconds, last_used, group, in_use]
+      additionalProperties: false
+      description: >-
+        How one model from one source has done at one job; all eleven members
+        are required. Text follows the board's plain-text rule, on one line.
+      properties:
+        job:
+          type: string
+          minLength: 1
+          maxLength: 40
+          pattern: '^[^\r\n]+$'
+          description: The job's name; one the board does not know is shown as it is.
+          example: check_tests
+        source:
+          type: string
+          minLength: 1
+          maxLength: 40
+          pattern: '^[^\r\n]+$'
+          description: The service that offers the model.
+          example: service-a
+        model:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: '^[^\r\n]+$'
+          description: The model's full id.
+          example: vendor/model-a
+        usable:
+          type: integer
+          minimum: 0
+          description: Tries with an answer that could be read; no more than tries.
+          example: 9
+        tries:
+          type: integer
+          minimum: 0
+          description: Tries in all.
+          example: 12
+        recent_usable:
+          type: integer
+          minimum: 0
+          maximum: 10
+          description: Usable ones among the recent tries; no more than recent_tries or usable.
+          example: 7
+        recent_tries:
+          type: integer
+          minimum: 0
+          maximum: 10
+          description: The latest tries, at most 10; no more than tries.
+          example: 10
+        average_seconds:
+          type: number
+          minimum: 0
+          description: How long a try takes; 0 means none was timed.
+          example: 41.5
+        last_used:
+          type: string
+          description: >-
+            When it was last tried, in RFC 3339; empty exactly when tries is 0.
+          example: "2026-12-29T08:00:00Z"
+        group:
+          type: string
+          enum: [ok, unproven, unreliable, ""]
+          description: >-
+            Where the program puts the model when it asks; empty when the
+            scorecard does not choose for this job.
+          example: ok
+        in_use:
+          type: boolean
+          description: Whether the program offers this model for this job now.
+          example: true
     SourceRequest:
       type: object
       required: [sources]

@@ -8,7 +8,7 @@ Run against a stack that is up (make up) with a token from
         python3 deploy/playwright_nav.py
 
 It checks every page of the app — sign-in, the floor, projects, the desk,
-payroll, the board, phases, a phase, a new story, a story, releases, a
+payroll, models, the board, phases, a phase, a new story, a story, releases, a
 release, ideas and search — at 1280×900 and 390×844:
 
 - one shared navigation: the brand and Projects on every page, the
@@ -330,6 +330,8 @@ def main():
                 {"path": "/desk", "h1": "Your desk", "ws": False,
                  "links": [('a[href="/"]', "← The floor")]},
                 {"path": "/payroll", "h1": "Payroll", "ws": False,
+                 "links": [('a[href="/"]', "← The floor")]},
+                {"path": "/models", "h1": "Models", "ws": False,
                  "links": [('a[href="/"]', "← The floor")]},
                 {"path": "/w/" + WS, "ws": True, "current": ""},
                 {"path": "/w/" + WS + "/phases", "h1": "Phases", "ws": True,

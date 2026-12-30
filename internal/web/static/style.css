@@ -880,3 +880,29 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
   /* The desk panel is a full-width sheet on a narrow screen too. */
   .shoulder:not([hidden]) { width: 100%; border-left: none; }
 }
+
+/* The models page (S-190): a block per job, one line per model. Each cell has
+   its own column, so a row with no "Asked" label lines up with the rest. */
+.score-job { margin: 0 0 1.5rem; }
+.score-job h2 { overflow-wrap: anywhere; }
+.score-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.score-row { display: grid; grid-template-columns: 7rem minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); gap: 0.4rem 1rem; align-items: center; padding: 0.6rem 0.9rem; }
+.score-row + .score-row { border-top: 1px solid var(--line); }
+.score-row > * { grid-row: 1; }
+.score-when { grid-column: 1; justify-self: start; white-space: nowrap; }
+.score-model { grid-column: 2; overflow-wrap: anywhere; }
+.score-hit { grid-column: 3; display: flex; align-items: center; gap: 0.6rem; }
+.score-bar { flex: 1; max-width: 9rem; height: 8px; border-radius: 4px; background: var(--sunken); overflow: hidden; }
+.score-bar span { display: block; height: 100%; background: var(--good); }
+.score-bar.poor span { background: var(--bad); }
+.score-n { white-space: nowrap; }
+.score-rest { grid-column: 4; font-size: 0.9rem; }
+.score-job details { margin-top: 0.5rem; }
+.score-job summary { cursor: pointer; padding: 0.25rem 0; }
+.score-sent { overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .score-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .score-model { grid-column: 1; }
+  .score-when { grid-column: 2; justify-self: end; }
+  .score-row > .score-hit, .score-row > .score-rest { grid-row: auto; grid-column: 1 / -1; }
+}

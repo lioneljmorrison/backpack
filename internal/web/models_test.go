@@ -1,0 +1,224 @@
+package web
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lioneljmorrison/backpack/internal/board"
+)
+
+// The models page (S-190) is the scorecard a program sends: a block per job,
+// a row per service and model, the ones in use first and the rest folded
+// away. Everything here is invented.
+
+var modelsAt = time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+
+// tried is a row in use with a full record; a test changes what it is about.
+func tried(job, source, model string) board.Score {
+	return board.Score{
+		Job: job, Source: source, Model: model,
+		Usable: 9, Tries: 12, RecentUsable: 7, RecentTries: 10,
+		AverageSeconds: 42, LastUsed: "2026-12-29T08:00:00Z", Group: "ok", InUse: true,
+	}
+}
+
+// untried is a row in use that no job has reached yet.
+func untried(job, source, model, group string) board.Score {
+	return board.Score{Job: job, Source: source, Model: model, Group: group, InUse: true}
+}
+
+// modelsPage sends prog's scorecard and answers the page.
+func modelsPage(t *testing.T, scores ...board.Score) string {
+	t.Helper()
+	h, b, _, _ := payrollSite(t)
+	setSources(t, b.SetScorecard("prog", scores))
+	w := getAt(h, "/models", modelsAt)
+	wantPage(t, w)
+	return w.Body.String()
+}
+
+func wantAll(t *testing.T, page string, shows ...string) {
+	t.Helper()
+	for _, s := range shows {
+		if !strings.Contains(page, s) {
+			t.Errorf("page does not show %q in %s", s, page)
+		}
+	}
+}
+
+func wantNone(t *testing.T, page string, hides ...string) {
+	t.Helper()
+	for _, s := range hides {
+		if strings.Contains(page, s) {
+			t.Errorf("page shows %q in %s", s, page)
+		}
+	}
+}
+
+func wantOrder(t *testing.T, page string, inOrder ...string) {
+	t.Helper()
+	for i := 1; i < len(inOrder); i++ {
+		if !before(page, inOrder[i-1], inOrder[i]) {
+			t.Errorf("%q is not before %q in %s", inOrder[i-1], inOrder[i], page)
+		}
+	}
+}
+
+func TestTheModelsPageShowsARowPerModel(t *testing.T) {
+	page := modelsPage(t, tried("find_defects", "service-a", "vendor/model-a:free"))
+	wantAll(t, page,
+		`href="/">← The floor</a>`, "<h1>Models</h1>",
+		"not that it was right", "A model never checks its own work.",
+		">Find defects</h2>",
+		"Asked first",
+		`<strong title="vendor/model-a:free">model-a</strong>`, "service-a",
+		"width: 70%", "7 of last 10",
+		"42 s on average · 12 tries in all",
+	)
+	// Nothing is folded away, and only builds say how builders are chosen.
+	wantNone(t, page, "<details", "Builders are chosen")
+}
+
+func TestTheModelsPageShowsJobsInTheirOrderAndUnknownOnesLast(t *testing.T) {
+	var scores []board.Score
+	for _, job := range []string{"new_job", "write_question", "rescue", "decide", "find_defects", "build", "check_tests", "write_tests"} {
+		scores = append(scores, tried(job, "service-a", "model-a"))
+	}
+	wantOrder(t, modelsPage(t, scores...),
+		">Write tests</h2>", ">Check tests</h2>", ">Build</h2>", ">Find defects</h2>",
+		">Decide</h2>", ">Rescue</h2>", ">Write a question</h2>", ">new_job</h2>")
+}
+
+func TestModelsInUseComeInTheOrderTheyAreAsked(t *testing.T) {
+	group := func(s board.Score, g string) board.Score { s.Group = g; return s }
+	page := modelsPage(t,
+		group(tried("decide", "s", "unreliable-one"), "unreliable"),
+		untried("decide", "s", "unproven-untried", "unproven"),
+		untried("decide", "s", "ok-untried", "ok"),
+		group(tried("decide", "s", "unproven-tried"), "unproven"),
+		tried("decide", "s", "ok-first-sent"),
+		tried("decide", "s", "ok-second-sent"),
+	)
+	wantOrder(t, page, ">ok-first-sent<", ">ok-second-sent<", ">ok-untried<",
+		">unproven-tried<", ">unproven-untried<", ">unreliable-one<")
+}
+
+func TestAModelsGroupSaysWhenItIsAsked(t *testing.T) {
+	for _, c := range []struct{ group, tag, bar string }{
+		{"ok", `<span class="score-when tag good">Asked first</span>`, `class="score-bar"`},
+		{"unproven", `<span class="score-when tag">Asked next</span>`, `class="score-bar"`},
+		{"unreliable", `<span class="score-when tag bad">Asked last</span>`, `class="score-bar poor"`},
+		{"", `<span class="score-when"></span>`, `class="score-bar"`},
+	} {
+		s := tried("decide", "s", "m")
+		s.Group = c.group
+		page := modelsPage(t, s)
+		wantAll(t, page, c.tag, c.bar)
+		if c.group == "" {
+			wantNone(t, page, "Asked first", "Asked next", "Asked last")
+		}
+	}
+}
+
+func TestModelsNotUsedNowAreFoldedAway(t *testing.T) {
+	old := tried("decide", "s", "old-model")
+	old.InUse, old.Group = false, "unreliable"
+	page := modelsPage(t, old, tried("decide", "s", "current-model"))
+	wantAll(t, page, "<details>", "Tried before, not used now (1)",
+		`<span class="score-when tag">Not used</span>`)
+	wantOrder(t, page, ">current-model<", "Tried before, not used now", ">old-model<")
+	// A model not asked at all is not asked last, and its bar is not red.
+	wantNone(t, page, "Asked last", "score-bar poor")
+}
+
+func TestAJobWithNoModelInUseShowsOnlyItsFold(t *testing.T) {
+	old := tried("decide", "s", "old-model")
+	old.InUse = false
+	page := modelsPage(t, old)
+	if n := strings.Count(page, `<ul class="score-list">`); n != 1 {
+		t.Errorf("%d lists, want only the folded one: %s", n, page)
+	}
+}
+
+func TestAModelNeverTriedSaysSo(t *testing.T) {
+	page := modelsPage(t, untried("decide", "s", "m", "ok"))
+	wantAll(t, page, "Never tried")
+	wantNone(t, page, `class="score-bar`, "on average", "in all")
+}
+
+func TestTheAverageAndTriesAreSaidPlainly(t *testing.T) {
+	row := func(seconds float64, tries, recent int) board.Score {
+		s := tried("decide", "s", "m")
+		s.AverageSeconds, s.Tries, s.Usable = seconds, tries, min(tries, 9)
+		s.RecentTries, s.RecentUsable = recent, min(recent, 7)
+		return s
+	}
+	wantAll(t, modelsPage(t, row(89, 12, 10)), "89 s on average · 12 tries in all")
+	wantAll(t, modelsPage(t, row(270, 12, 10)), "4 min on average · 12 tries in all")
+	wantAll(t, modelsPage(t, row(30, 1, 1)), "30 s on average · 1 try in all", "1 of last 1", "width: 100%")
+	untimed := modelsPage(t, row(0, 3, 3))
+	wantAll(t, untimed, "3 tries in all")
+	wantNone(t, untimed, "on average")
+	// Tries with none of them recent: no bar to fill, and not "never".
+	noRecent := modelsPage(t, row(30, 3, 0))
+	wantAll(t, noRecent, "3 tries in all")
+	wantNone(t, noRecent, "Never tried", `class="score-bar`, "of last")
+}
+
+func TestTheBuildBlockSaysHowBuildersAreChosen(t *testing.T) {
+	s := tried("build", "s", "m")
+	s.Group = ""
+	page := modelsPage(t, s)
+	wantAll(t, page, ">Build</h2>", "Builders are chosen by how often their builds pass review first time.")
+	wantNone(t, page, "Asked first", "Asked next", "Asked last")
+}
+
+func TestModelNamesAreShortWithTheFullIDKept(t *testing.T) {
+	for model, short := range map[string]string{
+		"vendor/family/model-a:free": "model-a",
+		"service/model-b-free":       "model-b",
+		"model-c":                    "model-c",
+		"vendor/":                    "vendor/",
+		":free":                      ":free",
+	} {
+		wantAll(t, modelsPage(t, tried("decide", "s", model)),
+			`<strong title="`+model+`">`+short+`</strong>`)
+	}
+}
+
+func TestOddTextInAScorecardIsShownAsText(t *testing.T) {
+	page := modelsPage(t, tried(`<i>job</i>`, `<b>s</b>`, `<img src=x onerror=alert(1)>"`))
+	wantAll(t, page, "&lt;img", "&lt;b&gt;s", "&lt;i&gt;job")
+	wantNone(t, page, "<img src=x", "<b>s", "<i>job")
+}
+
+func TestTheModelsPageSaysSoWhenNoScorecardIsSent(t *testing.T) {
+	const none = "No program has sent its scorecard yet."
+	h, b, _, _ := payrollSite(t)
+	wantPage(t, getAt(h, "/models", modelsAt), none)
+	// An empty list has nothing to show either.
+	setSources(t, b.SetScorecard("prog", nil))
+	wantPage(t, getAt(h, "/models", modelsAt), none)
+}
+
+func TestTheModelsPageNamesEachProgramAndWhenItSent(t *testing.T) {
+	h, b, db, prefix := payrollSite(t)
+	setSources(t, b.SetScorecard("beta", []board.Score{tried("decide", "s", "beta-model")}))
+	setSources(t, b.SetScorecard("alpha", []board.Score{tried("decide", "s", "alpha-model")}))
+	for _, actor := range []string{"alpha", "beta"} {
+		if _, err := db.SelectGraph(prefix+"system").Query(
+			"MATCH (p:ProgramScorecard {actor: $actor}) SET p.sent_at = $at",
+			map[string]any{"actor": actor, "at": "2026-12-29T09:00:00Z"}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page := getAt(h, "/models", modelsAt).Body.String()
+	wantOrder(t, page, ">alpha-model<", "alpha · sent", ">beta-model<", "beta · sent")
+	wantAll(t, page, `<time datetime="2026-12-29T09:00:00Z">2026-12-29 09:00</time> · 3h ago`)
+}
+
+func TestTheFloorLinksToTheModelsPage(t *testing.T) {
+	h, _, _, _ := payrollSite(t)
+	wantPage(t, getAt(h, "/", modelsAt), `href="/models">models</a>`)
+}

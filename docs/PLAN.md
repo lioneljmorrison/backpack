@@ -764,6 +764,20 @@ board-side. These sources are the program's own, not the sources a workspace
 join merges. Pace, the per-source card page (S-144, below) and the
 idle-capacity alarm (S-145, below) are built.
 
+**Programs report their scorecard of models by job** (2026-12-29, S-190). A
+program sends its whole list with `PUT /v1/programs/scorecard {scores: [...]}`
+and its own token, and a new list replaces the old one. Each row is a `job`, a
+`source` and a `model`, with `usable` of `tries` in all, `recent_usable` of
+`recent_tries` (the latest, at most 10), `average_seconds` (0 is not timed),
+`last_used` (empty exactly when never tried), the `group` it is asked in
+(`ok`, `unproven`, `unreliable`, or empty where the scorecard does not choose)
+and whether it is `in_use`. It is as strict as the sources route: every member
+is required, unknown and repeated ones are refused, the same job, source and
+model twice is refused, and so are counts that cannot be true. A refusal
+leaves the saved list as it was. Jobs and models are not checked against
+anything. Each program's list is one node in the system graph; HTTP only, no
+MCP tool and no read-back route.
+
 ## How it will be built
 
 - **A Go service with three ways in:** an **MCP server** for AI agents, an
@@ -1162,6 +1176,20 @@ only when a program sends them, and a reload shows the latest. A program
 that reported nothing is not shown, and when nothing has been reported the
 page says so. It is linked from the floor's header and carries a way back to
 the floor; one navigation on every page is S-146's.
+
+**Models: a block per job** (2026-12-29, S-190). `/models`, linked from the
+floor beside "payroll", shows the scorecards programs send, so the owner can
+see how each model has done at each job. The jobs come in a fixed order
+(write tests, check tests, build, find defects, decide, rescue, write a
+question), then any other under its own name. A row carries when the model is
+asked (asked first, next or last), the model's short name with its full id on
+hover, the service, a bar for its recent tries, the average time and the tries
+in all. Models in use come first in the order they are asked, tried ones ahead
+of untried ones; the rest are folded away under "Tried before, not used now".
+Builds carry no "Asked" label, because builders are chosen by a different
+record, and the block says so. The page says that usable means the answer
+could be read, not that it was right. It watches nothing: a reload shows the
+latest list, with when it was sent.
 
 **The idle-capacity alarm** (2026-12-16, S-145). Free capacity that sits idle
 raises an alarm: a source that is open and free while none of its agents holds
@@ -2140,6 +2168,7 @@ GET  /v1/workspaces/{ws}/search?q=[&story=]          stories, ideas and phases b
 POST /v1/workspaces/{ws}/batch                       1–100 POST/PATCH/DELETE requests, each sent to its own route
 GET  /v1/programs/staff                              every program's staff roster; PUT replaces the caller's own
 PUT  /v1/programs/sources                            replaces the calling program's source readings; 204
+PUT  /v1/programs/scorecard                          replaces the calling program's scorecard of models by job; 204
 PUT  /v1/programs/pause                              says what stops the calling program, or that nothing does; 204
 ```
 
