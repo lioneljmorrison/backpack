@@ -29,6 +29,7 @@ func (s *site) routeActions(mux *http.ServeMux) {
 	mux.HandleFunc("POST /w/{ws}/stories/{id}/answer", s.answerQuestion)
 	mux.HandleFunc("POST /w/{ws}/stories/{id}/activity", s.setActivity)
 	mux.HandleFunc("POST /w/{ws}/stories/{id}/kind", s.setKind)
+	mux.HandleFunc("POST /w/{ws}/stories/{id}/effort", s.setEffort)
 	mux.HandleFunc("POST /w/{ws}/stories/{id}/auto-build", s.setAutoBuild)
 	mux.HandleFunc("POST /w/{ws}/stories/{id}/phase", s.setPhase)
 	mux.HandleFunc("POST /w/{ws}/stories/{id}/log", s.addLog)
@@ -257,6 +258,34 @@ func (s *site) setKind(w http.ResponseWriter, r *http.Request) {
 	s.done(w, r, storyURL(r, r.PathValue("id")), err)
 }
 
+// effortField reads a form's effort choice; an empty one is none. Which
+// numbers are on the scale is the board's to say.
+func effortField(r *http.Request) (int, error) {
+	v := r.PostFormValue("effort")
+	if v == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return 0, &board.Error{Kind: board.Invalid, Msg: "Choose an effort from the list."}
+	}
+	return n, nil
+}
+
+// setEffort sets a story's effort, or clears it. A body that cannot be read is
+// refused, since it would otherwise read as "none".
+func (s *site) setEffort(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !s.formRead(w, r, storyURL(r, id)) {
+		return
+	}
+	n, err := effortField(r)
+	if err == nil {
+		_, err = s.board.UpdateStory(r.PathValue("ws"), actor(r), id, board.StoryPatch{Effort: &n})
+	}
+	s.done(w, r, storyURL(r, id), err)
+}
+
 // setAutoBuild marks a story for automatic building, or clears the mark. The
 // form is one checkbox, so an unticked box sends nothing and means "clear".
 func (s *site) setAutoBuild(w http.ResponseWriter, r *http.Request) {
@@ -348,8 +377,12 @@ func (s *site) addStory(w http.ResponseWriter, r *http.Request) {
 		Repo:        r.PostFormValue("repo"),
 		Position:    board.Position{After: r.PostFormValue("after")},
 	}
+	var err error
+	if n.Effort, err = effortField(r); err != nil {
+		s.done(w, r, boardURL(r)+"/stories/new", err)
+		return
+	}
 	if p := r.PostFormValue("phase"); p != "" {
-		var err error
 		if n.Phase, err = strconv.Atoi(p); err != nil {
 			s.done(w, r, boardURL(r)+"/stories/new", &board.Error{Kind: board.Invalid, Msg: "Choose a phase from the list."})
 			return

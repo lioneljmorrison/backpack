@@ -49,7 +49,7 @@
 <h2>What is left</h2>
 <div class="list" data-next="{{.Next}}">
   {{range .Left}}
-  <a class="row" href="/w/{{$ws}}/stories/{{.ID}}"><span class="id">{{.ID}}</span> {{.Title}} <span class="tag status">{{storyLabel .}}</span>
+  <a class="row" href="/w/{{$ws}}/stories/{{.ID}}"><span class="id">{{.ID}}</span> {{.Title}} {{template "effort" .Effort}} <span class="tag status">{{storyLabel .}}</span>
     {{if eq .ID $d.Next}}<span class="tag good">Next</span>{{end}}
     {{with .BlockedBy}}<span class="tag warn">Blocked by {{range $i, $b := .}}{{if $i}}, {{end}}{{$b}} {{index $d.Titles $b}}{{end}}</span>{{end}}</a>
   {{else}}
@@ -70,7 +70,7 @@
 <form class="panel" method="post" action="/w/{{$ws}}/phases/{{$n}}/approve">
   <h2>{{if .Approval}}Approve again{{else}}Approve and build{{end}}</h2>
   {{range $d.Approvable}}
-  <p class="row"><input type="hidden" name="id" value="{{.ID}}"><span class="id">{{.ID}}</span> {{.Title}} <span class="tag status">{{storyLabel .}}</span></p>
+  <p class="row"><input type="hidden" name="id" value="{{.ID}}"><span class="id">{{.ID}}</span> {{.Title}} {{template "effort" .Effort}} <span class="tag status">{{storyLabel .}}</span></p>
   {{else}}
   <p class="muted">No stories to approve.</p>
   {{end}}
@@ -84,7 +84,7 @@
 
 <h2>Done ({{len .Done}})</h2>
 <div class="list">
-  {{range .Done}}<a class="row" href="/w/{{$ws}}/stories/{{.ID}}"><span class="id">{{.ID}}</span> {{.Title}} <span class="tag status">{{storyLabel .}}</span></a>{{end}}
+  {{range .Done}}<a class="row" href="/w/{{$ws}}/stories/{{.ID}}"><span class="id">{{.ID}}</span> {{.Title}} {{template "effort" .Effort}} <span class="tag status">{{storyLabel .}}</span></a>{{end}}
 </div>
 
 {{template "attachments" (attachments $ws (print "phases/" $n) .Phase.Attachments)}}
@@ -95,7 +95,7 @@
 <form class="approve narrow" method="post" action="/w/{{$ws}}/phases/{{$n}}/stories">
   <h2>Add stories</h2>
   {{range .Unphased}}
-  <label class="row"><input type="checkbox" name="id" value="{{.ID}}"> <span class="id">{{.ID}}</span> {{.Title}} <span class="tag status">{{storyLabel .}}</span></label>
+  <label class="row"><input type="checkbox" name="id" value="{{.ID}}"> <span class="id">{{.ID}}</span> {{.Title}} {{template "effort" .Effort}} <span class="tag status">{{storyLabel .}}</span></label>
   {{else}}
   <p class="muted">Every open story is already in a phase.</p>
   {{end}}

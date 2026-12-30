@@ -8,6 +8,7 @@
 <div class="tags">
   <span class="tag status">{{storyLabel .}}</span>
   {{with $.Data.Tone}}<span class="tag repo {{.}}">{{$.Data.Story.Repo}}</span>{{end}}
+  {{template "effort" .Effort}}
   {{if eq .Kind "bug"}}<span class="tag bug">Bug</span>{{end}}
   {{if .StraightIn}}<span class="tag warn" title="Skipped approval">Straight in</span>{{end}}
   {{if .AutoBuild}}<span class="tag auto" title="A program may build this story">Automatic</span>{{end}}
@@ -91,6 +92,11 @@
   <form class="panel" method="post" action="/w/{{$ws}}/stories/{{$id}}/kind">
     <h2>Kind</h2>
     <label class="check"><input type="checkbox" name="kind" value="bug"{{if eq .Story.Kind "bug"}} checked{{end}}> Bug</label>
+    <button type="submit">Save</button>
+  </form>
+  <form class="panel" method="post" action="/w/{{$ws}}/stories/{{$id}}/effort">
+    <h2>Effort</h2>
+    <select name="effort" aria-label="Effort">{{template "effortOptions" .Story.Effort}}</select>
     <button type="submit">Save</button>
   </form>
   {{if .Story.TakenBy}}

@@ -110,6 +110,15 @@ why it can't be smaller, and 8 or 13 is split before it is proposed into slices
 that each work and can be tested alone. Changing it marks no dependent as
 upstream changed, and a new goal or plan leaves it as it was.
 
+The pages show the number wherever a person approves or picks a story (S-196):
+the board's cards and its approval list, a story's page, every story row on a
+phase's page (the approval list among them) and a proposal in no phase on the
+desk. It reads "Effort 3", and an 8 or a 13 reads "Effort 8, should be split",
+in the warning colour, so the colour is never the only sign. A story with no
+number shows nothing. A person sets or clears it on the add form and on the
+story's page, choosing none or one of the six numbers. Search results and the
+floor don't show it.
+
 **Found in.** When building one story turns up another, the new story can
 name the story it was found in (stories only, not ideas), as `found_in` on
 add. The link is made when the story is created, an unknown story is refused,
