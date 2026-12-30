@@ -77,8 +77,11 @@ func TestAWaitWithATimeStandsUntilItIsLongPast(t *testing.T) {
 	until := later()
 	f.wait(t, id, "the next model", until)
 
-	p := panel(t, f.pageAt(t, "/", until.Add(silentAfter-time.Second)), id)
-	says(t, "the panel", p, "Waiting for the next model, until "+clockText(until, until))
+	// The date is said when the page is painted on another day than the wait
+	// ends, so the words are asked for as of the paint.
+	at := until.Add(silentAfter - time.Second)
+	p := panel(t, f.pageAt(t, "/", at), id)
+	says(t, "the panel", p, "Waiting for the next model, until "+clockText(until, at))
 	neverSays(t, "the panel", p, "Nothing heard", "Gone quiet")
 
 	p = panel(t, f.pageAt(t, "/", until.Add(silentAfter)), id)
@@ -108,9 +111,10 @@ func TestAFailedTrySaysWhenItIsTriedAgain(t *testing.T) {
 	until := later()
 	f.wait(t, id, "another model to be free", until)
 
-	page := f.pageAt(t, "/", time.Now().Add(10*time.Minute))
+	at := time.Now().Add(10 * time.Minute)
+	page := f.pageAt(t, "/", at)
 	p := panel(t, page, id)
-	says(t, "the panel", p, "Checking the tests failed, trying again at "+clockText(until, until),
+	says(t, "the panel", p, "Checking the tests failed, trying again at "+clockText(until, at),
 		"The answer could not be used (not JSON). Waiting for another model to be free.", "Trying again")
 	neverSays(t, "the panel", p, "Gone quiet", "Nothing heard", "Needs you", "Nothing needs you")
 	says(t, "the heading", page, "1 story running, nothing needs you")
