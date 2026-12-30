@@ -50,7 +50,8 @@ func ValidatePause(problems []PauseProblem) error {
 
 // OnPause sets the function told of a program whose pause changed: it began,
 // its problems changed, a person asked it to check again, it did, or it ended.
-// The pause is read back with Pauses. Set it before the board is used.
+// A person's request about one of its sources, made or settled, is told here
+// too, so that the program's job stream reads it. The pause is read back with Pauses. Set it before the board is used.
 func (b *Board) OnPause(f func(actor string)) { b.onPause = f }
 
 func (b *Board) announcePause(actor string) {

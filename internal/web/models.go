@@ -215,11 +215,21 @@ func modelJobBlocks(scores []board.Score) []modelsJob {
 	return jobs
 }
 
-// modelsData is the models page: the programs' scorecards, and whether any of
-// them says where a model comes.
+// modelsData is the models page: the sources that need a person, the
+// programs' scorecards, and whether any of them says where a model comes.
 type modelsData struct {
+	Refused  []refusedSource
 	Placed   bool
 	Programs []modelsProgram
+}
+
+// refusedSource is a source whose service turned its program away: one Try
+// again, however many jobs its models do.
+type refusedSource struct {
+	Actor, Source, Reason string
+	// Asked says a person's request waits for the program, and Connected
+	// whether the program is there to hear it.
+	Asked, Connected bool
 }
 
 // models renders the models page: each program's scorecard, with what its
@@ -235,14 +245,23 @@ func (s *site) models(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	// The board's order is unspecified; the actor keeps the page stable.
+	slices.SortFunc(reported, func(a, b board.ProgramSources) int { return cmp.Compare(a.Actor, b.Actor) })
+	var refused []refusedSource
 	sources := make(map[string][]board.Source, len(reported))
 	for _, p := range reported {
 		sources[p.Actor] = p.Sources
+		for _, src := range p.Sources {
+			if src.Refused {
+				refused = append(refused, refusedSource{Actor: p.Actor, Source: src.Name, Reason: src.Reason,
+					Asked: slices.Contains(p.Asked, src.Name), Connected: s.programs != nil && s.programs.Connected(p.Actor)})
+			}
+		}
 	}
 	// The board's order is unspecified; the actor keeps the page stable.
 	slices.SortFunc(list, func(a, b board.ProgramScorecard) int { return cmp.Compare(a.Actor, b.Actor) })
 	now := deskNow(r)
-	data := modelsData{Programs: make([]modelsProgram, 0, len(list))}
+	data := modelsData{Refused: refused, Programs: make([]modelsProgram, 0, len(list))}
 	for _, p := range list {
 		if len(p.Scores) == 0 {
 			continue

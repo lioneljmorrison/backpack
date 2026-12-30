@@ -2,6 +2,25 @@
 <p class="muted"><a href="/">← The floor</a></p>
 <h1>Models</h1>
 <p class="muted">How each model has done at each job, from its last 10 tries. “Usable” means the answer could be read, not that it was right. {{if .Data.Placed}}Where models have a place, the fewest points goes first: risk (double on a hard story), time and cost. A failing model goes last. A new one gets a turn, even with more points. The order shown is for a small story.{{else}}Among models marked the same, free ones are asked first, then whoever has the most allowance to spare.{{end}} A model never checks its own work.</p>
+{{with .Data.Refused}}
+<section class="score-job">
+  <h2>Refused services</h2>
+  <ul class="score-list">
+    {{range .}}
+    <li class="refused-source">
+      <p><span class="tag warn">Needs you</span> <strong>{{.Source}}</strong> <span class="muted">{{.Actor}}</span></p>
+      {{with .Reason}}<p class="muted">{{.}}</p>{{end}}
+      {{if .Asked}}<p class="refused-asked">Asked the engine to try again{{if not .Connected}}: it will when it connects{{end}}.</p>
+      {{- else}}<form method="post" action="/programs/try-source">
+        <input type="hidden" name="program" value="{{.Actor}}">
+        <input type="hidden" name="source" value="{{.Source}}">
+        <button type="submit" aria-label="Try {{.Source}} again">Try again</button>
+      </form>{{end}}
+    </li>
+    {{end}}
+  </ul>
+</section>
+{{end}}
 {{range .Data.Programs}}
 {{range .Jobs}}
 <section class="score-job">

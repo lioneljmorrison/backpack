@@ -30,3 +30,7 @@ func (s *site) paused() ([]pausedProgram, error) {
 func (s *site) tryAgain(w http.ResponseWriter, r *http.Request) {
 	s.done(w, r, "/", s.board.TryAgain(r.PostFormValue("program"), r.PostFormValue("pause")))
 }
+
+func (s *site) trySource(w http.ResponseWriter, r *http.Request) {
+	s.done(w, r, "/models", s.board.TrySource(r.PostFormValue("program"), r.PostFormValue("source")))
+}

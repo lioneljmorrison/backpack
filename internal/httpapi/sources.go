@@ -99,7 +99,7 @@ func decodeSources(w http.ResponseWriter, r *http.Request) ([]board.Source, erro
 func decodeSource(dec *json.Decoder) (board.Source, error) {
 	var s board.Source
 	textFields := map[string]*string{
-		"name": &s.Name, "state": &s.State, "reason": &s.Reason,
+		"name": &s.Name, "state": &s.State, "reason": &s.Reason, "tried": &s.Tried,
 	}
 	flags := map[string]*bool{"free": &s.Free, "unreachable": &s.Unreachable, "refused": &s.Refused}
 	seen, err := readJSONFields(dec, func(name string) error {
@@ -151,7 +151,7 @@ func decodeSource(dec *json.Decoder) (board.Source, error) {
 
 var sourceField = map[string]bool{
 	"name": true, "state": true, "reason": true, "free": true, "agents": true, "windows": true,
-	"unreachable": true, "refused": true,
+	"unreachable": true, "refused": true, "tried": true,
 }
 
 // decodeSourceAgents reads the agents array from dec's current position: an

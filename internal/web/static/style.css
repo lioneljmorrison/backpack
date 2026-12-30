@@ -897,6 +897,12 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
 .score-bar.poor span { background: var(--bad); }
 .score-n { white-space: nowrap; }
 .score-rest { grid-column: 4; font-size: 0.9rem; }
+/* A refused service, with its one Try again. */
+.refused-source { padding: 0.6rem 0.9rem; overflow-wrap: anywhere; }
+.refused-source + .refused-source { border-top: 1px solid var(--line); }
+.refused-source p { margin: 0 0 0.4rem; }
+.refused-source p:last-child { margin-bottom: 0; }
+.refused-source button { min-height: 44px; }
 /* The program's reason, on a line of its own under the model. */
 /* Each takes a line of its own under the record, the away mark first. */
 .score-row > .score-away, .score-row > .score-why { grid-row: auto; grid-column: 2 / -1; overflow-wrap: anywhere; }
