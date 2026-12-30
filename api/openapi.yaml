@@ -421,6 +421,14 @@ paths:
         paused source no new work (work already running finishes), and say so
         with `paused: true` on it in `PUT /v1/programs/sources`; leave that out
         once the name has left the list.
+        `source_limits` is the complete list of the stops a person has chosen
+        for this program's sources, one per source and window, sorted by source
+        then window. It is always present, empty when nothing is set, which
+        tells the program this server takes limits; it is the same in every
+        workspace's list, and a change is sent at once. Use each `stop` in
+        place of the program's own value for that window, and the program's own
+        where the list names none. Confirm it, or refuse it, in `limits` on the
+        source in `PUT /v1/programs/sources`.
 
         **The list is the state, not an event.** Never act on "a job arrived":
         read the list, and take a story with
@@ -481,7 +489,7 @@ paths:
             text/event-stream:
               schema:
                 $ref: "#/components/schemas/JobList"
-              example: { build: [{ story: S-12, repo: backpack }], taken: [S-9], review: [{ story: S-4 }], instructions: [{ story: S-9, id: 9f2a1c, kind: nudge, text: wrap up, by: Jev, at: '2026-12-16T10:00:00Z' }], chat: [{ seq: 7, conversation: [{ seq: 7, actor: Jev, text: what is next, at: '2026-12-16T10:00:00Z', answered: false }] }] }
+              example: { build: [{ story: S-12, repo: backpack }], taken: [S-9], review: [{ story: S-4 }], source_limits: [{ source: claude, window: week, stop: 85 }], instructions: [{ story: S-9, id: 9f2a1c, kind: nudge, text: wrap up, by: Jev, at: '2026-12-16T10:00:00Z' }], chat: [{ seq: 7, conversation: [{ seq: 7, actor: Jev, text: what is next, at: '2026-12-16T10:00:00Z', answered: false }] }] }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -2583,7 +2591,7 @@ components:
     JobList:
       type: object
       description: A program's build jobs, held stories, stories in review, the instructions on its held stories, and the chat questions waiting for it. Each list is always present, with an empty array when it has no entries.
-      required: [build, taken, review, instructions, chat]
+      required: [build, taken, review, instructions, chat, source_limits]
       properties:
         build:
           type: array
@@ -2625,6 +2633,16 @@ components:
           type: array
           description: "Every source name of this program a person has paused, sorted; a name stays while paused even if the program no longer lists it. Left out when none"
           items: { type: string }
+        source_limits:
+          type: array
+          description: "Every stop a person has chosen for this program's sources, sorted by source then window; a choice stays even if the program no longer lists the source. Always present, empty when none is set"
+          items:
+            type: object
+            required: [source, window, stop]
+            properties:
+              source: { type: string, description: "The source's name, as the program sent it" }
+              window: { type: string, description: "The window's name, as the program sent it" }
+              stop: { type: integer, minimum: 1, maximum: 100, example: 85 }
         chat:
           type: array
           description: >-
@@ -3236,7 +3254,7 @@ components:
       additionalProperties: false
       description: >-
         One of a program's sources; every member but unreachable, refused,
-        tried and paused is required. Text
+        tried, paused and limits is required. Text
         follows the board's plain-text rule: printable Unicode characters and
         horizontal tabs are allowed, while controls such as NUL and
         non-printable Unicode characters such as U+2028 are rejected. Text is
@@ -3299,6 +3317,14 @@ components:
             list). Allowed with any state. The Services and Models pages then
             mark it "Paused", ahead of any other mark.
           example: false
+        limits:
+          type: array
+          description: >-
+            Optional: the stop the program uses for each window a person may
+            change, window names unique within the source, sent even for a
+            source not read yet. The Services page offers a box for each; a
+            program that sends none gets no boxes.
+          items: { $ref: "#/components/schemas/SourceLimit" }
         reason:
           type: string
           description: >-
@@ -3321,6 +3347,42 @@ components:
             The source's reading windows; may be empty, names unique within
             the source.
           items: { $ref: "#/components/schemas/SourceWindow" }
+    SourceLimit:
+      type: object
+      required: [window, stop]
+      additionalProperties: false
+      description: >-
+        What a program says of one window's stop. The card says a person's
+        choice is in use only when `stop` equals it, and that it was refused
+        only when `refused_stop` equals it; otherwise it says the program was
+        asked. `stop` must be the same value as the `stop` of the window of
+        that name in `windows`, where there is one: the bar's red line and
+        "Allowance used up" are drawn from the window's. `refused_stop` and
+        `refused_reason` come together, or neither.
+      properties:
+        window:
+          type: string
+          minLength: 1
+          maxLength: 40
+          pattern: '^[^\r\n]+$'
+          example: week
+        stop:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: The stop in use now.
+          example: 90
+        refused_stop:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: The chosen value the program would not take.
+          example: 85
+        refused_reason:
+          type: string
+          minLength: 1
+          pattern: '^[^\r\n]+$'
+          description: Why, as one line of plain text.
     SourceWindow:
       type: object
       required: [name, share, reset_at, length, stop]

@@ -1,7 +1,13 @@
 {{define "content"}}
 <p class="muted"><a href="/">← The floor</a></p>
 <h1>Services</h1>
-{{range .Data}}
+{{if .Data.Legend}}
+<p class="pay-legend muted">
+  <span class="pay-key"><span class="pay-pace" aria-hidden="true"></span>White line: how much of the time has passed.</span>
+  <span class="pay-key"><span class="pay-stop" aria-hidden="true"></span>Red line: no new work starts past here.</span>
+</p>
+{{end}}
+{{range .Data.Cards}}
 <article class="pay-card">
   <header class="pay-head">
     <span class="service-health"><span class="tag{{with .Tone}} {{.}}{{end}}">{{.Health}}</span></span>
@@ -16,11 +22,12 @@
   {{with .Agents}}<p class="muted">Used by {{range $i, $a := .}}{{if $i}}, {{end}}{{$a}}{{end}}</p>{{end}}
   {{if .Windows}}
   <ul class="pay-windows">
-    {{$ago := .ReadAgo}}
+    {{$ago := .ReadAgo}}{{$card := .}}
     {{range .Windows}}
     <li class="pay-window">
       <span class="pay-window-name">{{.Name}}</span>
-      {{if .Stale}}
+      {{if not .Read}}
+      {{else if .Stale}}
       <span class="muted">{{with $ago}}Read {{.}} — {{end}}this window has already reset</span>
       {{else}}
       <span class="pay-bar" role="img" aria-label="{{printf "%.0f" .Share}}% used, stop at {{printf "%.0f" .Stop}}%{{if .HasPace}}, pace {{printf "%.0f" .Pace}}%{{end}}">
@@ -29,6 +36,22 @@
         {{if .HasPace}}<span class="pay-pace" style="left: {{printf "%.1f" .Pace}}%"></span>{{end}}
       </span>
       <span class="muted pay-reset">resets <time datetime="{{.ResetAt}}">{{when .ResetAt}}</time></span>
+      {{end}}
+      {{if .Limit}}
+      <form class="pay-limit" method="post" action="/programs/limit-source">
+        <input type="hidden" name="program" value="{{$card.Actor}}">
+        <input type="hidden" name="source" value="{{$card.Name}}">
+        <input type="hidden" name="window" value="{{.Name}}">
+        <label>Stop at <input type="number" name="stop" min="1" max="100" step="1" required autocomplete="off" value="{{.Limit.Value}}" aria-label="Stop at, percent: {{$card.Name}} {{.Name}}"> %</label>
+        <button type="submit" class="quiet" aria-label="Save the {{.Name}} limit for {{$card.Name}}">Save</button>
+      </form>
+      <p class="pay-limit-state"><span class="muted">In use: stop at {{.Limit.InUse}}%.</span>
+        {{- with .Limit}}
+        {{- if eq .State "set"}} Set by {{.Choice.By}} on <time datetime="{{.Choice.At}}">{{when .Choice.At}}</time>.
+        {{- else if eq .State "refused"}} <span class="pay-refused">The engine refused {{.Choice.Stop}}%: {{.Reason}}</span>
+        {{- else if eq .State "asked"}} Asked the engine to stop at {{.Choice.Stop}}% (by {{.Choice.By}}, <time datetime="{{.Choice.At}}">{{when .Choice.At}}</time>).{{if not $card.Connected}} It will be sent when it connects.{{end}}
+        {{- end}}
+        {{- end}}</p>
       {{end}}
     </li>
     {{end}}

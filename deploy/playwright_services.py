@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Services page, painted at desktop and phone width (S-206, S-207).
+"""The Services page, painted at desktop and phone width (S-206 to S-208).
 
 Run against a throwaway stack with two tokens of its own, one a program: the
 run replaces both programs' whole lists of sources and the first one's
@@ -27,6 +27,13 @@ page say Paused, a paused service is not counted on the floor, and the warning
 for the last service of a job or agent paints by the Pause button. A press with
 no program connected says it will be sent when it connects. The run starts
 everything it paused before it ends.
+
+A service's stop limits are really saved: the run, playing the engine, reads
+source_limits off the stream and answers in the list's limits. It checks the
+legend's samples against the lines' colours, that no box or Save covers a bar,
+that the red line stays put while asked and moves once confirmed, a refusal's
+reason, a service not read, one that sends no limits, a value the browser
+refuses, and a save with no program connected.
 """
 import http.client
 import json
@@ -130,7 +137,7 @@ class Engine:
     """The first program's job stream, held open as the engine holds it."""
 
     def __init__(self):
-        self.asked, self.paused, self.lists = [], [], 0
+        self.asked, self.paused, self.limits, self.lists = [], [], None, 0
         u = urllib.parse.urlparse(URL)
         self.conn = http.client.HTTPConnection(u.hostname, u.port)
         self.conn.request("GET", "/v1/workspaces/painted/jobs",
@@ -148,6 +155,7 @@ class Engine:
                     got = json.loads(line[6:])
                     self.asked = got.get("try_sources", [])
                     self.paused = got.get("paused_sources", [])
+                    self.limits = got.get("source_limits")
                     self.lists += 1
         except (OSError, ValueError, http.client.HTTPException):
             pass  # closed by the run
@@ -340,6 +348,206 @@ def check_pause_away(page, width):
     choose(page, "Start", LONG_NAME)
 
 
+# One card's limits and lines as painted.
+LIMITS_JS = """card => {
+    const box = e => { if (!e) return null; const b = e.getBoundingClientRect();
+        return {x: b.left, y: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height}; };
+    return Object.fromEntries([...card.querySelectorAll('.pay-window')].map(row => {
+        const q = s => row.querySelector(s), bar = q('.pay-bar'), stop = q('.pay-stop');
+        const input = q('.pay-limit input[type=number]'), state = q('.pay-limit-state'), refused = q('.pay-refused');
+        const marks = bar ? [...bar.children].filter(e => !e.matches('.pay-fill')) : [];
+        return [q('.pay-window-name').innerText.trim(), {
+            bar: box(bar), input: box(input), save: box(q('.pay-limit button')), state: box(state),
+            marks: marks.map(box), value: input ? input.value : null,
+            text: state ? state.innerText.trim() : '',
+            line: stop ? (stop.getBoundingClientRect().left - bar.getBoundingClientRect().left) / bar.clientWidth : null,
+            stopColor: stop && getComputedStyle(stop).backgroundColor,
+            paceColor: q('.pay-bar .pay-pace') && getComputedStyle(q('.pay-bar .pay-pace')).backgroundColor,
+            refusedColor: refused && getComputedStyle(refused).color,
+        }];
+    }));
+}"""
+
+
+def one_card(page, name):
+    return page.locator(".pay-card").filter(has=page.locator(".pay-head strong", has_text=name))
+
+
+def card_shot(page, name, file):
+    if SHOTS:
+        one_card(page, name).screenshot(path=os.path.join(SHOTS, file + ".png"))
+
+
+def overlap(a, b):
+    return a["x"] < b["r"] - 0.5 and b["x"] < a["r"] - 0.5 and a["y"] < b["b"] - 0.5 and b["y"] < a["b"] - 0.5
+
+
+def limit_rows(page, width, name):
+    rows = one_card(page, name).evaluate(LIMITS_JS)
+    for window_name, r in rows.items():
+        who = "%d px, %s %s" % (width, name, window_name)
+        if not r["input"]:
+            continue
+        if r["input"]["h"] < 44 or r["input"]["w"] < 60 or r["save"]["h"] < 44 or r["save"]["w"] < 44:
+            fail("%s: the box and Save paint as %r, %r" % (who, r["input"], r["save"]))
+        if overlap(r["input"], r["save"]):
+            fail("%s: Save covers the box" % who)
+        for part in ([r["bar"]] + r["marks"]) if r["bar"] else []:
+            if any(overlap(part, r[k]) for k in ("input", "save", "state")):
+                fail("%s: something covers the bar" % who)
+    no_sideways_scroll(page, "%d px: the limits of %s" % (width, name))
+    return rows
+
+
+def save(page, name, window_name, value):
+    one = one_card(page, name)
+    one.get_by_label("Stop at, percent: %s %s" % (name, window_name)).fill(str(value))
+    with page.expect_navigation():
+        one.get_by_role("button", name="Save the %s limit for %s" % (window_name, name), exact=True).click()
+    if page.url != URL + "/services":
+        fail("after saving, the person is at " + page.url)
+
+
+def legend(page, width, colors):
+    """The one legend above the cards, its samples in the lines' colours."""
+    keys = page.locator(".pay-legend .pay-key")
+    if page.locator(".pay-legend").count() != 1 or keys.all_inner_texts() != [
+            "White line: how much of the time has passed.", "Red line: no new work starts past here."]:
+        fail("%d px: the legend paints %r" % (width, keys.all_inner_texts()))
+    for i, want in enumerate(colors):
+        got = keys.nth(i).locator("span").evaluate(
+            "e => [getComputedStyle(e).backgroundColor, e.getBoundingClientRect().width, e.getBoundingClientRect().height]")
+        if got[0] != want or got[1] < 2 or got[2] < 10:
+            fail("%d px: the legend's sample %d paints %r, the line is %s" % (width, i, got, want))
+    box = page.locator(".pay-legend").bounding_box()
+    if box["x"] + box["width"] > width or box["y"] + box["height"] > page.locator(".pay-card").first.bounding_box()["y"]:
+        fail("%d px: the legend is not above the cards: %r" % (width, box))
+
+
+def check_limits(page, width, engine):
+    # A limit can't be cleared, so each width has services of its own.
+    name, unread, old = "limited-%d" % width, "unread-limits-%d" % width, "old-engine-%d" % width
+
+    def fixture(week, used=40, **refusal):
+        return [
+            source(name, windows=[dict(window("weekly", used, 40), stop=week, length="168h"),
+                                  window("5-hour", 20, 2)],
+                   limits=[dict({"window": "weekly", "stop": week}, **refusal), {"window": "5-hour", "stop": 80}]),
+            source(unread, "standby", "no reading yet", limits=[{"window": "weekly", "stop": 85}]),
+            source(old, windows=[window("weekly", 30, 2)]),
+        ]
+
+    def mine(source_name):
+        return [(l["window"], l["stop"]) for l in engine.limits or [] if l["source"] == source_name]
+
+    def reload():
+        page.goto(URL + "/services")
+        cards(page, width)
+        return limit_rows(page, width, name)
+
+    put("sources", {"sources": [source(unread, "standby", "no reading yet",
+                                       limits=[{"window": "weekly", "stop": 85}])]})
+    put("sources", {"sources": []}, OTHER)
+    page.goto(URL + "/services")
+    if page.locator(".pay-legend").count():
+        fail("%d px: a page with no bar has a legend" % width)
+    put("sources", {"sources": fixture(90)})
+    engine.wait(lambda: isinstance(engine.limits, list), "source_limits on the stream")
+    rows = reload()
+    week = rows["weekly"]
+    legend(page, width, [week["paceColor"], week["stopColor"]])
+    if abs(week["line"] - 0.9) > 0.01 or week["value"] != "90" or week["text"] != "In use: stop at 90%.":
+        fail("%d px: before a save the week paints %r" % (width, week))
+    if limit_rows(page, width, old)["weekly"]["input"]:
+        fail("%d px: an engine that sends no limits has a box" % width)
+    alone = limit_rows(page, width, unread)["weekly"]
+    if alone["bar"] or not alone["input"] or alone["value"] != "85" or alone["text"] != "In use: stop at 85%.":
+        fail("%d px: a service not read paints %r" % (width, alone))
+    shot(page, "limits-page-%d" % width)
+    if SHOTS:
+        page.screenshot(path=os.path.join(SHOTS, "limits-top-%d.png" % width))
+    card_shot(page, name, "limits-before-%d" % width)
+    card_shot(page, old, "limits-old-engine-%d" % width)
+
+    # A value the browser itself refuses is not sent.
+    box = one_card(page, name).get_by_label("Stop at, percent: %s weekly" % name)
+    for bad in ("150", "0", ""):
+        box.fill(bad)
+        one_card(page, name).get_by_role("button", name="Save the weekly limit for %s" % name).click()
+        if box.evaluate("e => e.validity.valid || !e.matches(':user-invalid')"):
+            fail("%d px: %r is not shown as refused" % (width, bad))
+    box.fill("150")
+    box.blur()
+    bad_border = box.evaluate("e => getComputedStyle(e).borderTopColor")
+    good = one_card(page, name).get_by_label("Stop at, percent: %s 5-hour" % name)
+    if bad_border == good.evaluate("e => getComputedStyle(e).borderTopColor"):
+        fail("%d px: a refused value's box paints like any other: %s" % (width, bad_border))
+    card_shot(page, name, "limits-invalid-%d" % width)
+
+    page.goto(URL + "/services")
+    save(page, name, "weekly", 70)
+    week = reload()["weekly"]
+    if (abs(week["line"] - 0.9) > 0.01 or week["value"] != "70" or "In use: stop at 90%." not in week["text"]
+            or "Asked the engine to stop at 70% (by painter, " not in week["text"] or "connects" in week["text"]
+            or "Set by" in week["text"]):
+        fail("%d px: asked, the week paints %r" % (width, week))
+    engine.wait(lambda: mine(name) == [("weekly", 70)], "the limit on the stream")
+    card_shot(page, name, "limits-asked-%d" % width)
+
+    put("sources", {"sources": fixture(90, refused_stop=70, refused_reason="This plan allows no less than 75.")})
+    week = reload()["weekly"]
+    if (abs(week["line"] - 0.9) > 0.01 or week["refusedColor"] != WARN or "Asked" in week["text"]
+            or "The engine refused 70%: This plan allows no less than 75." not in week["text"]
+            or "In use: stop at 90%." not in week["text"]):
+        fail("%d px: refused, the week paints %r" % (width, week))
+    card_shot(page, name, "limits-refused-%d" % width)
+
+    save(page, name, "weekly", 75)
+    week = reload()["weekly"]
+    if "Asked the engine to stop at 75%" not in week["text"] or "refused" in week["text"]:
+        fail("%d px: an old refusal shows against a new choice: %r" % (width, week))
+    put("sources", {"sources": fixture(75)})
+    week = reload()["weekly"]
+    if abs(week["line"] - 0.75) > 0.01 or "Set by painter on 2" not in week["text"] or "Asked" in week["text"]:
+        fail("%d px: confirmed, the week paints %r" % (width, week))
+    card_shot(page, name, "limits-confirmed-%d" % width)
+
+    save(page, name, "weekly", 30)
+    if card(page, width, name)["health"] != "Working":
+        fail("%d px: an unconfirmed limit changed the mark" % width)
+    put("sources", {"sources": fixture(30)})
+    week = reload()["weekly"]
+    if abs(week["line"] - 0.3) > 0.01 or card(page, width, name)["health"] != "Allowance used up":
+        fail("%d px: a limit below what is used paints %r, %r" % (width, week, card(page, width, name)["health"]))
+    card_shot(page, name, "limits-used-up-%d" % width)
+
+    save(page, unread, "weekly", 60)
+    alone = limit_rows(page, width, unread)["weekly"]
+    if alone["bar"] or "Asked the engine to stop at 60%" not in alone["text"]:
+        fail("%d px: asked, a service not read paints %r" % (width, alone))
+    card_shot(page, unread, "limits-unread-%d" % width)
+    put("sources", {"sources": MINE})
+    put("sources", {"sources": THEIRS}, OTHER)
+
+
+def check_limits_away(page, width):
+    """A save with no program connected is kept and sent when it connects."""
+    name = "away-limits-%d" % width
+    put("sources", {"sources": [source(name, windows=[window("weekly", 30, 2)],
+                                       limits=[{"window": "weekly", "stop": 80}])]})
+    page.goto(URL + "/services")
+    save(page, name, "weekly", 55)
+    week = limit_rows(page, width, name)["weekly"]
+    if not week["text"].endswith("). It will be sent when it connects.") or abs(week["line"] - 0.8) > 0.01:
+        fail("%d px: a save with no engine paints %r" % (width, week))
+    card_shot(page, name, "limits-away-%d" % width)
+    engine = Engine()
+    engine.wait(lambda: {"source": name, "window": "weekly", "stop": 55} in (engine.limits or []),
+                "the kept limit on a new connection")
+    engine.close()
+    put("sources", {"sources": MINE})
+
+
 def check(page, width):
     put("sources", {"sources": []})
     put("sources", {"sources": []}, OTHER)
@@ -403,6 +611,7 @@ def check(page, width):
         fail("%d px: after the answer the card paints %r" % (width, locked))
     shot(page, "services-again-%d" % width)
 
+    check_limits(page, width, engine)
     check_pause(page, width, engine)
 
     engine.close()
@@ -421,6 +630,7 @@ def check(page, width):
     no_sideways_scroll(page, "%d px: the services with no program" % width)
     shot(page, "services-away-%d" % width)
     check_pause_away(page, width)
+    check_limits_away(page, width)
 
     # The page is out of date: the service reopens before the press.
     put("sources", {"sources": MINE})

@@ -95,7 +95,8 @@ func decodeSources(w http.ResponseWriter, r *http.Request) ([]board.Source, erro
 }
 
 // decodeSource reads one source object from dec. Its members are all required
-// but unreachable, refused, tried and paused; agents and windows are arrays read in the same order.
+// but unreachable, refused, tried, paused and limits; agents, windows and limits
+// are arrays read in the same order.
 func decodeSource(dec *json.Decoder) (board.Source, error) {
 	var s board.Source
 	textFields := map[string]*string{
@@ -106,13 +107,15 @@ func decodeSource(dec *json.Decoder) (board.Source, error) {
 		if !sourceField[name] {
 			return fmt.Errorf("unknown field %q", name)
 		}
-		// The two arrays are read straight from dec, so their members keep
+		// The arrays are read straight from dec, so their members keep
 		// their order and position; every other member is read as one token.
 		switch name {
 		case "agents":
 			return decodeSourceAgents(dec, &s.Agents)
 		case "windows":
 			return decodeSourceWindows(dec, &s.Windows)
+		case "limits":
+			return decodeSourceLimits(dec, &s.Limits)
 		}
 		var v json.RawMessage
 		if err := dec.Decode(&v); err != nil {
@@ -151,7 +154,7 @@ func decodeSource(dec *json.Decoder) (board.Source, error) {
 
 var sourceField = map[string]bool{
 	"name": true, "state": true, "reason": true, "free": true, "agents": true, "windows": true,
-	"unreachable": true, "refused": true, "tried": true, "paused": true,
+	"unreachable": true, "refused": true, "tried": true, "paused": true, "limits": true,
 }
 
 // decodeSourceAgents reads the agents array from dec's current position: an
@@ -272,4 +275,86 @@ func decodeSourceWindow(dec *json.Decoder) (board.SourceWindow, error) {
 
 var sourceWindowField = map[string]bool{
 	"name": true, "share": true, "reset_at": true, "length": true, "stop": true,
+}
+
+// decodeSourceLimits reads the limits array from dec's current position.
+func decodeSourceLimits(dec *json.Decoder, into *[]board.ReportedLimit) error {
+	tok, err := dec.Token()
+	if err != nil {
+		return fmt.Errorf("limits: %w", err)
+	}
+	if d, ok := tok.(json.Delim); !ok || d != '[' {
+		return errors.New("limits must be an array")
+	}
+	limits := []board.ReportedLimit{}
+	for i := 0; dec.More(); i++ {
+		l, err := decodeSourceLimit(dec)
+		if err != nil {
+			return fmt.Errorf("limits[%d]: %w", i, err)
+		}
+		limits = append(limits, l)
+	}
+	end, err := dec.Token() // closing ']'
+	if err != nil {
+		return fmt.Errorf("limits: %w", err)
+	}
+	if d, ok := end.(json.Delim); !ok || d != ']' {
+		return errors.New("limits must be an array")
+	}
+	*into = limits
+	return nil
+}
+
+// decodeSourceLimit reads one limit object from dec. window and stop are
+// required; refused_stop and refused_reason come together or not at all.
+func decodeSourceLimit(dec *json.Decoder) (board.ReportedLimit, error) {
+	var l board.ReportedLimit
+	textFields := map[string]*string{"window": &l.Window, "refused_reason": &l.RefusedReason}
+	seen, err := readJSONFields(dec, func(name string) error {
+		if !sourceLimitField[name] {
+			return fmt.Errorf("unknown field %q", name)
+		}
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+		if isNull(v) {
+			return fmt.Errorf("%s cannot be null", name)
+		}
+		switch name {
+		case "stop":
+			if err := json.Unmarshal(v, &l.Stop); err != nil {
+				return errors.New("stop must be a number")
+			}
+			return nil
+		case "refused_stop":
+			if err := json.Unmarshal(v, &l.RefusedStop); err != nil {
+				return errors.New("refused_stop must be a number")
+			}
+			return nil
+		}
+		if err := checkRawString(v); err != nil {
+			return fmt.Errorf("%s %w", name, err)
+		}
+		if err := json.Unmarshal(v, textFields[name]); err != nil {
+			return fmt.Errorf("%s must be a string", name)
+		}
+		return nil
+	})
+	if err != nil {
+		return board.ReportedLimit{}, err
+	}
+	for _, f := range []string{"window", "stop"} {
+		if !seen[f] {
+			return board.ReportedLimit{}, fmt.Errorf("missing field %s", f)
+		}
+	}
+	if seen["refused_stop"] != seen["refused_reason"] {
+		return board.ReportedLimit{}, errors.New("refused_stop and refused_reason come together")
+	}
+	return l, nil
+}
+
+var sourceLimitField = map[string]bool{
+	"window": true, "stop": true, "refused_stop": true, "refused_reason": true,
 }

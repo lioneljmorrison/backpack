@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,7 +15,8 @@ import (
 // The Services page is a card per source a program reports (S-143's readings,
 // read board-side): its health, reason, the time of the program's last report,
 // whether it is free, the agents that use it, and one bar per window — the
-// share used, the stop and the pace marks. Pace is the share of the window
+// share used, the stop and the pace marks. Where the program says which stop
+// it uses for a window (S-208), a person can ask for another. Pace is the share of the window
 // already gone, from the window's reset time and length against the clock at
 // render; a window already reset by then is stale, and the card shows the
 // reading's age instead of a bar a capped pace would mislead. Nothing here
@@ -84,19 +86,80 @@ func (c serviceCard) needsAttention() bool {
 	return c.Health == "Needs you" || c.Health == "Not reachable"
 }
 
-// payrollWindow is one window's bar: the share used, the stop and the pace
+// payrollWindow is one window's row. Its bar is the share used, the stop and the pace
 // marks, 0 to 100. Stale is whether the window has already reset by render
 // time, so the reading is old and its bar would mislead; HasPace is false
 // when the window's reset time or length cannot be read, and no pace mark is
-// drawn.
+// drawn. Read is false for a window the program names only a limit for, which
+// has no bar. Limit is nil where the program takes none.
 type payrollWindow struct {
 	Name    string
+	Read    bool
+	Limit   *windowLimit
 	ResetAt string
 	Share   float64
 	Stop    float64
 	Pace    float64
 	HasPace bool
 	Stale   bool
+}
+
+// windowLimit is one window's stop as a person may change it: the one the
+// program says it uses, the one last chosen here, nil where nobody chose, and
+// how the two stand. State is "set" once the program uses the choice,
+// "refused" where it would not take that value, "asked" until it says either,
+// and empty with no choice. Only the program confirms.
+type windowLimit struct {
+	InUse, Value  string
+	Choice        *board.LimitChoice
+	State, Reason string
+}
+
+func limitFor(reported board.ReportedLimit, choice board.LimitChoice, chosen bool) *windowLimit {
+	percent := func(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
+	l := &windowLimit{InUse: percent(reported.Stop)}
+	l.Value = l.InUse
+	if !chosen {
+		return l
+	}
+	l.Choice, l.Value = &choice, strconv.Itoa(choice.Stop)
+	switch want := float64(choice.Stop); {
+	case reported.Stop == want:
+		l.State = "set"
+	case reported.RefusedStop != nil && *reported.RefusedStop == want:
+		l.State, l.Reason = "refused", reported.RefusedReason
+	default:
+		l.State = "asked"
+	}
+	return l
+}
+
+// windowRows is a row for every window read, and then for every window the
+// program names a limit for but has not read.
+func windowRows(src board.Source, choices map[string]board.LimitChoice, now time.Time) []payrollWindow {
+	rows := make([]payrollWindow, 0, len(src.Windows))
+	for _, win := range src.Windows {
+		row := payrollWindow{Name: win.Name, Read: true, Share: win.Share, Stop: win.Stop, ResetAt: win.ResetAt}
+		row.Pace, row.HasPace, row.Stale = windowPace(win, now)
+		rows = append(rows, row)
+	}
+	for _, reported := range src.Limits {
+		at := slices.IndexFunc(rows, func(r payrollWindow) bool { return r.Name == reported.Window })
+		if at < 0 {
+			at = len(rows)
+			rows = append(rows, payrollWindow{Name: reported.Window})
+		}
+		choice, chosen := choices[reported.Window]
+		rows[at].Limit = limitFor(reported, choice, chosen)
+	}
+	return rows
+}
+
+// servicesData is the Services page: the cards, and whether any bar is
+// painted for the legend to explain.
+type servicesData struct {
+	Cards  []serviceCard
+	Legend bool
 }
 
 // windowPace is how far into the window now is, as the share of it already
@@ -129,6 +192,10 @@ func (s *site) serviceCards(now time.Time) ([]serviceCard, error) {
 	if err != nil {
 		return nil, err
 	}
+	limits, err := s.board.LimitChoices()
+	if err != nil {
+		return nil, err
+	}
 	leaves, err := s.pauseWarnings(list, choices)
 	if err != nil {
 		return nil, err
@@ -145,7 +212,7 @@ func (s *site) serviceCards(now time.Time) ([]serviceCard, error) {
 				Name: src.Name, Actor: p.Actor, Reason: src.Reason,
 				ReadAt: p.ReadAt, ReadAgo: readAgo, Connected: connected,
 				Free: src.Free, Agents: src.Agents,
-				Windows: make([]payrollWindow, 0, len(src.Windows)),
+				Windows: windowRows(src, limits[p.Actor][src.Name], now),
 				Refused: src.Refused, Asked: slices.Contains(p.Asked, src.Name),
 				Paused: src.Paused, Leaves: leaves(p.Actor, src.Name),
 			}
@@ -153,11 +220,6 @@ func (s *site) serviceCards(now time.Time) ([]serviceCard, error) {
 				card.Choice = &c
 			}
 			card.Health, card.Tone = serviceHealth(src, connected, readAgo, now)
-			for _, win := range src.Windows {
-				pw := payrollWindow{Name: win.Name, Share: win.Share, Stop: win.Stop, ResetAt: win.ResetAt}
-				pw.Pace, pw.HasPace, pw.Stale = windowPace(win, now)
-				card.Windows = append(card.Windows, pw)
-			}
 			cards = append(cards, card)
 		}
 	}
@@ -176,5 +238,9 @@ func (s *site) services(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "services", page{Title: "Services", Data: cards})
+	data := servicesData{Cards: cards}
+	for _, c := range cards {
+		data.Legend = data.Legend || slices.ContainsFunc(c.Windows, func(w payrollWindow) bool { return w.Read && !w.Stale })
+	}
+	s.render(w, r, http.StatusOK, "services", page{Title: "Services", Data: data})
 }

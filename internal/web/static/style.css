@@ -367,6 +367,17 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
 .pay-stop, .pay-pace { position: absolute; top: -3px; bottom: -3px; width: 2px; border-radius: 1px; }
 .pay-stop { background: var(--bad); }
 .pay-pace { background: var(--text); }
+/* A window's limit takes its own lines under the bar, so it never covers it. */
+.pay-card .pay-limit { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0; }
+.pay-limit input[type="number"] { width: 5.5rem; min-height: 44px; }
+.pay-limit input:user-invalid { border-color: var(--bad); }
+/* A window's limit lines are its own: set the next window off from them. */
+.pay-window:has(.pay-limit) + .pay-window { margin-top: 0.75rem; }
+.pay-card .pay-limit-state { flex-basis: 100%; margin: 0; font-size: 0.9rem; }
+.pay-refused { color: var(--warn); }
+/* The legend's samples are the bars' own marks, so their colours match. */
+.pay-legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; max-width: 48rem; margin: 0 0 0.75rem; font-size: 0.9rem; }
+.pay-key .pay-pace, .pay-key .pay-stop { position: static; display: inline-block; height: 14px; margin-right: 0.4rem; vertical-align: -2px; }
 
 /* The look every page wears — the HQ look: a near-black page, desk cards
    and one blue accent. The fonts are the mock-up's — Inter, Space Grotesk

@@ -32,6 +32,19 @@ type Source struct {
 	// Paused is the program saying it gives the source no new work because a
 	// person paused it.
 	Paused bool `json:"paused,omitempty"`
+	// Limits is the stop the program uses for each window a person may change,
+	// sent even for a source it has not read. A program that cannot take limits
+	// sends none.
+	Limits []ReportedLimit `json:"limits,omitempty"`
+}
+
+// ReportedLimit is what a program says of one window's stop: the one in use,
+// and, when it would not take a person's, that value and why.
+type ReportedLimit struct {
+	Window        string   `json:"window"`
+	Stop          float64  `json:"stop"`
+	RefusedStop   *float64 `json:"refused_stop,omitempty"`
+	RefusedReason string   `json:"refused_reason,omitempty"`
 }
 
 // SourceWindow is one reading window of a source: the share of the source it
@@ -113,6 +126,9 @@ func (b *Board) ValidateSources(actor string, sources []Source) error {
 				return refuse(Invalid, "agents %q is not on the program's staff", id)
 			}
 		}
+		if err := validateLimits(s); err != nil {
+			return err
+		}
 		windows := make(map[string]bool, len(s.Windows))
 		for _, w := range s.Windows {
 			if err := validateStaffText("name", w.Name, staffTextMax); err != nil {
@@ -135,6 +151,37 @@ func (b *Board) ValidateSources(actor string, sources []Source) error {
 			if err != nil || d <= 0 {
 				return refuse(Invalid, "length of window %q in source %q must be a positive duration such as 5h", w.Name, s.Name)
 			}
+		}
+	}
+	return nil
+}
+
+// validateLimits checks the limits one source reports.
+func validateLimits(s Source) error {
+	seen := make(map[string]bool, len(s.Limits))
+	for _, l := range s.Limits {
+		if err := validateStaffText("window", l.Window, staffTextMax); err != nil {
+			return err
+		}
+		if seen[l.Window] {
+			return refuse(Invalid, "window %q is repeated in the limits of source %q", l.Window, s.Name)
+		}
+		seen[l.Window] = true
+		if l.Stop < 0 || l.Stop > 100 {
+			return refuse(Invalid, "stop of limit %q in source %q must be between 0 and 100", l.Window, s.Name)
+		}
+		if l.RefusedStop == nil {
+			if l.RefusedReason != "" {
+				return refuse(Invalid, "refused_reason of limit %q in source %q needs a refused_stop", l.Window, s.Name)
+			}
+			continue
+		}
+		if *l.RefusedStop < 0 || *l.RefusedStop > 100 {
+			return refuse(Invalid, "refused_stop of limit %q in source %q must be between 0 and 100", l.Window, s.Name)
+		}
+		// The reason's rule is a source's reason's, and it must say something.
+		if l.RefusedReason == "" || strings.ContainsAny(l.RefusedReason, "\r\n") || plainText(l.RefusedReason) != nil {
+			return refuse(Invalid, "refused_reason of limit %q in source %q must be one line of plain text", l.Window, s.Name)
 		}
 	}
 	return nil
