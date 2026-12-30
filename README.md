@@ -281,7 +281,12 @@ them.
 A models link beside it leads to `/models`: a block per job showing how each
 model from each service has done — when it is asked (first, next or last), a
 bar for its last 10 tries, the average time and the tries in all. Models not
-used now are folded away. A model in use says "Not reachable", with the
+used now are folded away. A model in use says "Needs you", with the source's
+reason, when the program reports that the service turned it away (`refused` in
+`PUT /v1/programs/sources`: signed out, key rejected, use not allowed). With
+Telegram set up, one message then names the program's source and the reason;
+it is not repeated while the source stays refused, and the key-shaped text in
+the reason is cut before it is kept. It says "Not reachable", with the
 source's reason, when the program reports it can't get to the model's source
 (`unreachable` in `PUT /v1/programs/sources`); "Allowance used up" when a
 window of that source is at its stop; and "Closed", with the source's reason,

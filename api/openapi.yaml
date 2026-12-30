@@ -3202,12 +3202,13 @@ components:
       required: [name, state, reason, free, agents, windows]
       additionalProperties: false
       description: >-
-        One of a program's sources; every member but unreachable is required.
-        Text
+        One of a program's sources; every member but unreachable and refused
+        is required. Text
         follows the board's plain-text rule: printable Unicode characters and
         horizontal tabs are allowed, while controls such as NUL and
         non-printable Unicode characters such as U+2028 are rejected. Text is
-        kept exactly as supplied and pages escape it before display. Members
+        kept exactly as supplied (but for a refused source's reason, see
+        refused) and pages escape it before display. Members
         are read in order and a repeated name is refused (400) naming the
         field, never overwritten by the later value.
       properties:
@@ -3232,6 +3233,18 @@ components:
             source at all. True only with state closed; true with any other
             state is refused (400), naming the field. The Models page marks the
             source's models "Not reachable".
+          example: false
+        refused:
+          type: boolean
+          description: >-
+            Optional, and false when absent: the service turned the program
+            away (signed out, key rejected, use not allowed) and a person is
+            needed. True only with state closed and never with unreachable;
+            otherwise refused (400), naming the field. The Models page marks
+            the source's models "Needs you", and when a source becomes refused
+            one Telegram message, if set up, names it and the reason. The
+            known secret shapes are cut from a refused source's reason before
+            it is kept, and it is held to 2000 characters.
           example: false
         reason:
           type: string

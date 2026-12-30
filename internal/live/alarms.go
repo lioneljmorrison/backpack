@@ -39,6 +39,12 @@ const AlarmKindOverrun = "overrun"
 // tracker, and keys on the source rather than an agent.
 const AlarmKindIdle = "idle"
 
+// AlarmKindRefused is the kind of the alarm a program's source raises when
+// its service turns the program away, so that a person is needed. It keys on
+// the source, like the idle alarm. It is raised for Telegram only: the Models
+// page reads the mark from the program's sources.
+const AlarmKindRefused = "refused"
+
 // silentText is what the alarm says, on the desk and in Telegram: who has
 // gone quiet, doing what, for how long, and whether to act. It names the
 // floor's two minutes (SilentAfter) as "over": the alarm is worded once, as it

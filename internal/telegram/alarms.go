@@ -63,6 +63,29 @@ func (s *Service) AlarmCleared(al live.Alarm) {
 	}
 }
 
+// refusedText is what the message about a refused source says after its
+// program and source: what happened and what to do. The service's own words
+// follow it, so a long reason is what a clipped message loses.
+const refusedText = "this service refused the engine and needs you. Check its sign-in, key or usage policy."
+
+// RefusalChanged is the board's OnRefusal: a source that has become refused
+// is one alarm message, and one that no longer is has its message edited to
+// show it cleared. It never blocks the caller. A nil *Service does nothing.
+func (s *Service) RefusalChanged(actor string, src board.Source) {
+	if s == nil {
+		return
+	}
+	al := live.Alarm{Kind: live.AlarmKindRefused, Actor: actor, Source: src.Name, Text: refusedText}
+	if !src.Refused {
+		s.AlarmCleared(al)
+		return
+	}
+	if src.Reason != "" {
+		al.Text += "\nIt said: " + src.Reason
+	}
+	s.AlarmRaised(al)
+}
+
 // alarmSend makes the alarm's message go out, once: a failure is retried
 // with the growing wait, and an alarm that clears before it was sent is
 // dropped, never sent. One that clears while it is being sent is edited

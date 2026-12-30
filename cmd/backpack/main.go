@@ -397,6 +397,8 @@ func serve(cfg config) error {
 	// A new source list re-judges every idle timer: the trackers run from
 	// events only, so a change to a source list announces the new one.
 	b.OnSources(func(string, []board.Source) { idle.Sources() })
+	// A service that turns a program away is told to the owner once.
+	b.OnRefusal(tg.RefusalChanged)
 	// A program that says it cannot work reaches the floor and Telegram, and a
 	// person's Try again reaches the program's job stream.
 	b.OnPause(func(actor string) {
