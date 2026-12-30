@@ -323,6 +323,17 @@ card says which. A service the engine stops listing has no card, so it cannot
 be started until it is listed again; it stays paused meanwhile. It needs an
 engine that answers it (see `paused_sources` in `api/openapi.yaml`).
 
+Where the engine says which stop it uses for an allowance, its card has a box
+for that limit (a whole number from 1 to 100) and a **Save** button, for a
+signed-in browser only. The card shows the limit in use; after a save it says
+the engine was asked, until the engine confirms (the bar's red line moves only
+then) or says why it would not. An engine that is not running is told when it
+connects. An engine that sends no limits leaves the bars with no boxes. A limit
+once saved can be changed but not cleared. A legend above the cards names the
+bars' two lines: the white one is how much of the time has passed, and no new
+work starts past the red one. It needs an engine that answers it (see
+`source_limits` in `api/openapi.yaml`).
+
 A models link beside it leads to `/models`: a block per job showing how each
 model from each service has done — when it is asked (first, next or last), a
 bar for its last 10 tries, the average time and the tries in all. Models not

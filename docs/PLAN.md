@@ -1389,6 +1389,25 @@ is already chosen as paused, or there is none, naming the job or agent. Health
 is left out: a refused service is not a paused one. A paused source missing
 from the list has no card until it is listed again.
 
+**Limits on a service's card** (2026-12-30, S-208). A person sets how much of
+each allowance a service may use without editing a file on the engine's
+machine. Where the engine reports `limits` on a source, the card has a box and
+**Save** for each window named, a web action only, like Pause. A window named
+there but not read has a row with no bar.
+
+A choice (whole number 1 to 100, who, when) is one node in the system graph per
+program, source and window, written with its rule in one query: the last choice
+stands and repeating it keeps the first who and when. It is not part of the
+pause choice, so a limit alone never reads as a request to start a service.
+
+Every job list carries `source_limits`, complete and sorted, always present:
+its presence tells the engine this server takes limits. The engine answers per
+window with the stop in use, and `refused_stop` with `refused_reason` where it
+would not take a value. Only that answer moves the card from "asked": nothing
+shows a limit as in use because a person chose it, and a refusal counts only
+for the value it names. The red line and "Allowance used up" stay on the
+window's own stop, so the engine sends the same value in both.
+
 **The idle-capacity alarm** (2026-12-16, S-145). Free capacity that sits idle
 raises an alarm: a source that is open, free and not paused while none of its agents holds
 a story, and some workspace has a story waiting to be built — in the backlog,

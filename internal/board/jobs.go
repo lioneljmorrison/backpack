@@ -46,6 +46,9 @@ type JobList struct {
 	// PausedSources is every source of this program a person has paused, by
 	// name. None paused leaves it out.
 	PausedSources []string `json:"paused_sources,omitempty"`
+	// SourceLimits is every stop a person has chosen for this program's
+	// services. Always present, empty when none is set.
+	SourceLimits []SourceLimit `json:"source_limits"`
 }
 
 // Jobs lists the build jobs waiting in workspace ws (backlog stories marked
@@ -121,6 +124,9 @@ func (b *Board) Jobs(ws, program string) (JobList, error) {
 		return JobList{}, err
 	}
 	if out.PausedSources, err = b.pausedSources(program); err != nil {
+		return JobList{}, err
+	}
+	if out.SourceLimits, err = b.sourceLimits(program); err != nil {
 		return JobList{}, err
 	}
 	// The waiting questions of the company conversation, for programs that
