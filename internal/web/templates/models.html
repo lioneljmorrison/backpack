@@ -1,8 +1,8 @@
 {{define "content"}}
 <p class="muted"><a href="/">← The floor</a></p>
 <h1>Models</h1>
-<p class="muted">How each model has done at each job, from its last 10 tries. “Usable” means the answer could be read, not that it was right. Among models marked the same, free ones are asked first, then whoever has the most allowance to spare. A model never checks its own work.</p>
-{{range .Data}}
+<p class="muted">How each model has done at each job, from its last 10 tries. “Usable” means the answer could be read, not that it was right. {{if .Data.Placed}}Where models have a place, the fewest points goes first: risk (double on a hard story), time and cost. A failing model goes last. A new one gets a turn, even with more points. The order shown is for a small story.{{else}}Among models marked the same, free ones are asked first, then whoever has the most allowance to spare.{{end}} A model never checks its own work.</p>
+{{range .Data.Programs}}
 {{range .Jobs}}
 <section class="score-job">
   <h2>{{.Name}}</h2>
@@ -24,7 +24,8 @@
 
 {{define "score-row"}}
 <li class="score-row">
-  <span class="score-when{{if .When}} tag{{with .Tone}} {{.}}{{end}}{{end}}">{{.When}}</span>
+  {{if .Place}}<span class="score-when"><span class="score-place">#{{.Place}}</span>{{if .When}} <span class="tag{{with .Tone}} {{.}}{{end}}">{{.When}}</span>{{end}}</span>
+  {{- else}}<span class="score-when{{if .When}} tag{{with .Tone}} {{.}}{{end}}{{end}}">{{.When}}</span>{{end}}
   <span class="score-model"><strong title="{{.Model}}">{{.Short}}</strong> <span class="muted">{{.Source}}</span></span>
   <span class="score-hit">
     {{if .RecentTries}}
@@ -33,5 +34,6 @@
     {{else if not .Tries}}<span class="score-n muted">No tries recorded</span>{{end}}
   </span>
   <span class="score-rest muted">{{if .Tries}}{{with .Average}}{{.}} on average · {{end}}{{.Tries}} {{if eq .Tries 1}}try{{else}}tries{{end}} in all{{end}}</span>
+  {{if or .Note .Points}}<span class="score-why">{{with .Note}}<span class="score-note">{{.}}</span>{{end}}{{with .Points}} <span class="score-points muted">{{.}}</span>{{end}}</span>{{end}}
 </li>
 {{end}}

@@ -897,6 +897,10 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
 .score-bar.poor span { background: var(--bad); }
 .score-n { white-space: nowrap; }
 .score-rest { grid-column: 4; font-size: 0.9rem; }
+/* The program's reason, on a line of its own under the model. */
+.score-row > .score-why { grid-row: 2; grid-column: 2 / -1; overflow-wrap: anywhere; }
+.score-points { font-size: 0.9rem; white-space: nowrap; }
+.score-place { font-weight: 600; font-variant-numeric: tabular-nums; }
 .score-job details { margin-top: 0.5rem; }
 .score-job summary { cursor: pointer; padding: 0.25rem 0; }
 .score-sent { overflow-wrap: anywhere; }
@@ -904,5 +908,5 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
   .score-row { grid-template-columns: minmax(0, 1fr) auto; }
   .score-model { grid-column: 1; }
   .score-when { grid-column: 2; justify-self: end; }
-  .score-row > .score-hit, .score-row > .score-rest { grid-row: auto; grid-column: 1 / -1; }
+  .score-row > .score-hit, .score-row > .score-rest, .score-row > .score-why { grid-row: auto; grid-column: 1 / -1; }
 }

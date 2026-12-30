@@ -6,10 +6,13 @@ import (
 	"time"
 )
 
-// The most characters a score's job and service, and its model, may hold.
+// The most characters a score's job and service, its model and its note may
+// hold, and the most points one of risk, time and cost may count.
 const (
-	scoreNameMax  = 40
-	scoreModelMax = 200
+	scoreNameMax   = 40
+	scoreModelMax  = 200
+	scoreNoteMax   = 200
+	scorePointsMax = 9
 )
 
 // scoreRecent is how many of the latest tries a program judges a model on.
@@ -33,6 +36,16 @@ type Score struct {
 	Group string `json:"group"`
 	// InUse is whether the program offers this model for this job now.
 	InUse bool `json:"in_use"`
+
+	// The rest is what the program's order says of the row, each optional.
+	// Place is where the order puts a model in use, 1 first, one row to a
+	// place in each job. Risk, Time and Cost are its points, fewest first,
+	// all set or none. Note is why, in words.
+	Place *int   `json:"place,omitempty"`
+	Risk  *int   `json:"risk,omitempty"`
+	Time  *int   `json:"time,omitempty"`
+	Cost  *int   `json:"cost,omitempty"`
+	Note  string `json:"note,omitempty"`
 }
 
 // ProgramScorecard is a program's latest scorecard and the actor whose token
@@ -48,6 +61,11 @@ type ProgramScorecard struct {
 // board knows.
 func ValidateScorecard(scores []Score) error {
 	seen := make(map[[3]string]bool, len(scores))
+	type spot struct {
+		job   string
+		place int
+	}
+	taken := map[spot]bool{}
 	for _, s := range scores {
 		if err := validateScore(s); err != nil {
 			return err
@@ -57,6 +75,13 @@ func ValidateScorecard(scores []Score) error {
 			return refuse(Invalid, "job %q, source %q and model %q are repeated in scores", s.Job, s.Source, s.Model)
 		}
 		seen[k] = true
+		if s.Place != nil {
+			at := spot{s.Job, *s.Place}
+			if taken[at] {
+				return refuse(Invalid, "place %d is given to two rows of job %q", at.place, at.job)
+			}
+			taken[at] = true
+		}
 	}
 	return nil
 }
@@ -95,6 +120,35 @@ func validateScore(s Score) error {
 	case "ok", "unproven", "unreliable", "":
 	default:
 		return refuse(Invalid, "group must be ok, unproven, unreliable or empty")
+	}
+	return validatePlacing(s)
+}
+
+// validatePlacing checks the optional members of a row.
+func validatePlacing(s Score) error {
+	if s.Place != nil {
+		if *s.Place < 1 {
+			return refuse(Invalid, "place must be 1 or more")
+		}
+		if !s.InUse {
+			return refuse(Invalid, "place is only for a row that is in_use")
+		}
+	}
+	for _, p := range []struct {
+		name string
+		v    *int
+	}{{"risk", s.Risk}, {"time", s.Time}, {"cost", s.Cost}} {
+		switch {
+		case p.v == nil:
+			if s.Risk != nil || s.Time != nil || s.Cost != nil {
+				return refuse(Invalid, "%s is missing: risk, time and cost are sent together or not at all", p.name)
+			}
+		case *p.v < 0 || *p.v > scorePointsMax:
+			return refuse(Invalid, "%s must be between 0 and %d", p.name, scorePointsMax)
+		}
+	}
+	if s.Note != "" {
+		return validateStaffText("note", s.Note, scoreNoteMax)
 	}
 	return nil
 }

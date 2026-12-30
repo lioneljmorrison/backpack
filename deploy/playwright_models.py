@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The models page, painted at desktop and phone width (S-190).
+"""The models page, painted at desktop and phone width (S-190, S-191).
 
 Run against a throwaway stack with a token of its own: the run sends its own
 scorecard, which replaces that token's whole list, and it expects no other
@@ -12,8 +12,9 @@ It checks what a browser paints: at 1280 px one line per model with its label
 at the left, the bar filled to its share, green when asked first and red when
 asked last; at 390 px model and label on one line with the bar and details
 under them; the fold closed at first; a very long model name wrapping inside
-its row; and no sideways scrolling at either width. SHOTS, when set, gets the
-screenshots.
+its row; and no sideways scrolling at either width. Then a scorecard that says
+where each model comes: the rows painted in that order, each with its place,
+its reason and its points unclipped. SHOTS, when set, gets the screenshots.
 """
 import json
 import os
@@ -64,6 +65,97 @@ SCORES = [
     row("decide", "service-a", "model-old", (2, 3), in_use=False, seconds=12),
     row("an_unknown_job_with_a_very_long_name_xyz", "service-a", "<b>odd & \"model\"", (1, 2), seconds=8),
 ]
+
+def placed(job, source, model, place, points, note, **kw):
+    r = row(job, source, model, **kw)
+    r["place"], r["note"] = place, note
+    if points:
+        r["risk"], r["time"], r["cost"] = points
+    return r
+
+
+# 200 characters, the most, with a word too long for a phone's line.
+NOTE = "A long reason: " + "unbroken" * 12 + " and then ordinary words " + "to the end " * 8
+NOTE = NOTE[:200]
+
+# Sent out of order: the page is to put them in their places. The new model has
+# more points than the one after it, because it gets a turn.
+PLACED = [
+    placed("check_tests", "service-d-free", "vendor/model-d-free", 4, (2, 3, 0),
+           "Failing at this job, so it is asked only when nothing else can be.",
+           recent=(0, 10), group="unreliable", seconds=540),
+    placed("check_tests", "service-b", "vendor/model-b", 2, (1, 1, 0),
+           "Free, quick and nearly always usable.", recent=(9, 10), seconds=54),
+    placed("check_tests", "service-c-free", "vendor/model-c:free", 1, (3, 2, 0),
+           "New here, so it gets a turn before the others.", group="unproven"),
+    placed("check_tests", "service-a", "model-a", 3, (1, 2, 2), NOTE, recent=(10, 10), seconds=240),
+    row("check_tests", "service-a", "model-old", (1, 3), "unreliable", False, 600),
+    placed("decide", "service-a", "model-a", 1, None, "The only one offered.", recent=(4, 4), seconds=20),
+    row("build", "service-a", "model-a", (7, 9), "", seconds=400),
+]
+
+# Each used row of a block, as painted, top to bottom.
+PLACED_JS = """job => {
+    const section = [...document.querySelectorAll('.score-job')]
+        .find(s => s.querySelector('h2').textContent === job);
+    const box = e => { if (!e || !e.checkVisibility()) return null;
+        const b = e.getBoundingClientRect();
+        return {x: b.left, y: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height}; };
+    return [...section.querySelectorAll(':scope > .score-list > .score-row')].map(r => {
+        const q = s => r.querySelector(s), text = s => q(s) ? q(s).innerText.trim() : '';
+        const tag = q('.score-when .tag') || (q('.score-when.tag'));
+        return {
+            name: text('.score-model strong'), place: text('.score-place'),
+            tag: tag ? tag.innerText.trim() : '', tagColor: tag && getComputedStyle(tag).color,
+            note: text('.score-note'), points: text('.score-points'),
+            row: box(r), model: box(q('.score-model')), when: box(q('.score-when')),
+            placeBox: box(q('.score-place')), tagBox: box(tag),
+            hit: box(q('.score-hit')), rest: box(q('.score-rest')),
+            noteBox: box(q('.score-why')), pointsBox: box(q('.score-points')),
+            noteColor: q('.score-note') && getComputedStyle(q('.score-note')).color,
+            nameColor: getComputedStyle(q('.score-model strong')).color,
+            clipped: [...r.querySelectorAll('.score-when,.score-why,.score-model')]
+                .some(e => e.scrollWidth > e.clientWidth + 1),
+        };
+    });
+}"""
+
+
+def check_placed(page, width):
+    rows = page.evaluate(PLACED_JS, "Check tests")
+    got = [(r["name"], r["place"], r["tag"], r["points"]) for r in rows]
+    want = [("model-c", "#1", "Gets a turn", "5 points: risk 3, time 2, cost 0"),
+            ("model-b", "#2", "", "2 points: risk 1, time 1, cost 0"),
+            ("model-a", "#3", "", "5 points: risk 1, time 2, cost 2"),
+            ("model-d", "#4", "Asked last", "5 points: risk 2, time 3, cost 0")]
+    if got != want:
+        fail("%d px: the placed rows paint as %r, want %r" % (width, got, want))
+    for i, r in enumerate(rows):
+        who = "%d px, placed row %d" % (width, i + 1)
+        if i and r["row"]["y"] < rows[i - 1]["row"]["b"] - 0.5:
+            fail("%s is not under the one before it" % who)
+        if not r["note"] or not r["noteBox"] or r["noteBox"]["h"] < 15 or r["noteColor"] != r["nameColor"]:
+            fail("%s: the reason is not painted as plain text: %r" % (who, r["noteBox"]))
+        if r["noteBox"]["r"] > r["row"]["r"] + 0.5 or r["noteBox"]["y"] < max(r["model"]["b"], r["when"]["b"] if width > 640 else 0) - 0.5:
+            fail("%s: the reason is not on a line of its own inside the row: %r" % (who, r["noteBox"]))
+        if width <= 640 and r["noteBox"]["y"] < max(r["hit"]["b"], r["rest"]["b"]) - 0.5:
+            fail("%s: the reason is not under the record" % who)
+        if r["clipped"]:
+            fail("%s: something is wider than its cell" % who)
+        for part in ("placeBox", "tagBox"):
+            b = r[part]
+            if b and (b["x"] < r["when"]["x"] - 0.5 or b["r"] > r["when"]["r"] + 0.5 or
+                      (width > 640 and b["r"] > r["model"]["x"])):
+                fail("%s: the %s runs out of its column: %r" % (who, part, b))
+    if rows[3]["tagColor"] != BAD:
+        fail("%d px: the failing model's tag is %s" % (width, rows[3]["tagColor"]))
+    only = page.evaluate(PLACED_JS, "Decide")
+    if [(r["place"], r["tag"], r["points"], r["note"]) for r in only] != [("#1", "", "", "The only one offered.")]:
+        fail("%d px: a placed row without points paints as %r" % (width, only))
+    build = page.evaluate(PLACED_JS, "Build")
+    if len(build) != 1 or build[0]["place"] or build[0]["tag"] or build[0]["noteBox"]:
+        fail("%d px: the build block changed: %r" % (width, build))
+
 
 # Every visible row's cells and bar, as painted.
 ROWS_JS = """() => [...document.querySelectorAll('.score-row')]
@@ -228,6 +320,19 @@ def main():
             no_sideways_scroll(page, "%d px: the opened page" % width)
             shot(page, "models-open-%d" % width)
             print("ok at %d px: %d rows" % (width, len(rows)))
+
+            if not page.get_by_text("free ones are asked first").is_visible():
+                fail("%d px: the page without places does not say how models are asked" % width)
+            send(PLACED)
+            page.goto(URL + "/models")
+            if not page.get_by_text("the fewest points goes first").is_visible():
+                fail("%d px: the page with places does not say fewest points goes first" % width)
+            if page.get_by_text("free ones are asked first").count():
+                fail("%d px: the page with places still says the old order" % width)
+            check_placed(page, width)
+            no_sideways_scroll(page, "%d px: the placed page" % width)
+            shot(page, "models-placed-%d" % width)
+            print("ok at %d px: the placed page" % width)
             page.close()
         browser.close()
     print("PASS")

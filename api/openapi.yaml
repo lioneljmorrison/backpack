@@ -139,11 +139,13 @@ paths:
         in one write. Rows left out of the new list are removed; an empty array
         clears it. The board sets the time sent from its own clock. No job,
         service or model is checked against anything the board knows. A
-        refused request leaves the previous list intact. Unknown, missing,
-        null and repeated members, an empty or half-sent body and content
-        after the scores object are refused with a 400 naming the field where
-        there is one, as is the same job, source and model twice or a count
-        that cannot be true. There is no read-back route: the Models page
+        refused request leaves the previous list intact. Unknown, null and
+        repeated members, a missing required member, an empty or half-sent
+        body and content after the scores object are refused with a 400 naming
+        the field where there is one, as is the same job, source and model
+        twice, a count that cannot be true, two rows of a job in one place, a
+        place on a row not in use, or some of risk, time and cost without the
+        others. There is no read-back route: the Models page
         reads it board-side.
       requestBody:
         required: true
@@ -3079,8 +3081,11 @@ components:
       required: [job, source, model, usable, tries, recent_usable, recent_tries, average_seconds, last_used, group, in_use]
       additionalProperties: false
       description: >-
-        How one model from one source has done at one job; all eleven members
-        are required. Text follows the board's plain-text rule, on one line.
+        How one model from one source has done at one job. place, risk, time,
+        cost and note say what the program's order makes of the row, and each
+        may be left out (never null); risk, time and cost are sent together or
+        not at all. The other eleven members are required. Text follows the
+        board's plain-text rule, on one line.
       properties:
         job:
           type: string
@@ -3146,6 +3151,38 @@ components:
           type: boolean
           description: Whether the program offers this model for this job now.
           example: true
+        place:
+          type: integer
+          minimum: 1
+          description: >-
+            Where the program's order puts the model at this job, 1 first. Only
+            on a row in use, and no two rows of a job hold the same place; gaps
+            are accepted. The page shows placed rows in this order.
+          example: 1
+        risk:
+          type: integer
+          minimum: 0
+          maximum: 9
+          description: Points for risk; fewer is better. Sent with time and cost.
+          example: 1
+        time:
+          type: integer
+          minimum: 0
+          maximum: 9
+          description: Points for time; fewer is better. Sent with risk and cost.
+          example: 2
+        cost:
+          type: integer
+          minimum: 0
+          maximum: 9
+          description: Points for cost; fewer is better. Sent with risk and time.
+          example: 0
+        note:
+          type: string
+          maxLength: 200
+          pattern: '^[^\r\n]*$'
+          description: Why the model is where it is, in words; empty is no note.
+          example: Free, quick and nearly always usable.
     SourceRequest:
       type: object
       required: [sources]
