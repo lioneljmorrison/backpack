@@ -4,37 +4,46 @@ import "fmt"
 
 // SourceChoice is what a person last chose for one of a program's services:
 // paused or started, who chose it and when. It is kept apart from the
-// program's own list, so resending the list never changes it.
+// program's own list, so resending the list never changes it. Removed is a
+// paused service a person also took off the Services page's cards in use; the
+// program is told only that it is paused.
 type SourceChoice struct {
-	Paused bool
-	By, At string
+	Paused, Removed bool
+	By, At          string
 }
 
 // PauseSource keeps a program's service from new work until it is started.
 func (b *Board) PauseSource(by, actor, source string) error {
-	return b.chooseSource(by, actor, source, true)
+	return b.chooseSource(by, actor, source, true, false)
 }
 
-// StartSource ends a pause.
+// RemoveSource pauses a program's service and marks it removed.
+func (b *Board) RemoveSource(by, actor, source string) error {
+	return b.chooseSource(by, actor, source, true, true)
+}
+
+// StartSource ends a pause, and adds back a removed service.
 func (b *Board) StartSource(by, actor, source string) error {
-	return b.chooseSource(by, actor, source, false)
+	return b.chooseSource(by, actor, source, false, false)
 }
 
 // chooseSource keeps a person's choice. The rule and the write are one query:
-// the last choice stands, and repeating it keeps the first who and when.
-func (b *Board) chooseSource(by, actor, source string, paused bool) error {
+// the last choice stands, and repeating it keeps the first who and when. A
+// pause leaves a removed service removed: only starting it adds it back.
+func (b *Board) chooseSource(by, actor, source string, paused, remove bool) error {
 	if err := validateStaffText("source", source, staffTextMax); err != nil {
 		return err
 	}
 	res, err := b.system.Query(`
 		MATCH (p:ProgramSources {actor: $actor})
 		MERGE (c:SourceChoice {actor: $actor, source: $source})
-		WITH c, coalesce(c.paused, false) AS was
-		SET c.paused = $paused,
-			c.by = CASE WHEN was = $paused THEN c.by ELSE $by END,
-			c.at = CASE WHEN was = $paused THEN c.at ELSE $at END
+		WITH c, coalesce(c.paused, false) AS was, coalesce(c.removed, false) AS hid
+		WITH c, was, hid, $paused AND (hid OR $remove) AS hides
+		SET c.paused = $paused, c.removed = hides,
+			c.by = CASE WHEN was = $paused AND hid = hides THEN c.by ELSE $by END,
+			c.at = CASE WHEN was = $paused AND hid = hides THEN c.at ELSE $at END
 		RETURN was <> $paused AS changed`,
-		map[string]any{"actor": actor, "source": source, "paused": paused, "by": by, "at": now()}, nil)
+		map[string]any{"actor": actor, "source": source, "paused": paused, "remove": remove, "by": by, "at": now()}, nil)
 	if err != nil {
 		return fmt.Errorf("pause or start %s of %s: %w", source, actor, err)
 	}
@@ -50,7 +59,7 @@ func (b *Board) chooseSource(by, actor, source string, paused bool) error {
 // SourceChoices is every choice made, by program and then source.
 func (b *Board) SourceChoices() (map[string]map[string]SourceChoice, error) {
 	res, err := b.system.ROQuery(`MATCH (c:SourceChoice)
-		RETURN c.actor AS actor, c.source AS source, c.paused AS paused, c.by AS by, c.at AS at`, nil, nil)
+		RETURN c.actor AS actor, c.source AS source, c.paused AS paused, c.removed AS removed, c.by AS by, c.at AS at`, nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("list source choices: %w", err)
 	}
@@ -62,7 +71,9 @@ func (b *Board) SourceChoices() (map[string]map[string]SourceChoice, error) {
 			out[actor] = map[string]SourceChoice{}
 		}
 		paused, _ := r.Get("paused")
-		out[actor][str(r, "source")] = SourceChoice{Paused: paused == true, By: str(r, "by"), At: str(r, "at")}
+		removed, _ := r.Get("removed")
+		out[actor][str(r, "source")] = SourceChoice{Paused: paused == true, Removed: removed == true,
+			By: str(r, "by"), At: str(r, "at")}
 	}
 	return out, nil
 }
