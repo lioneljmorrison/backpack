@@ -94,6 +94,9 @@ func (b *Board) followSend(h *Heartbeat, actor, id string, l WorkLine, at string
 	switch {
 	case l.Kind == "stage" || l.Kind == "step" && runningStep.MatchString(l.Text):
 		delete(b.sending, k)
+	case sendFailed.MatchString(l.Text) && b.sending[k] && h.Job == "checking the tests":
+		// The send was said by another desk; this one's check passed.
+		h.Failed = false
 	case sendFailed.MatchString(l.Text):
 		if h.Job != sendJob {
 			// The job before it ended well: its times are not the send's.

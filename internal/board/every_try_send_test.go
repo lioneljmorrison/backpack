@@ -123,3 +123,21 @@ func TestTheDesksAfterASendSaidAsSteps(t *testing.T) {
 		}
 	}
 }
+
+// A send another desk said, failing for good under the checker, leaves the
+// checker's desk saying it checked the tests, which passed.
+func TestAFailedSendSaidByAnotherLeavesTheCheckersDesk(t *testing.T) {
+	b := &Board{heartbeats: map[heartbeatKey]Heartbeat{}}
+	lines := append(append([]string{}, saidSend[:13]...),
+		"20:32:40|checker|failure|Planning the story, try 1 failed: the task could not be delivered to the build machine after 3 tries")
+	for i, l := range timedLines(lines...) {
+		if i != 8 { // the beat on the checker's desk
+			b.recordHeartbeats("lantern", "S-1", "prog", []WorkLine{l}, l.At)
+		}
+	}
+	for _, h := range b.Heartbeats() {
+		if h.AgentID == "checker" && (h.Job != "checking the tests" || !h.Ended || h.Failed || h.JobEnd != "2026-12-29T20:32:07Z") {
+			t.Errorf("checker: %+v", h)
+		}
+	}
+}
