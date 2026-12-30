@@ -606,6 +606,12 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
    status line large, one bar, and every attempt below it, newest first. */
 .runs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; margin: 0 0 20px; }
 .run-slot:not(:empty) { margin: 16px 0; }
+.queued { min-width: 0; overflow-wrap: anywhere; }
+.queued h2 { margin: 0 0 4px; font-size: 14px; color: var(--muted); }
+.queued ul { list-style: none; margin: 0; padding: 0; }
+.queued li { padding: 8px 0; border-top: 1px solid var(--line); }
+.queued-why { display: block; font-size: 13px; color: var(--muted); }
+.queued p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
 .run {
   display: flex;
   flex-direction: column;

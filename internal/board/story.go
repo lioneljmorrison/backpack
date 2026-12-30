@@ -807,6 +807,9 @@ func byNumber(ids []string) []string {
 	return ids
 }
 
+// WaitsFor is the stories blocking s, as a message names them.
+func (s Story) WaitsFor() string { return list(slices.Clone(s.BlockedBy)) }
+
 // list joins IDs for a message: "S-1", "S-1 and S-2", "S-1, S-2 and S-3".
 func list(ids []string) string {
 	ids = byNumber(ids)

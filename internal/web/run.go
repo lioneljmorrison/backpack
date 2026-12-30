@@ -663,6 +663,10 @@ type runsView struct {
 	Sentence string
 	Panels   []runView
 	Last     *lastMerged
+	// Queued is the first of the stories waiting to be taken, and More how
+	// many it leaves out.
+	Queued []queuedRow
+	More   int
 	// next is when the words next change without an event.
 	next time.Time
 }
@@ -794,6 +798,7 @@ func (s *site) runs(open []openWorkspace, now time.Time, viewer string) (runsVie
 	if len(out.Panels) == 0 {
 		out.Last = s.lastMerged(open, now)
 	}
+	out.Queued, out.More = queueOf(open, func(ws string) bool { return s.programs == nil || s.programs.Serving(ws) })
 	return out, nil
 }
 

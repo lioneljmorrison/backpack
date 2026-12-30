@@ -6,6 +6,16 @@
   {{with .Last}}<p class="run-last">Last finished: <a href="/w/{{.WS}}/stories/{{.ID}}">{{.ID}} {{.Title}}</a>, merged at <time datetime="{{.At}}" data-time="clock">{{.Clock}}</time></p>{{end}}
 </section>
 {{end}}
+{{if .Queued}}
+<section class="queued" aria-labelledby="queued-heading">
+  <h2 id="queued-heading">Queued</h2>
+  <ul>{{range .Queued}}
+    <li><a href="/w/{{.WS}}">{{.WSName}}</a> · <a href="/w/{{.WS}}/stories/{{.ID}}">{{.ID}} {{.Title}}</a>
+      <span class="queued-why">{{.Why}}</span></li>{{end}}
+  </ul>
+  {{with .More}}<p>and {{.}} more queued</p>{{end}}
+</section>
+{{end}}
 {{end}}
 
 {{define "run"}}

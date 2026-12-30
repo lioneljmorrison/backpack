@@ -114,6 +114,19 @@ func (p *Programs) Connected(program string) bool {
 	return false
 }
 
+// Serving reports whether any program has a jobs connection open in
+// workspace ws: whether there is one to take its queued stories.
+func (p *Programs) Serving(ws string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for k := range p.conns {
+		if k.ws == ws {
+			return true
+		}
+	}
+	return false
+}
+
 // Close is for the server's shutdown: no timer fires after it, so nothing is
 // given back because streams ended with the server.
 func (p *Programs) Close() {

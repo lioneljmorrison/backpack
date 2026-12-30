@@ -33,3 +33,21 @@ func TestProgramsConnectedAnyWorkspace(t *testing.T) {
 	}
 	doneB()
 }
+
+// The floor asks whether any program would take a workspace's queued story:
+// one connected to another workspace would not.
+func TestProgramsServingAWorkspace(t *testing.T) {
+	p := NewPrograms(func(ws, program string) error { return nil }, GiveBackAfter)
+	defer p.Close()
+	done := p.Connect("other", "prog")
+	if p.Serving("demo") {
+		t.Fatal("a workspace no program is connected to reads as served")
+	}
+	if !p.Serving("other") {
+		t.Fatal("a workspace a program is connected to reads as not served")
+	}
+	done()
+	if p.Serving("other") {
+		t.Fatal("a workspace whose last connection ended reads as served")
+	}
+}
