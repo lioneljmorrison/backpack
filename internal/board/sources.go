@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"log"
+	"slices"
 	"strings"
 	"time"
 )
@@ -21,6 +23,9 @@ type Source struct {
 	// Unreachable is whether the program can't get to the source at all. Only
 	// a closed source may be.
 	Unreachable bool `json:"unreachable,omitempty"`
+	// Refused is whether the service turned the program away, so that a person
+	// is needed. Only a closed source that can be reached may be.
+	Refused bool `json:"refused,omitempty"`
 }
 
 // SourceWindow is one reading window of a source: the share of the source it
@@ -68,6 +73,12 @@ func (b *Board) ValidateSources(actor string, sources []Source) error {
 		}
 		if s.Unreachable && s.State != "closed" {
 			return refuse(Invalid, "unreachable can only be true when state is closed")
+		}
+		if s.Refused && s.State != "closed" {
+			return refuse(Invalid, "refused can only be true when state is closed")
+		}
+		if s.Refused && s.Unreachable {
+			return refuse(Invalid, "refused cannot be true together with unreachable")
 		}
 		if err := plainText(s.Reason); err != nil {
 			return refuse(Invalid, "reason cannot contain control or invisible formatting characters")
@@ -122,25 +133,75 @@ func (b *Board) ValidateSources(actor string, sources []Source) error {
 // while writes run. It must never call back into the board.
 func (b *Board) OnSources(f func(actor string, sources []Source)) { b.onSources = f }
 
+// OnRefusal sets the function told of a source that has become refused
+// (s.Refused is true) or has stopped being, or has left the list while
+// refused (s.Refused is false). Sending a refused source again tells nothing.
+// Set it before the board is shared, and never call back into the board.
+func (b *Board) OnRefusal(f func(actor string, s Source)) { b.onRefusal = f }
+
 // SetSources replaces an actor's whole list of readings in one query. An
 // empty list gets its own node too, so the program is still listed after the
 // write. The time read is the board's clock at receipt, never what the
-// request carried.
+// request carried. A refused source's reason has the known secret shapes cut
+// before it is kept. The same query answers the list it replaced, which is
+// how a refusal is told apart from one already known, a restart included.
 func (b *Board) SetSources(actor string, sources []Source) error {
+	sources = slices.Clone(sources) // the caller's list is left as it is
+	for i := range sources {
+		if sources[i].Refused {
+			sources[i].Reason = cutStreamSecrets(sources[i].Reason, b.telegramToken)
+		}
+	}
 	text, err := encodeSources(sources)
 	if err != nil {
 		return fmt.Errorf("encode sources: %w", err)
 	}
-	if _, err := b.system.Query(`
+	res, err := b.system.Query(`
 		MERGE (p:ProgramSources {actor: $actor})
-		SET p.sources = $sources, p.read_at = $read_at`,
-		map[string]any{"actor": actor, "sources": text, "read_at": now()}, nil); err != nil {
+		WITH p, coalesce(p.sources, '[]') AS before
+		SET p.sources = $sources, p.read_at = $read_at
+		RETURN before`,
+		map[string]any{"actor": actor, "sources": text, "read_at": now()}, nil)
+	if err != nil {
 		return fmt.Errorf("set sources for %s: %w", actor, err)
+	}
+	if res.Next() {
+		b.announceRefusals(actor, str(res.Record(), "before"), sources)
 	}
 	// The live trackers start and stop their timers from events only, so a
 	// change to a source list announces the new one.
 	b.announceSources(actor, sources)
 	return nil
+}
+
+// announceRefusals tells of each source whose refusal differs between the
+// replaced list, as kept, and the new one. The list is already written, so a
+// replaced one that cannot be read is logged, never a failed request.
+func (b *Board) announceRefusals(actor, before string, sources []Source) {
+	if b.onRefusal == nil {
+		return
+	}
+	var old []Source
+	if err := json.Unmarshal([]byte(before), &old); err != nil {
+		log.Printf("sources: reading %s's replaced list failed: %v", actor, err)
+		return
+	}
+	was := map[string]Source{} // the sources refused until now
+	for _, s := range old {
+		if s.Refused {
+			was[s.Name] = s
+		}
+	}
+	for _, s := range sources {
+		if _, ok := was[s.Name]; ok != s.Refused {
+			b.onRefusal(actor, s)
+		}
+		delete(was, s.Name)
+	}
+	for _, s := range was { // left out of the list
+		s.Refused = false
+		b.onRefusal(actor, s)
+	}
 }
 
 // announceSources tells the watcher of a program's new source readings.

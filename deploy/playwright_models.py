@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The models page, painted at desktop and phone width (S-190, S-191, S-194,
-S-205).
+S-203, S-205).
 
 Run against a throwaway stack with a token of its own: the run sends its own
 scorecard and source readings, which replace that token's whole lists, and it
@@ -16,9 +16,9 @@ under them; the fold closed at first; a very long model name wrapping inside
 its row; and no sideways scrolling at either width. Then a scorecard that says
 where each model comes: the rows painted in that order, each with its place,
 its reason and its points unclipped. Last, sources that can't be reached, are
-at their stop or are closed: the rows painted with "Not reachable" and its
-reason, "Allowance used up", or "Closed" and any reason, on a line of their
-own. SHOTS, when set, gets the screenshots.
+at their stop, are closed or refused the program: the rows painted with "Needs
+you" or "Not reachable" and its reason, "Allowance used up", or "Closed" and
+any reason, on a line of their own. SHOTS, when set, gets the screenshots.
 """
 import json
 import os
@@ -162,7 +162,7 @@ def check_placed(page, width):
         fail("%d px: the build block changed: %r" % (width, build))
 
 
-def source(name, state="open", reason="", unreachable=False, share=None):
+def source(name, state="open", reason="", unreachable=False, share=None, refused=False):
     windows = []
     if share is not None:
         reset = datetime.now(timezone.utc) + timedelta(hours=2)
@@ -172,6 +172,8 @@ def source(name, state="open", reason="", unreachable=False, share=None):
          "agents": [], "windows": windows}
     if unreachable:
         s["unreachable"] = True
+    if refused:
+        s["refused"] = True
     return s
 
 
@@ -186,6 +188,9 @@ SOURCES = [
     source("quiet-service", "closed"),
     source("drained-service", "closed", "Nothing left this session.", share=80),
     source("fine-service", share=20),
+    # Refused: the mark comes before "Allowance used up" and "Closed".
+    source("locked-service", "closed", "Not signed in.", refused=True),
+    source("barred-service", "closed", LONG_REASON, share=80, refused=True),
 ]
 
 AWAY = [
@@ -203,6 +208,9 @@ AWAY = [
            "Free, quick and nearly always usable.", recent=(9, 10), seconds=54),
     placed("check_tests", "far-service", "model-far", 3, (2, 3, 0),
            "Failing at this job.", recent=(0, 10), group="unreliable", seconds=540),
+    row("write_tests", "locked-service", "model-locked", (4, 5), seconds=40),
+    placed("check_tests", "barred-service", "model-barred", 4, (1, 1, 1),
+           "Nearly always usable.", recent=(9, 10), seconds=54),
     row("build", "local-box", "model-local", group=""),
     row("build", "fine-service", "model-fine", (7, 9), "", seconds=400),
 ]
@@ -214,6 +222,8 @@ MARKS = {
     ("Write tests", "model-quiet"): ("Closed", ""),
     ("Write tests", "model-drained"): ("Allowance used up", ""),
     ("Write tests", "model-unreported"): None,
+    ("Write tests", "model-locked"): ("Needs you", "Not signed in."),
+    ("Check tests", "model-barred"): ("Needs you", LONG_REASON),
     ("Check tests", "model-spent"): ("Allowance used up", ""),
     ("Check tests", "model-local"): ("Not reachable", OFF),
     ("Check tests", "model-far"): ("Not reachable", LONG_REASON),
@@ -268,7 +278,7 @@ def check_away(page, width):
             fail("%s: the line does not start at the model's column" % who)
         if r["why"] and r["why"]["y"] < r["away"]["b"] - 0.5:
             fail("%s: the note is not under the line" % who)
-        if (r["tagColor"] == WARN) != (r["tag"] == "Not reachable"):
+        if (r["tagColor"] == WARN) != (r["tag"] in ("Not reachable", "Needs you")):
             fail("%s: %r is painted %s" % (who, r["tag"], r["tagColor"]))
     # The place, the tag and the note of a marked row still paint.
     spent = used[("Check tests", "model-spent")]
@@ -276,7 +286,8 @@ def check_away(page, width):
         fail("%d px: the mark took the place, tag or note away: %r" % (width, spent))
     # With no place, a marked row does not also say when it is asked.
     for key, label in ((("Write tests", "model-shut"), ""), (("Write tests", "model-quiet"), ""),
-                       (("Write tests", "model-drained"), ""), (("Write tests", "model-fine"), "Asked first"),
+                       (("Write tests", "model-drained"), ""), (("Write tests", "model-locked"), ""),
+                       (("Write tests", "model-fine"), "Asked first"),
                        (("Write tests", "model-unreported"), "Asked next")):
         if used[key]["label"] != label:
             fail("%d px: %s is labelled %r, want %r" % (width, key[1], used[key]["label"], label))

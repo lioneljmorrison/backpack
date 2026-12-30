@@ -118,8 +118,8 @@ func modelRow(s board.Score) modelsRow {
 	return r
 }
 
-// markAway says on a row why its model can't be asked: its source can't be
-// reached, a window that is still running is at its stop, or the source is
+// markAway says on a row why its model can't be asked: its service refused
+// the program and a person is needed, its source can't be reached, a window that is still running is at its stop, or the source is
 // closed for another reason, in its own words. A marked row with no place also
 // stops saying when it is asked, which would contradict it.
 func (r *modelsRow) markAway(src board.Source, now time.Time) {
@@ -128,6 +128,8 @@ func (r *modelsRow) markAway(src board.Source, now time.Time) {
 		return !reset && w.Share >= w.Stop
 	}
 	switch {
+	case src.Refused:
+		r.Away, r.AwayTone, r.AwayReason = "Needs you", "warn", src.Reason
 	case src.Unreachable:
 		r.Away, r.AwayTone, r.AwayReason = "Not reachable", "warn", src.Reason
 	case slices.ContainsFunc(src.Windows, atStop):

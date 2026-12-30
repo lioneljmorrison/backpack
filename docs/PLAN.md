@@ -764,7 +764,12 @@ now sends its whole current list of sources with `PUT /v1/programs/sources
 the `agents` watching it and its `windows` — each window a `name`, a `share`,
 a `reset_at`, a `length` and a `stop`. A closed source may also say it is
 `unreachable` (S-194, optional, false when absent): the program can't get to it
-at all. `true` with any other state is refused. Sending again replaces the whole list,
+at all. `true` with any other state is refused. Or it may say it is `refused`
+(S-203, optional, false when absent): the service turned the program away
+(signed out, key rejected, use not allowed) and a person is needed. `true` with
+any other state, or together with `unreachable`, is refused with a 400, and the
+known secret shapes are cut from a refused source's reason before it is kept
+(the line is then held to 2000 characters, like a work line). Sending again replaces the whole list,
 and a source left out is gone; an empty list is kept, and the program is
 still listed. Validation: names nonempty, one line, at most 40 characters and
 unique; agents must be ids on the program's current staff roster — an absent
@@ -1229,7 +1234,8 @@ model by hand is another story.
 **Models: cut off, used up, closed or not used** (2026-12-30, S-194, S-205). A disconnected
 model used to read only "No tries recorded", like one nobody had tried. A row
 in use now takes a line from the sources the same program reports, joined by
-the source's name: "Not reachable" with the source's reason when it is
+the source's name: "Needs you" with the source's reason when it is `refused`
+(S-203); otherwise "Not reachable" with the source's reason when it is
 `unreachable`; otherwise "Allowance used up" when a window of it is at or past
 its stop; otherwise "Closed", with the source's reason if it gave one, when it
 is closed. It first read "Resting" for both, which sounded like an agent being
@@ -1241,6 +1247,17 @@ marked row with no place drops "Asked first", "next" or "last", which would
 contradict the mark: the program gives a model it can't reach no place. A
 placed row keeps its place and tag.
 Payroll is unchanged: it shows such a source as closed, with its reason.
+
+**A service that refuses the engine** (2026-12-30, S-203). A spent allowance
+fixes itself; a refusal needs a person. When a source becomes `refused`, one
+Telegram message names the program and its source, says to check its sign-in,
+key or usage policy, and gives the reason. The write that replaces the list
+also returns the list it replaced, so the lists that follow, sent about every
+minute, say nothing, after a restart too. When the source is sent as not
+refused, or left out, the message is edited to show it cleared, unless Backpack
+restarted since it was sent; a later refusal is a new message. It goes to Telegram and the Models page only, not to the
+floor's alarm count. With Telegram off or failing, the page shows the mark and
+the request succeeds. A message not yet delivered when Backpack stops is lost.
 
 **The idle-capacity alarm** (2026-12-16, S-145). Free capacity that sits idle
 raises an alarm: a source that is open and free while none of its agents holds
