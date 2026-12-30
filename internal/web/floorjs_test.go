@@ -149,6 +149,12 @@ chatPanel.appendChild(chatClose);
 chatPanel.appendChild(chatList);
 chatPanel.appendChild(chatEmpty);
 
+// The alarm list's stand-ins: the popover and the list inside it.
+const alarmBox = new El("div");
+alarmBox.className = "alarm-list";
+const alarmUl = new El("ul");
+alarmUl.innerHTML = "";
+
 const listeners = {};
 // The panels the scenario sets up, as the floor page renders them.
 const sections = [];
@@ -160,6 +166,8 @@ const document = {
     if (sel === ".floor-head") return head;
     if (sel === ".waiting-banner") return waitBanner;
     if (sel === ".paused-banner") return pausedBanner;
+    if (sel === ".alarm-list") return alarmBox;
+    if (sel === "[data-alarm-list]") return alarmUl;
     if (sel === "[data-chat-toggle]") return chatToggle;
     if (sel === "[data-chat-badge]") return chatBadge;
     if (sel === "[data-chat-panel]") return chatPanel;
@@ -974,6 +982,59 @@ async function liveScenario() {
   }
 }
 
+// The header's alarm count and the list it opens: the word follows the
+// count, the count can be pressed only while an alarm stands, the list is
+// the server's, re-read as the alarms change, and it shuts when the last one
+// clears — but not while a reconnect passes the count through nothing.
+async function alarmListScenario() {
+  const toggle = new El("button");
+  toggle.className = "alarm-toggle";
+  toggle.disabled = true;
+  const word = new El("span");
+  word.className = "alarm-word";
+  head.appendChild(toggle);
+  head.appendChild(word);
+  let shut = 0;
+  alarmBox.hidePopover = () => { shut++; };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 1300));
+  const page = (items) => '<ul data-alarm-list>' + items + '</ul>';
+  const loop = (agent, o) => Object.assign({ kind: "loop", actor: "prog", agent_id: agent }, o);
+
+  fetchHtml = page("<li>one</li>");
+  emit("alarm", loop("a1"));
+  check(word.textContent === "alarm", "one alarm reads " + word.textContent);
+  check(toggle.disabled === false, "the count of one alarm cannot be pressed");
+  await settle();
+  check(alarmUl.innerHTML === "<li>one</li>", "the list is " + alarmUl.innerHTML);
+
+  fetchHtml = page("<li>one</li><li>two</li>");
+  emit("alarm", loop("a2"));
+  check(word.textContent === "alarms", "two alarms read " + word.textContent);
+  await settle();
+  check(alarmUl.innerHTML === "<li>one</li><li>two</li>", "the second alarm is not listed: " + alarmUl.innerHTML);
+
+  // A reconnect: the opening clears the alarms and sends them again.
+  emit("agents", []);
+  emit("alarm", loop("a1"));
+  emit("alarm", loop("a2"));
+  await settle();
+  check(shut === 0, "a reconnect shut the list");
+
+  fetchHtml = page("<li>two</li>");
+  emit("alarm", loop("a1", { cleared: true }));
+  await settle();
+  check(alarmUl.innerHTML === "<li>two</li>", "the cleared alarm is still listed: " + alarmUl.innerHTML);
+  check(shut === 0, "the list shut while an alarm stands");
+
+  fetchHtml = page("");
+  emit("alarm", loop("a2", { cleared: true }));
+  check(word.textContent === "alarms" && nAlarm.textContent === "0", "none reads " + nAlarm.textContent + " " + word.textContent);
+  check(toggle.disabled === true, "the count of no alarms can be pressed");
+  await settle();
+  check(alarmUl.innerHTML === "", "the list is not empty: " + alarmUl.innerHTML);
+  check(shut === 1, "the list did not shut as the last alarm cleared: " + shut);
+}
+
 // alarmScenario checks the alarm: an alarm event raises the alarm on its
 // desk and in the header's count, a cleared event takes them away, an alarm
 // for an agent with no desk is counted and lands when a desk arrives, an
@@ -1500,6 +1561,8 @@ if (scenario === "header") {
   pausedScenario();
 } else if (scenario === "kinds") {
   kindsScenario();
+} else if (scenario === "alarmlist") {
+  alarmListScenario().then(finish);
 } else if (scenario === "follow") {
   followScenario().then(finish);
 } else if (scenario === "apply") {
@@ -1728,7 +1791,7 @@ if (scenario === "header") {
   check(false, "unknown scenario " + scenario);
 }
 
-if (scenario !== "header" && scenario !== "reread" && scenario !== "banner" && scenario !== "chatpanel" && scenario !== "chatreload" && scenario !== "panel" && scenario !== "live" && scenario !== "follow") finish();
+if (scenario !== "header" && scenario !== "reread" && scenario !== "banner" && scenario !== "chatpanel" && scenario !== "chatreload" && scenario !== "panel" && scenario !== "live" && scenario !== "follow" && scenario !== "alarmlist") finish();
 `
 
 // runFloorHarness runs the floor's script through the harness under the
@@ -1948,4 +2011,10 @@ func TestTheShoulderPanelOpensAsASideDrawer(t *testing.T) {
 	if !strings.Contains(m[0], `type="button"`) {
 		t.Errorf("the panel's close button can submit: %s", m[0])
 	}
+}
+
+// The floor's script keeps the header's alarm count, its word and the list it
+// opens with the alarms raised now.
+func TestTheFloorScriptKeepsTheAlarmList(t *testing.T) {
+	runFloorHarness(t, "alarmlist")
 }
