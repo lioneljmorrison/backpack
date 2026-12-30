@@ -5,7 +5,8 @@
 // one. The feed also carries the alarms, one event per alarm raised or
 // cleared: the alarms an agent holds count in the header and show on its
 // desk in red, and a cleared event takes its own kind's alarm only,
-// leaving the others standing.
+// leaving the others standing. The header's count opens a list of them,
+// which the server renders: a change in what stands re-reads it.
 // And it carries the company conversation: the opening message rebuilds
 // the panel whole, each kept message is appended as it arrives, and each
 // accepted batch of answer
@@ -48,6 +49,18 @@ document.addEventListener("DOMContentLoaded", () => {
   const idleAlarms = new Map(); // actor + source → its alarm, raised or none
 
   let paused = 0; // how many programs say they cannot work
+  let pausedList = []; // and which, as last told
+  // The list the header's count opens, and the alarms it was last read for.
+  const alarmBox = document.querySelector(".alarm-list");
+  const alarmList = document.querySelector("[data-alarm-list]");
+  let alarmsListed = "[[],[],[]]";
+  let alarmListHtml = alarmList ? alarmList.innerHTML : "";
+  // A link into this page — the paused program's — leaves the list behind.
+  if (alarmBox) {
+    alarmBox.addEventListener("click", (e) => {
+      if (String(e.target.tagName).toUpperCase() === "A") alarmBox.hidePopover();
+    });
+  }
 
   function alarmKey(al) {
     return (al.kind == null ? "" : String(al.kind)) + "\u0000" +
@@ -192,11 +205,36 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // refreshAlarms counts the alarms raised now, as refreshAtWork counts the
-  // desks' dots: the events carry them whole, so no read is needed. The
-  // header's count is the desks' alarms and the idle alarms together.
+  // desks' dots: the events carry them whole, so the count needs no read. The
+  // header's count is the desks' alarms, the idle alarms and the paused
+  // programs together. The list behind it is the server's: it is read again
+  // whenever what stands has changed.
   function refreshAlarms() {
+    const n = alarms.size + idleAlarms.size + paused;
     const e = head.querySelector(".n-alarm");
-    if (e) e.textContent = String(alarms.size + idleAlarms.size + paused);
+    if (e) e.textContent = String(n);
+    const word = head.querySelector(".alarm-word");
+    if (word) word.textContent = n === 1 ? "alarm" : "alarms";
+    const toggle = head.querySelector(".alarm-toggle");
+    if (toggle) toggle.disabled = n === 0;
+    const standing = JSON.stringify([Array.from(alarms.keys()).sort(), Array.from(idleAlarms.keys()).sort(), pausedList]);
+    if (standing === alarmsListed) return;
+    alarmsListed = standing;
+    scheduleRefetch();
+  }
+
+  // renderAlarmsFrom keeps the alarm list in step with a re-read floor page,
+  // and shuts it once nothing is left to list. Not the count: a reconnect
+  // passes it through nothing while the alarms are sent again.
+  function renderAlarmsFrom(html) {
+    if (!alarmList) return;
+    const m = html.match(/<ul data-alarm-list>([\s\S]*?)<\/ul>/);
+    if (!m) return;
+    if (m[1] !== alarmListHtml) {
+      alarmListHtml = m[1];
+      alarmList.innerHTML = m[1]; // the server's template, escaped there
+    }
+    if (!m[1].includes("<li") && alarmBox && alarmBox.hidePopover) alarmBox.hidePopover();
   }
 
   // storyOf is the desk's story: the workspace by name over the story by id
@@ -959,7 +997,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // An agent's shows on its desk in red and in the header's count, and a
   // cleared event takes that kind's alarm only — the kinds the agent still
   // holds stand — and one for an alarm never held finds nothing to remove;
-  // an idle alarm has no agent and shows in the header's count alone. An
+  // an idle alarm has no agent and shows in the header's count and list. An
   // event with neither an agent nor a source is malformed and dropped.
   source.addEventListener("alarm", (e) => {
     let al;
@@ -1367,6 +1405,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // renderPaused shows the whole list of paused programs, or hides the banner.
   function renderPaused(list) {
     paused = list.length;
+    pausedList = list;
     refreshAlarms();
     if (!pausedBanner) return;
     pausedBanner.hidden = paused === 0;
@@ -1464,6 +1503,7 @@ document.addEventListener("DOMContentLoaded", () => {
         };
         pick("n-wait");
         renderWaitingFrom(html);
+        renderAlarmsFrom(html);
         applyDesksFrom(html);
       })
       .catch(() => {}) // the page keeps the counts it has

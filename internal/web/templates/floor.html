@@ -6,7 +6,7 @@
   <svg class="pulse" viewBox="0 0 120 24" preserveAspectRatio="none" aria-hidden="true"><polyline class="pulse-line" points="0,23 120,23"></polyline></svg>
   <span class="stat" data-stat="at-work"><strong class="n-at">{{.Head.AtWork}}</strong> at work</span>
   <a class="stat" data-stat="waiting" href="/desk"><strong class="n-wait">{{.Head.Waiting}}</strong> waiting for your approval</a>
-  <span class="stat" data-stat="alarms"><strong class="n-alarm">{{.Head.Alarms}}</strong> alarms</span>
+  <span class="stat" data-stat="alarms"><button type="button" class="alarm-toggle" popovertarget="alarm-list"{{if not .Head.Alarms}} disabled{{end}}><strong class="n-alarm">{{.Head.Alarms}}</strong> <span class="alarm-word">{{if eq .Head.Alarms 1}}alarm{{else}}alarms{{end}}</span></button></span>
   <a class="stat" href="/services">services{{with .Attention}} <span class="tag warn">{{.}} {{if eq . 1}}needs{{else}}need{{end}} attention</span>{{end}}</a>
   <a class="stat" href="/models">models</a>
   <button class="chat-toggle" data-chat-toggle aria-label="Ask the company">Ask<span class="chat-badge" data-chat-badge hidden>0</span></button>
@@ -33,6 +33,13 @@
   </form>
   <script type="application/json" id="chat-data">{{.ChatJSON}}</script>
 </aside>
+<div class="alarm-list" id="alarm-list" popover aria-label="Alarms">
+  <ul data-alarm-list>{{range .Alarms}}
+    <li class="alarm-item"><p>{{with .Who}}<strong>{{.}}</strong> {{end}}{{.Text}}</p>
+      {{if .Href}}<a href="{{.Href}}">{{.Where}}</a>{{else}}<span class="muted">{{.Where}}</span>{{end}}</li>{{end}}
+  </ul>
+</div>
+<span id="paused"></span>
 <section class="paused-banner"{{if not .Paused}} hidden{{end}}>
   {{range .Paused}}
   <article class="paused-item">

@@ -267,7 +267,10 @@ alarm cleared.
 Above the desks, the header
 shows the company pulse — the lines per minute over the last minute — and the
 counts: agents at work, stories in flight, things waiting for the owner and
-alarms, which update live too. The waiting count links to the desk
+alarms, which update live too. Pressing the alarm count lists the alarms
+standing now — who, what and where, each with a link to its story, the
+services page or the paused program's banner, or without one when its story
+is gone. The waiting count links to the desk
 (`/desk`): every open question across the workspaces — answerable there with
 the same buttons and free text as a story's page — every phase holding
 proposed stories, and every proposed story in no phase, oldest first,
