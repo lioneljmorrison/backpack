@@ -10,7 +10,7 @@
 // the panel whole, each kept message is appended as it arrives, and each
 // accepted batch of answer
 // lines is appended under its message as it arrives. The conversation
-// sits in a side panel the toggle at the page's edge opens over the
+// sits in a side panel the header row's Ask button opens over the
 // desks: the badge counts what arrives while it is shut, the page is
 // re-read on the open so the panel is never stale, and the open state is
 // remembered across reloads.
@@ -1112,7 +1112,7 @@ document.addEventListener("DOMContentLoaded", () => {
     addChatLines(li, m.lines);
   });
 
-  // The chat side panel: the toggle at the page's edge opens it over the
+  // The chat side panel: the toggle in the header row opens it over the
   // desks; the badge counts the messages that arrive while it is shut;
   // Escape and the close button shut it again; the open state is kept in
   // the store across reloads. The panel overlays the desks — it never
