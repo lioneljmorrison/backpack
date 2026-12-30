@@ -68,22 +68,55 @@
   {{if and .Choice .Choice.Paused}}
   {{if .Paused}}<p class="pause-state">Paused by {{.Choice.By}} on <time datetime="{{.Choice.At}}">{{when .Choice.At}}</time>.</p>
   {{- else}}<p class="pause-state">Asked the engine to pause this (by {{.Choice.By}}, <time datetime="{{.Choice.At}}">{{when .Choice.At}}</time>).{{if not .Connected}} It will when it connects.{{end}}</p>{{end}}
-  <form method="post" action="/programs/start-source">
-    <input type="hidden" name="program" value="{{.Actor}}">
-    <input type="hidden" name="source" value="{{.Name}}">
-    <button type="submit" aria-label="Start {{.Name}}">Start</button>
-  </form>
+    <div class="service-choose">
+      <form method="post" action="/programs/start-source">
+        <input type="hidden" name="program" value="{{.Actor}}">
+        <input type="hidden" name="source" value="{{.Name}}">
+        <button type="submit" aria-label="Start {{.Name}}">Start</button>
+      </form>
+      {{template "remove-service" .}}
+    </div>
   {{else}}
   {{if and .Choice .Paused}}<p class="pause-state">Asked the engine to start this again{{if not .Connected}}: it will when it connects{{end}}.</p>{{end}}
-  {{with .Leaves}}<p class="pause-warning">Pausing this leaves no unpaused service for {{.}}.</p>{{end}}
-  <form method="post" action="/programs/pause-source">
-    <input type="hidden" name="program" value="{{.Actor}}">
-    <input type="hidden" name="source" value="{{.Name}}">
-    <button type="submit" class="quiet" aria-label="Pause {{.Name}}">Pause</button>
-  </form>
+  {{with .Leaves}}<p class="remove-note">Removing it pauses it too.</p>
+  <p class="pause-warning">Pausing this leaves no unpaused service for {{.}}.</p>{{end}}
+    <div class="service-choose">
+      <form method="post" action="/programs/pause-source">
+        <input type="hidden" name="program" value="{{.Actor}}">
+        <input type="hidden" name="source" value="{{.Name}}">
+        <button type="submit" class="quiet" aria-label="Pause {{.Name}}">Pause</button>
+      </form>
+      {{template "remove-service" .}}
+    </div>
   {{end}}
 </article>
 {{else}}
-<p class="muted">No program has reported its sources yet.</p>
+<p class="muted">{{if .Data.Removed}}No service is in use.{{else}}No program has reported its sources yet.{{end}}</p>
 {{end}}
+{{with .Data.Removed}}
+<details class="removed-services">
+  <summary>Removed ({{len .}})</summary>
+  <ul>
+    {{range .}}
+    <li class="removed-service">
+      <p><strong>{{.Name}}</strong> <span class="muted">{{.Actor}}</span></p>
+      <p class="removed-state">Removed by {{.Choice.By}} on <time datetime="{{.Choice.At}}">{{when .Choice.At}}</time>.
+        {{- if not .Paused}} Asked the engine to pause it{{if not .Connected}}: it will when it connects{{end}}.{{end}}</p>
+      <form method="post" action="/programs/start-source">
+        <input type="hidden" name="program" value="{{.Actor}}">
+        <input type="hidden" name="source" value="{{.Name}}">
+        <button type="submit" aria-label="Add back and start {{.Name}}">Add back and start</button>
+      </form>
+    </li>
+    {{end}}
+  </ul>
+</details>
+{{end}}
+{{end}}
+{{define "remove-service"}}
+<form method="post" action="/programs/remove-source">
+  <input type="hidden" name="program" value="{{.Actor}}">
+  <input type="hidden" name="source" value="{{.Name}}">
+  <button type="submit" class="quiet" aria-label="Remove {{.Name}}">Remove</button>
+</form>
 {{end}}

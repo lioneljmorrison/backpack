@@ -35,11 +35,15 @@ func (s *site) pauseSource(w http.ResponseWriter, r *http.Request) {
 	s.chooseSource(w, r, s.board.PauseSource)
 }
 
+func (s *site) removeSource(w http.ResponseWriter, r *http.Request) {
+	s.chooseSource(w, r, s.board.RemoveSource)
+}
+
 func (s *site) startSource(w http.ResponseWriter, r *http.Request) {
 	s.chooseSource(w, r, s.board.StartSource)
 }
 
-// chooseSource pauses or starts a service for the person signed in.
+// chooseSource pauses, removes or starts a service for the person signed in.
 func (s *site) chooseSource(w http.ResponseWriter, r *http.Request, choose func(by, program, source string) error) {
 	if !s.formRead(w, r, "/services") {
 		return

@@ -81,8 +81,16 @@ func healthRank(health string) int {
 	return slices.Index(healthOrder, health)
 }
 
-// needsAttention says a card is one the floor counts.
+// Removed says a person took the service off the cards in use: it is listed
+// apart, to be added back.
+func (c serviceCard) Removed() bool { return c.Choice != nil && c.Choice.Removed }
+
+// needsAttention says a card is one the floor counts. A removed service has no
+// card to see, whether or not the program has confirmed its pause.
 func (c serviceCard) needsAttention() bool {
+	if c.Removed() {
+		return false
+	}
 	return c.Health == "Needs you" || c.Health == "Not reachable"
 }
 
@@ -155,11 +163,11 @@ func windowRows(src board.Source, choices map[string]board.LimitChoice, now time
 	return rows
 }
 
-// servicesData is the Services page: the cards, and whether any bar is
-// painted for the legend to explain.
+// servicesData is the Services page: the cards in use, the services a person
+// removed, and whether any bar is painted for the legend to explain.
 type servicesData struct {
-	Cards  []serviceCard
-	Legend bool
+	Cards, Removed []serviceCard
+	Legend         bool
 }
 
 // windowPace is how far into the window now is, as the share of it already
@@ -238,8 +246,13 @@ func (s *site) services(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	data := servicesData{Cards: cards}
+	data := servicesData{}
 	for _, c := range cards {
+		if c.Removed() {
+			data.Removed = append(data.Removed, c)
+			continue
+		}
+		data.Cards = append(data.Cards, c)
 		data.Legend = data.Legend || slices.ContainsFunc(c.Windows, func(w payrollWindow) bool { return w.Read && !w.Stale })
 	}
 	s.render(w, r, http.StatusOK, "services", page{Title: "Services", Data: data})

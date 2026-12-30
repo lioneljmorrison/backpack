@@ -348,7 +348,10 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
 .pay-card p { margin: 0.25rem 0; }
 .pay-card button { min-height: 44px; }
 .pay-card form, .pay-card .refused-asked, .pay-card .pause-state, .pay-card .pause-warning { margin-top: 0.6rem; }
-.pay-card .pause-warning { color: var(--warn); }
+.pay-card .pause-warning, .pay-card .remove-note { color: var(--warn); }
+.pay-card .remove-note { margin-top: 0.6rem; }
+.pay-card .remove-note + .pause-warning { margin-top: 0; }
+.service-choose { display: flex; flex-wrap: wrap; gap: 0 0.5rem; }
 .pay-head { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 .pay-windows { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
 .pay-window { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
@@ -375,6 +378,13 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
 .pay-window:has(.pay-limit) + .pay-window { margin-top: 0.75rem; }
 .pay-card .pay-limit-state { flex-basis: 100%; margin: 0; font-size: 0.9rem; }
 .pay-refused { color: var(--warn); }
+/* The services a person removed, folded under the cards in use. */
+.removed-services { max-width: 48rem; overflow-wrap: anywhere; }
+.removed-services summary { cursor: pointer; min-height: 44px; line-height: 44px; }
+.removed-services ul { list-style: none; margin: 0; padding: 0; }
+.removed-service { border-top: 1px solid var(--line); padding: 0.5rem 0; }
+.removed-service p { margin: 0 0 0.25rem; }
+.removed-service button { min-height: 44px; margin-top: 0.35rem; }
 /* The legend's samples are the bars' own marks, so their colours match. */
 .pay-legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; max-width: 48rem; margin: 0 0 0.75rem; font-size: 0.9rem; }
 .pay-key .pay-pace, .pay-key .pay-stop { position: static; display: inline-block; height: 14px; margin-right: 0.4rem; vertical-align: -2px; }

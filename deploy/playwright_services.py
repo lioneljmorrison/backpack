@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Services page, painted at desktop and phone width (S-206 to S-208).
+"""The Services page, painted at desktop and phone width (S-206 to S-208, S-232).
 
 Run against a throwaway stack with two tokens of its own, one a program: the
 run replaces both programs' whole lists of sources and the first one's
@@ -34,6 +34,12 @@ legend's samples against the lines' colours, that no box or Save covers a bar,
 that the red line stays put while asked and moves once confirmed, a refusal's
 reason, a service not read, one that sends no limits, a value the browser
 refuses, and a save with no program connected.
+
+Remove is really pressed: the card leaves those in use for a folded list, which
+the run opens; the list says the engine was asked until it confirms; a service
+removed while paused is added back and started; a removed service is not
+counted on the floor; and the last service of a job warns before either press.
+The run adds back everything it removed.
 """
 import http.client
 import json
@@ -548,6 +554,158 @@ def check_limits_away(page, width):
     put("sources", {"sources": MINE})
 
 
+def press_remove(page, name):
+    choose(page, "Remove", name)
+
+
+def add_back(page, name):
+    if not page.locator(".removed-services li").first.is_visible():
+        page.locator(".removed-services summary").click()
+    with page.expect_navigation():
+        page.get_by_role("button", name="Add back and start " + name, exact=True).click()
+    if page.url != URL + "/services":
+        fail("after adding back, the person is at " + page.url)
+
+
+def removed_list(page, width, names, opened):
+    """The Removed list as painted: folded, or open with these entries."""
+    got = page.evaluate("""() => {
+        const d = document.querySelector('.removed-services');
+        if (!d) return null;
+        const box = e => { const b = e.getBoundingClientRect();
+            return {x: b.left, y: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height}; };
+        const s = d.querySelector('summary');
+        return {summary: box(s), height: box(d).h, label: s.innerText.trim(),
+            below: [...document.querySelectorAll('.pay-card')].every(c => box(c).b <= box(d).y),
+            entries: [...d.querySelectorAll('li')].map(li => ({
+                seen: li.checkVisibility(), box: box(li), name: li.querySelector('strong').textContent,
+                state: li.querySelector('.removed-state').textContent.replace(/\\s+/g, ' ').trim(),
+                button: box(li.querySelector('button')), words: li.querySelector('button').textContent,
+                limits: li.querySelectorAll('input[type=number]').length,
+                over: li.scrollWidth - li.clientWidth,
+            }))};
+    }""")
+    who = "%d px, the Removed list" % width
+    if not got or got["label"] != "Removed (%d)" % len(names) or got["summary"]["h"] < 44 or not got["below"]:
+        fail("%s paints as %r" % (who, got))
+    if [e["name"] for e in got["entries"]] != names:
+        fail("%s holds %r, want %r" % (who, [e["name"] for e in got["entries"]], names))
+    for e in got["entries"]:
+        if not opened:
+            if e["seen"] or got["height"] > got["summary"]["h"] + 1:
+                fail("%s is not folded: %r" % (who, got))
+            continue
+        b = e["button"]
+        if (not e["seen"] or e["words"] != "Add back and start" or b["h"] < 44 or b["r"] > width
+                or e["box"]["r"] > width or e["over"] > 0 or e["limits"]):
+            fail("%s: the entry paints %r" % (who, e))
+    no_sideways_scroll(page, who)
+    return got["entries"]
+
+
+def in_use(page, width):
+    return [c["name"] for c in cards(page, width) if c["program"] == "painter"]
+
+
+def check_remove(page, width, engine):
+    # A limit can't be cleared, so each width has a limited service of its own.
+    limited = "removable-%d" % width
+    # A few services only, so a screenshot shows the cards and the list at once.
+    fixture = [s for s in USED if s["name"] in ("fine-service", "shut-service", "locked-service")] + [
+        source(limited, windows=[window("weekly", 30, 2)], limits=[{"window": "weekly", "stop": 80}])]
+    put("sources", {"sources": []}, OTHER)
+
+    def confirmed():
+        return [dict(s, paused=True) if s["name"] in engine.paused else s for s in fixture]
+
+    put("sources", {"sources": fixture})
+    floor_link(page, width, "services 1 needs attention")
+    shot(page, "remove-floor-before-%d" % width)
+    page.goto(URL + "/services")
+    if page.locator(".removed-services").count():
+        fail("%d px: a Removed list with nothing removed" % width)
+    note = page.locator(".pay-card .remove-note").first
+    if not note.is_visible() or note.evaluate("e => getComputedStyle(e).color") != WARN:
+        fail("%d px: the warning says nothing of Remove" % width)
+    remove_box = one_card(page, "fine-service").get_by_role("button", name="Remove fine-service").first.bounding_box()
+    if remove_box["height"] < 44 or remove_box["x"] + remove_box["width"] > width:
+        fail("%d px: Remove paints as %r" % (width, remove_box))
+    no_sideways_scroll(page, "%d px: before a removal" % width)
+    shot(page, "remove-before-%d" % width)
+    card_shot(page, limited, "remove-before-card-%d" % width)
+    one = page.locator(".pay-card").filter(has=page.locator(".remove-note"))
+    if SHOTS:
+        one.first.screenshot(path=os.path.join(SHOTS, "remove-warning-%d.png" % width))
+
+    # A refused service, removed and not yet confirmed, is not counted.
+    press_remove(page, "locked-service")
+    press_remove(page, limited)
+    if set(in_use(page, width)) & {"locked-service", limited}:
+        fail("%d px: a removed service still has a card" % width)
+    engine.wait(lambda: engine.paused == ["locked-service", limited], "the removals on the stream")
+    removed_list(page, width, ["locked-service", limited], False)
+    shot(page, "remove-asked-folded-%d" % width)
+    page.locator(".removed-services summary").click()
+    for e in removed_list(page, width, ["locked-service", limited], True):
+        if (not e["state"].startswith("Removed by painter on 2")
+                or not e["state"].endswith(". Asked the engine to pause it.")):
+            fail("%d px: asked, the entry says %r" % (width, e["state"]))
+    shot(page, "remove-asked-open-%d" % width)
+    floor_link(page, width, "services")
+    shot(page, "remove-floor-%d" % width)
+
+    put("sources", {"sources": confirmed()})
+    page.goto(URL + "/services")
+    removed_list(page, width, ["locked-service", limited], False)
+    shot(page, "remove-folded-%d" % width)
+    page.locator(".removed-services summary").click()
+    if any("Asked" in e["state"] for e in removed_list(page, width, ["locked-service", limited], True)):
+        fail("%d px: confirmed, something is still asked" % width)
+    shot(page, "remove-open-%d" % width)
+
+    # A service already paused, then removed: adding it back starts it.
+    page.goto(URL + "/services")
+    add_back(page, "locked-service")
+    add_back(page, limited)
+    engine.wait(lambda: engine.paused == [], "both added back")
+    put("sources", {"sources": fixture})
+    page.goto(URL + "/services")
+    choose(page, "Pause", limited)
+    engine.wait(lambda: engine.paused == [limited], "the pause on the stream")
+    put("sources", {"sources": confirmed()})
+    page.goto(URL + "/services")
+    card_shot(page, limited, "remove-paused-card-%d" % width)
+    press_remove(page, limited)
+    page.locator(".removed-services summary").click()
+    removed_list(page, width, [limited], True)
+    shot(page, "remove-was-paused-%d" % width)
+    add_back(page, limited)
+    engine.wait(lambda: engine.paused == [], "the start on the stream")
+    put("sources", {"sources": fixture})
+    page.goto(URL + "/services")
+    back = card(page, width, limited)
+    if page.locator(".removed-services").count() or back["health"] != "Working" or not back["pause"]:
+        fail("%d px: added back, the card paints %r" % (width, back))
+    if limit_rows(page, width, limited)["weekly"]["value"] != "80":
+        fail("%d px: added back, the limit box is gone" % width)
+    shot(page, "remove-added-back-%d" % width)
+    card_shot(page, limited, "remove-added-back-card-%d" % width)
+
+    # Every service removed: the page says so, and not that none was reported.
+    put("sources", {"sources": [source("only-service")]})
+    page.goto(URL + "/services")
+    press_remove(page, "only-service")
+    if (not page.get_by_text("No service is in use.").is_visible() or page.locator(".pay-card").count()
+            or page.locator(".pay-legend").count() or page.get_by_text("No program has reported").count()):
+        fail("%d px: with every service removed the page is wrong" % width)
+    no_sideways_scroll(page, "%d px: nothing in use" % width)
+    shot(page, "remove-none-in-use-%d" % width)
+    add_back(page, "only-service")
+    engine.wait(lambda: engine.paused == [], "added back")
+    put("sources", {"sources": MINE})
+    put("sources", {"sources": THEIRS}, OTHER)
+
+
 def check(page, width):
     put("sources", {"sources": []})
     put("sources", {"sources": []}, OTHER)
@@ -613,6 +771,7 @@ def check(page, width):
 
     check_limits(page, width, engine)
     check_pause(page, width, engine)
+    check_remove(page, width, engine)
 
     engine.close()
     for _ in range(50):
