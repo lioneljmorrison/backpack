@@ -73,17 +73,18 @@ type addBugFixIn struct {
 
 type updateStoryIn struct {
 	storyIn
-	Title       *string `json:"title,omitempty"`
-	Description *string `json:"description,omitempty"`
-	Goal        *string `json:"goal,omitempty"`
-	Plan        *string `json:"plan,omitempty"`
-	Activity    *string `json:"activity,omitempty" jsonschema:"planning, building, testing or waiting"`
-	WaitingOn   *string `json:"waiting_on,omitempty" jsonschema:"what it waits on"`
-	Branch      *string `json:"branch,omitempty"`
-	PRURL       *string `json:"pr_url,omitempty"`
-	Kind        *string `json:"kind,omitempty" jsonschema:"bug; empty clears"`
-	Effort      *int    `json:"effort,omitempty" jsonschema:"1, 2, 3, 5, 8 or 13; 0 clears"`
-	Phase       *int    `json:"phase,omitempty" jsonschema:"phase number; 0 removes it"`
+	Title        *string `json:"title,omitempty"`
+	Description  *string `json:"description,omitempty"`
+	Goal         *string `json:"goal,omitempty"`
+	Plan         *string `json:"plan,omitempty"`
+	Activity     *string `json:"activity,omitempty" jsonschema:"planning, building, testing or waiting"`
+	WaitingOn    *string `json:"waiting_on,omitempty" jsonschema:"what it waits on"`
+	WaitingUntil *string `json:"waiting_until,omitempty" jsonschema:"when the wait ends, RFC 3339"`
+	Branch       *string `json:"branch,omitempty"`
+	PRURL        *string `json:"pr_url,omitempty"`
+	Kind         *string `json:"kind,omitempty" jsonschema:"bug; empty clears"`
+	Effort       *int    `json:"effort,omitempty" jsonschema:"1, 2, 3, 5, 8 or 13; 0 clears"`
+	Phase        *int    `json:"phase,omitempty" jsonschema:"phase number; 0 removes it"`
 }
 
 type markReviewedIn struct {
@@ -448,7 +449,7 @@ func (t tools) add(ctx context.Context, a addStoryIn, straight *board.StraightIn
 
 func (t tools) updateStory(ctx context.Context, a updateStoryIn) (any, error) {
 	u, err := t.b.UpdateStoryDetail(a.Workspace, actor(ctx), a.ID, board.StoryPatch{Title: a.Title,
-		Description: a.Description, Goal: a.Goal, Plan: a.Plan, Activity: a.Activity, WaitingOn: a.WaitingOn,
+		Description: a.Description, Goal: a.Goal, Plan: a.Plan, Activity: a.Activity, WaitingOn: a.WaitingOn, WaitingUntil: a.WaitingUntil,
 		Branch: a.Branch, PRURL: a.PRURL, Kind: a.Kind, Effort: a.Effort, Phase: a.Phase})
 	if err != nil {
 		return nil, err

@@ -82,9 +82,9 @@ func TestUpdateStorySetsWhatAnInProgressStoryIsDoing(t *testing.T) {
 		t.Fatal(err)
 	}
 	use(t, cs, "update_story", map[string]any{"workspace": "demo", "id": "S-1",
-		"activity": "waiting", "waiting_on": "the test agent"})
+		"activity": "waiting", "waiting_on": "the test agent", "waiting_until": "2027-01-05T14:05:00Z"})
 	s := readStory(t, cs, "S-1")
-	if s["activity"] != "waiting" || s["waiting_on"] != "the test agent" {
+	if s["activity"] != "waiting" || s["waiting_on"] != "the test agent" || s["waiting_until"] != "2027-01-05T14:05:00Z" {
 		t.Fatalf("story %v", s)
 	}
 }

@@ -160,6 +160,11 @@ func buildRun(in runInput) (runView, time.Time) {
 	heard, heardErr := time.Parse(time.RFC3339, h.Last)
 	silent := heardErr == nil && now.Sub(heard) >= silentAfter
 	open := last != nil && last.Outcome == board.AttemptOpen
+	// A wait is known when the engine says what for, and stands until
+	// silentAfter past the time it gave, if it gave one.
+	until, untilErr := time.Parse(time.RFC3339, s.WaitingUntil)
+	waits := s.Status == board.InProgress && s.Activity == "waiting" && s.WaitingOn != "" &&
+		(untilErr != nil || now.Sub(until) < silentAfter)
 	// working is the one state in which the last attempt is shown as running.
 	working := false
 	lastResult := "No end reported"
@@ -188,6 +193,33 @@ func buildRun(in runInput) (runView, time.Time) {
 		}
 		v.Detail = "Last heard: " + lastJob + "."
 		v.Need, v.Tone = "Gone quiet", "warn"
+	}
+	// wait says what the story waits for: nothing is wrong with a run that says
+	// nothing while it does. One whose last try failed says so, as a warning.
+	wait := func() {
+		v.Now = "Waiting for " + s.WaitingOn
+		if !until.IsZero() {
+			next = until.Add(silentAfter)
+		}
+		if last == nil || last.Outcome != board.AttemptFailed {
+			if !until.IsZero() {
+				v.Now += ", until " + clockText(until, now)
+			}
+			return
+		}
+		what := sentence(lastJob)
+		if piece := pieceNow(h, last); piece != "" {
+			what = piece
+		}
+		v.Now = what + " failed"
+		if !until.IsZero() {
+			v.Now += ", trying again at " + clockText(until, now)
+		}
+		if reason := strings.TrimSuffix(last.Reason, "."); reason != "" {
+			v.Detail = sentence(reason) + ". "
+		}
+		v.Detail += "Waiting for " + s.WaitingOn + "."
+		v.Tone = "warn"
 	}
 	work := func() {
 		if silent {
@@ -275,6 +307,8 @@ func buildRun(in runInput) (runView, time.Time) {
 				v.Detail += " " + in.actor + " is not connected."
 			}
 		}
+	case waits && !(open && !silent):
+		wait()
 	case in.unread:
 		v.Now = "Being worked"
 	case last == nil:

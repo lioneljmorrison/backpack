@@ -964,7 +964,14 @@ running unless it is the newest attempt, has no end, has been heard from in
 the last two minutes, and its program is connected and not paused. Otherwise
 the status line says what is so: nothing heard, contact lost, paused, waiting
 for your answer (with the question's buttons), on hold, checks failed, or the
-pull request waiting. Failed checks ask nothing of the person while the program
+pull request waiting. A story that says what it waits for is never called
+quiet (2026-12-30, S-211): with no job running the panel says "Waiting for"
+and the engine's words, with "until" and the time when there is one. If the last
+try failed it says what failed, why and "trying again at" the time, in the
+warning colour, without asking for the person. A wait with no time stands as
+long as the story says so and its program is connected and not paused; one
+with a time falls back to the quiet rule two minutes after it. A job that
+posts lines is running work and is shown instead. Failed checks ask nothing of the person while the program
 is connected and not paused, since its job list tells it of them; otherwise the
 panel needs you and says nobody is fixing it. When the size limit has dropped lines the panel says the
 history is incomplete and shows no start time; a story whose lines cannot be
@@ -976,7 +983,7 @@ The panels are rendered by the server with one template, for the page and for
 the updates: the floor's feed (`/events?runs=1`) and the story's line stream
 (`…/lines?run=1`) push them as lines, changes, pauses and a program coming or
 going alter them, at most once a second, and once more when a quiet run turns
-silent. Nothing is polled; the page only counts the times up. Times of day are
+silent or a wait's time is two minutes past. Nothing is polled; the page only counts the times up. Times of day are
 UTC.
 
 **The floor's header** (2026-12-15, S-133). Above the desks the floor carries
@@ -1530,7 +1537,10 @@ un-hidden by attribute, and a transform-based slide would fight that.
   something read them.
 - **Activity** (Planning, Building, Testing, Waiting on agents, with what it
   is waiting on) exists only while a story is in progress. It starts as
-  Planning and is cleared on leaving In progress.
+  Planning and is cleared on leaving In progress. A wait may also carry the
+  time it ends (`waiting_until`, RFC 3339, kept in UTC; 2026-12-30, S-211),
+  cleared wherever `waiting_on` is, and when `waiting_on` changes without a new
+  time.
 - **Logging.** Only status changes write log entries automatically. Moves,
   edits and dependency changes keep their who/when fields on the story.
 - **Goals** can be marked met and unmarked. A phase is complete when it has a
@@ -2034,7 +2044,7 @@ and only that volume holds its bytes.
 | `Branch` | `name`, `into` (the name of the branch it merges into, a property rather than an edge; none for the release branch), `alias` (display only), `created_by`, `created_at` |
 | `Phase` | `number`, `title`, `description`, `created_by`, `created_at`, `updated_by`, `updated_at`, `closed_by`, `closed_at` (both absent while open), `approved_by`, `approved_at`, `follow_up_limit`, `follow_ups` (absent until a person approves the phase, and again once it is withdrawn; no index or constraint) |
 | `Goal` | `id` (`G-n`), `text`, `created_by`, `created_at`, `met_at`, `met_by` |
-| `Story` | `id` (`S-n`), `title`, `description`, `goal`, `plan`, `kind` (`bug`, absent for any other story), `effort` (1, 2, 3, 5, 8 or 13, absent when none), `straight_in` (`true` on a bug that skipped approval, absent otherwise), `rank`, `status`, `created_by`, `created_at`, `moved_by`, `moved_at` (in review, the move into review), `updated_by`, `updated_at` (an edit, or a dependency removed), `held_from`, `hold_reason`, `activity`, `waiting_on`, `branch`, `pr_url`, `checks_failed` (the latest failed-run note during this review, absent when none), `workaround`, `into` (the furthest branch a merged story reached, a `Branch.name`) `upstream_id`, `upstream_at` (the upstream-changed mark, absent when none) |
+| `Story` | `id` (`S-n`), `title`, `description`, `goal`, `plan`, `kind` (`bug`, absent for any other story), `effort` (1, 2, 3, 5, 8 or 13, absent when none), `straight_in` (`true` on a bug that skipped approval, absent otherwise), `rank`, `status`, `created_by`, `created_at`, `moved_by`, `moved_at` (in review, the move into review), `updated_by`, `updated_at` (an edit, or a dependency removed), `held_from`, `hold_reason`, `activity`, `waiting_on`, `waiting_until`, `branch`, `pr_url`, `checks_failed` (the latest failed-run note during this review, absent when none), `workaround`, `into` (the furthest branch a merged story reached, a `Branch.name`) `upstream_id`, `upstream_at` (the upstream-changed mark, absent when none) |
 | `Release` | `id` (`R-n`), `version`, `tag`, `commit`, `notes`, `created_by`, `created_at` |
 | `Idea` | `id` (`I-n`), `title`, `context`, `rank`, `state` (`open`/`closed`), `drop_reason`, `created_by`, `created_at`, `moved_by`, `moved_at`, `updated_by`, `updated_at`, `closed_by`, `closed_at` |
 | `Attachment` | `id` (`A-n`, from `Workspace.next_attachment`), `key` (the file's random 128-bit hex name in the files volume; never sent to a caller), `name`, `type` (`image/png`, `image/jpeg`, `image/gif`, `image/webp` or `text/markdown; charset=utf-8`), `size`, `at`, `actor` |
