@@ -1226,12 +1226,15 @@ for a small story; a hard one counts risk twice, and the page says so above.
 A scorecard without places looks as it did. Builds send no points. Moving a
 model by hand is another story.
 
-**Models: cut off, resting or not used** (2026-12-30, S-194). A disconnected
+**Models: cut off, used up, closed or not used** (2026-12-30, S-194, S-205). A disconnected
 model used to read only "No tries recorded", like one nobody had tried. A row
 in use now takes a line from the sources the same program reports, joined by
 the source's name: "Not reachable" with the source's reason when it is
-`unreachable`; otherwise "Resting" when it is closed, or a window of it is at
-or past its stop. A window that has already reset by the time the page is drawn
+`unreachable`; otherwise "Allowance used up" when a window of it is at or past
+its stop; otherwise "Closed", with the source's reason if it gave one, when it
+is closed. It first read "Resting" for both, which sounded like an agent being
+held up, and is the Floor's word for an idle agent; agents carry on with other
+models. A window that has already reset by the time the page is drawn
 counts for nothing, as on the payroll page, since that reading is old. A source
 nobody reported marks nothing, and a model not used keeps only "Not used". A
 marked row with no place drops "Asked first", "next" or "last", which would

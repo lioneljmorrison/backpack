@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The models page, painted at desktop and phone width (S-190, S-191, S-194).
+"""The models page, painted at desktop and phone width (S-190, S-191, S-194,
+S-205).
 
 Run against a throwaway stack with a token of its own: the run sends its own
 scorecard and source readings, which replace that token's whole lists, and it
@@ -14,9 +15,10 @@ asked last; at 390 px model and label on one line with the bar and details
 under them; the fold closed at first; a very long model name wrapping inside
 its row; and no sideways scrolling at either width. Then a scorecard that says
 where each model comes: the rows painted in that order, each with its place,
-its reason and its points unclipped. Last, sources that can't be reached or
-are at their stop: the rows painted with "Not reachable" and its reason, or
-"Resting", on a line of their own. SHOTS, when set, gets the screenshots.
+its reason and its points unclipped. Last, sources that can't be reached, are
+at their stop or are closed: the rows painted with "Not reachable" and its
+reason, "Allowance used up", or "Closed" and any reason, on a line of their
+own. SHOTS, when set, gets the screenshots.
 """
 import json
 import os
@@ -180,7 +182,9 @@ SOURCES = [
     source("local-box", "closed", OFF, unreachable=True),
     source("far-service", "closed", LONG_REASON, unreachable=True),
     source("spent-service", share=80),
-    source("shut-service", "closed", "Closed for the night."),
+    source("shut-service", "closed", "Switched off for the night."),
+    source("quiet-service", "closed"),
+    source("drained-service", "closed", "Nothing left this session.", share=80),
     source("fine-service", share=20),
 ]
 
@@ -188,6 +192,10 @@ AWAY = [
     row("write_tests", "fine-service", "model-fine", (10, 10), seconds=240),
     row("write_tests", "shut-service", "model-shut", (3, 4), seconds=30),
     row("write_tests", "unreported-service", "model-unreported", group="unproven"),
+    row("write_tests", "quiet-service", "model-quiet", (5, 6), seconds=45),
+    # No place, with the words a program sends for a source it has closed.
+    dict(row("write_tests", "drained-service", "model-drained", (2, 2), seconds=20),
+         note="No place: resting until its allowance resets."),
     row("write_tests", "local-box", "model-old", (1, 3), "unreliable", False, 600),
     placed("check_tests", "spent-service", "model-spent", 1, (3, 2, 0),
            "New here, so it gets a turn before the others.", group="unproven"),
@@ -202,9 +210,11 @@ AWAY = [
 # Each model in use, as (job, name): the tag and reason it paints, or None.
 MARKS = {
     ("Write tests", "model-fine"): None,
-    ("Write tests", "model-shut"): ("Resting", ""),
+    ("Write tests", "model-shut"): ("Closed", "Switched off for the night."),
+    ("Write tests", "model-quiet"): ("Closed", ""),
+    ("Write tests", "model-drained"): ("Allowance used up", ""),
     ("Write tests", "model-unreported"): None,
-    ("Check tests", "model-spent"): ("Resting", ""),
+    ("Check tests", "model-spent"): ("Allowance used up", ""),
     ("Check tests", "model-local"): ("Not reachable", OFF),
     ("Check tests", "model-far"): ("Not reachable", LONG_REASON),
     ("Build", "model-local"): ("Not reachable", OFF),
@@ -265,7 +275,8 @@ def check_away(page, width):
     if "#1" not in spent["label"] or "Gets a turn" not in spent["label"] or not spent["note"]:
         fail("%d px: the mark took the place, tag or note away: %r" % (width, spent))
     # With no place, a marked row does not also say when it is asked.
-    for key, label in ((("Write tests", "model-shut"), ""), (("Write tests", "model-fine"), "Asked first"),
+    for key, label in ((("Write tests", "model-shut"), ""), (("Write tests", "model-quiet"), ""),
+                       (("Write tests", "model-drained"), ""), (("Write tests", "model-fine"), "Asked first"),
                        (("Write tests", "model-unreported"), "Asked next")):
         if used[key]["label"] != label:
             fail("%d px: %s is labelled %r, want %r" % (width, key[1], used[key]["label"], label))
