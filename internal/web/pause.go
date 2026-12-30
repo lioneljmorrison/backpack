@@ -31,6 +31,22 @@ func (s *site) tryAgain(w http.ResponseWriter, r *http.Request) {
 	s.done(w, r, "/", s.board.TryAgain(r.PostFormValue("program"), r.PostFormValue("pause")))
 }
 
+func (s *site) pauseSource(w http.ResponseWriter, r *http.Request) {
+	s.chooseSource(w, r, s.board.PauseSource)
+}
+
+func (s *site) startSource(w http.ResponseWriter, r *http.Request) {
+	s.chooseSource(w, r, s.board.StartSource)
+}
+
+// chooseSource pauses or starts a service for the person signed in.
+func (s *site) chooseSource(w http.ResponseWriter, r *http.Request, choose func(by, program, source string) error) {
+	if !s.formRead(w, r, "/services") {
+		return
+	}
+	s.done(w, r, "/services", choose(actor(r), r.PostFormValue("program"), r.PostFormValue("source")))
+}
+
 func (s *site) trySource(w http.ResponseWriter, r *http.Request) {
 	s.done(w, r, "/services", s.board.TrySource(r.PostFormValue("program"), r.PostFormValue("source")))
 }

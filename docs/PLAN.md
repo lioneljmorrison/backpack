@@ -1299,19 +1299,48 @@ to see whether each subscription and service is healthy. `/payroll` is now
 `/services` and redirects there, and the floor's link says how many are "Needs
 you" or "Not reachable", counted as the floor is loaded. The cards are one list
 ordered by health (Needs you, Not reachable, Allowance used up, Closed,
-Working, On standby, Not checked yet), then name, then program: grouped per
+Paused (S-207), Working, On standby, Not checked yet), then name, then program: grouped per
 program, one program's "Needs you" could sit below another's "Working". The
-first four marks come from one rule shared with the Models page. "Working" is
+first four marks, and "Paused" since S-207, come from one rule shared with the
+Models page. "Working" is
 only said of an open source whose program is connected now; otherwise the card
 says "Last read" with the age. The engine sends `standby` both for a source it
 has not read and for a paid emergency source that is off, told apart only by
 the reason text: "no reading yet" is "Not checked yet", any other is "On
 standby", which is not counted. The time a card gives is the program's last
-report, the only time sent; there is none per source. Pausing and editing
-services are later stories.
+report, the only time sent; there is none per source. Editing services is a
+later story.
+
+**Pause and Start a service** (2026-12-30, S-207). A person keeps the engine
+from using a service without editing a file on its machine. Each card carries
+**Pause**, or **Start** once a pause was chosen. Like **Try again** it is a web
+action only: a signed-in browser session, no API route or MCP tool.
+
+The choice (paused or not, who, when) is one node in the system graph per
+program and source, apart from the engine's list, so resending or shortening
+the list never changes it. The press and its rule are one query: the last
+choice stands, repeating it keeps the first who and when, and only a program
+that has reported sources can be chosen for. The source name is not checked
+against the list, which is kept as one JSON text, so a press on a page read
+before a source left the list is harmless.
+
+Every job list carries `paused_sources`, the complete list of that program's
+paused source names, sorted, left out when none; a change is pushed over the
+open job stream. The engine confirms with `paused: true` on a source in
+`PUT /v1/programs/sources`; an engine that never sends it keeps working and the
+card keeps saying asked. The mark comes only from what the engine says, so it
+wins over the other marks on both pages and nothing claims "Paused" early. The
+buttons and the "asked" wording come from the person's choice. A confirmed
+paused source also raises no idle-capacity alarm.
+
+By the Pause button a card warns when every other service of a job (those with
+a model in use on the program's scorecard) or of an agent (those listing it)
+is already chosen as paused, or there is none, naming the job or agent. Health
+is left out: a refused service is not a paused one. A paused source missing
+from the list has no card until it is listed again.
 
 **The idle-capacity alarm** (2026-12-16, S-145). Free capacity that sits idle
-raises an alarm: a source that is open and free while none of its agents holds
+raises an alarm: a source that is open, free and not paused while none of its agents holds
 a story, and some workspace has a story waiting to be built — in the backlog,
 not blocked — for 5 minutes; the alarm names the program and its source. One
 timer per idle source, started and stopped by events only — a story change, an

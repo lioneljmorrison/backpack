@@ -304,8 +304,8 @@ func (i *Idle) idleNow(k idleKey) bool {
 // none of its agents holding a story: held names the agents whose heartbeat
 // names a story, by program and agent.
 func freeIdle(actor string, s board.Source, held map[[2]string]bool) bool {
-	if s.State != "open" || !s.Free {
-		return false // a closed or standby source, or one not free, does not count
+	if s.State != "open" || !s.Free || s.Paused {
+		return false // a closed, standby or paused source, or one not free, does not count
 	}
 	for _, ag := range s.Agents {
 		if held[[2]string{actor, ag}] {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Services page, painted at desktop and phone width (S-206).
+"""The Services page, painted at desktop and phone width (S-206, S-207).
 
 Run against a throwaway stack with two tokens of its own, one a program: the
 run replaces both programs' whole lists of sources and the first one's
@@ -20,6 +20,13 @@ the run makes, "painted"), while the other never connects. Try again is really
 pressed: the card says the engine was asked, the run reads the request off the
 stream and answers it, and the button is back. Then the stream is closed, and
 no card of either program says Working. SHOTS, when set, gets the screenshots.
+
+Pause and Start are really pressed too: the card says the engine was asked, the
+run reads paused_sources off the stream and confirms, the card and the Models
+page say Paused, a paused service is not counted on the floor, and the warning
+for the last service of a job or agent paints by the Pause button. A press with
+no program connected says it will be sent when it connects. The run starts
+everything it paused before it ends.
 """
 import http.client
 import json
@@ -82,6 +89,21 @@ THEIRS = [source("fine-service", windows=[window("5-hour window", 30, 2)])]
 
 ATTENTION = 4  # two refused, two not reachable
 
+# For the pause: two agents, one with a single service, and a job likewise.
+STAFF = [{"id": i, "name": n, "role": "coder", "model": "m", "colour": "#112233", "answers_chat": False}
+         for i, n in (("a1", "Ada"), ("a2", "Bo"))]
+AGENTS = {"fine-service": ["a1", "a2"], "shut-service": ["a2"]}
+USED = [dict(s, agents=AGENTS.get(s["name"], [])) for s in MINE]
+
+
+def score(job, name):
+    return {"job": job, "source": name, "model": "invented/model", "usable": 9, "tries": 10,
+            "recent_usable": 9, "recent_tries": 10, "average_seconds": 30,
+            "last_used": "2026-12-29T08:00:00Z", "group": "ok", "in_use": True}
+
+
+SCORES = [score("decide", "fine-service"), score("rescue", "shut-service"), score("rescue", "zz-service-01")]
+
 
 def request(method, path, token, body=None):
     req = urllib.request.Request(URL + path, method=method,
@@ -108,7 +130,7 @@ class Engine:
     """The first program's job stream, held open as the engine holds it."""
 
     def __init__(self):
-        self.asked, self.lists = [], 0
+        self.asked, self.paused, self.lists = [], [], 0
         u = urllib.parse.urlparse(URL)
         self.conn = http.client.HTTPConnection(u.hostname, u.port)
         self.conn.request("GET", "/v1/workspaces/painted/jobs",
@@ -123,7 +145,9 @@ class Engine:
         try:
             for line in self.resp:
                 if line.startswith(b"data: "):
-                    self.asked = json.loads(line[6:]).get("try_sources", [])
+                    got = json.loads(line[6:])
+                    self.asked = got.get("try_sources", [])
+                    self.paused = got.get("paused_sources", [])
                     self.lists += 1
         except (OSError, ValueError, http.client.HTTPException):
             pass  # closed by the run
@@ -146,13 +170,19 @@ CARDS_JS = """() => [...document.querySelectorAll('.pay-card')].map(c => {
         const b = e.getBoundingClientRect();
         return {x: b.left, y: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height}; };
     const q = s => c.querySelector(s), text = s => q(s) ? q(s).innerText.trim() : '';
-    const tag = q('.service-health .tag'), button = q('button');
+    const tag = q('.service-health .tag'), button = q('form[action="/programs/try-source"] button');
+    const pause = q('form[action="/programs/pause-source"] button');
+    const start = q('form[action="/programs/start-source"] button');
+    const warning = q('.pause-warning');
     const windows = c.querySelector('.pay-windows');
     return {
         health: text('.service-health'), tagColor: tag && getComputedStyle(tag).color, tag: box(tag),
         name: text('.pay-head strong'), program: text('.service-program'),
         reason: text('.service-reason'), read: text('.service-read'), asked: text('.refused-asked'),
-        card: box(c), button: box(button),
+        card: box(c), button: box(button), pause: box(pause), start: box(start),
+        state: text('.pause-state'), warning: text('.pause-warning'),
+        warningColor: warning && getComputedStyle(warning).color,
+        warningGap: warning && pause ? pause.getBoundingClientRect().top - warning.getBoundingClientRect().bottom : null,
         gap: button && windows ? button.getBoundingClientRect().top - windows.getBoundingClientRect().bottom : null,
         bars: [...c.querySelectorAll('.pay-bar')].map(box),
         resets: [...c.querySelectorAll('.pay-reset')].map(e => e.innerText.trim()),
@@ -181,6 +211,9 @@ def cards(page, width):
         for bar in c["bars"]:
             if not bar or bar["h"] != 8 or bar["w"] < 100:
                 fail("%s: a bar paints as %r" % (who, bar))
+        chosen = [b for b in (c["pause"], c["start"]) if b]
+        if len(chosen) != 1 or chosen[0]["h"] < 44 or chosen[0]["w"] < 44:
+            fail("%s: Pause or Start paints as %r, %r" % (who, c["pause"], c["start"]))
         if len(c["resets"]) != len(c["bars"]) or not all(r.startswith("resets 2") for r in c["resets"]):
             fail("%s: the reset times are %r for %d bars" % (who, c["resets"], len(c["bars"])))
     return got
@@ -217,6 +250,94 @@ def press(page, name):
 
 def card(page, width, name, program="painter"):
     return [c for c in cards(page, width) if (c["name"], c["program"]) == (name, program)][0]
+
+
+def choose(page, verb, name, program="painter"):
+    one = page.locator(".pay-card").filter(has=page.locator(".service-program", has_text=program))
+    with page.expect_navigation():
+        one.get_by_role("button", name="%s %s" % (verb, name), exact=True).click()
+    if page.url != URL + "/services":
+        fail("after pressing, the person is at " + page.url)
+
+
+def paused_as(names):
+    return [dict(s, paused=True) if s["name"] in names else s for s in USED]
+
+
+def check_pause(page, width, engine):
+    put("staff", {"staff": STAFF})
+    put("sources", {"sources": USED})
+    put("scorecard", {"scores": SCORES})
+    page.goto(URL + "/services")
+    fine = card(page, width, "fine-service")
+    want = "Pausing this leaves no unpaused service for the Decide job or Ada."
+    if fine["warning"] != want or fine["warningColor"] != WARN or not 0 <= fine["warningGap"] <= 24:
+        fail("%d px: the warning paints as %r, %r, %r by the button"
+             % (width, fine["warning"], fine["warningColor"], fine["warningGap"]))
+    if card(page, width, "shut-service")["warning"]:
+        fail("%d px: a service with others beside it warns" % width)
+    shot(page, "pause-warning-%d" % width)
+
+    choose(page, "Pause", "fine-service")
+    fine = card(page, width, "fine-service")
+    if (fine["health"] != "Working" or not fine["start"] or fine["warning"]
+            or not fine["state"].startswith("Asked the engine to pause this (by painter, ")
+            or "connects" in fine["state"]):
+        fail("%d px: asked to pause, the card paints %r" % (width, fine))
+    engine.wait(lambda: engine.paused == ["fine-service"], "the pause on the stream")
+    shot(page, "pause-asked-%d" % width)
+
+    choose(page, "Pause", "locked-service")
+    engine.wait(lambda: engine.paused == ["fine-service", "locked-service"], "both on the stream")
+    put("sources", {"sources": paused_as(engine.paused)})
+    page.goto(URL + "/services")
+    for name in ("fine-service", "locked-service"):
+        c = card(page, width, name)
+        if c["health"] != "Paused" or not c["state"].startswith("Paused by painter on 2") or not c["start"]:
+            fail("%d px: confirmed, %s paints %r" % (width, name, c))
+    locked = card(page, width, "locked-service")
+    if locked["reason"] != "Not signed in." or not locked["button"]:
+        fail("%d px: a paused refused service paints %r" % (width, locked))
+    no_sideways_scroll(page, "%d px: paused services" % width)
+    shot(page, "pause-paused-%d" % width)
+    floor_link(page, width, "services %d need attention" % (ATTENTION - 1))
+    shot(page, "pause-floor-%d" % width)
+
+    page.goto(URL + "/models")
+    tag = page.locator(".score-away .tag", has_text="Paused")
+    box = tag.first.bounding_box() if tag.count() == 1 else None
+    if not box or box["height"] < 15 or box["x"] + box["width"] > width:
+        fail("%d px: the Models page paints %d Paused marks, %r" % (width, tag.count(), box))
+    no_sideways_scroll(page, "%d px: the models" % width)
+    shot(page, "pause-models-%d" % width)
+
+    page.goto(URL + "/services")
+    choose(page, "Start", "fine-service")
+    fine = card(page, width, "fine-service")
+    if fine["health"] != "Paused" or fine["state"] != "Asked the engine to start this again." or not fine["pause"]:
+        fail("%d px: asked to start, the card paints %r" % (width, fine))
+    engine.wait(lambda: engine.paused == ["locked-service"], "the start on the stream")
+    shot(page, "pause-starting-%d" % width)
+    choose(page, "Start", "locked-service")
+    engine.wait(lambda: engine.paused == [], "nothing paused")
+    put("sources", {"sources": MINE})
+    page.goto(URL + "/services")
+    if any(c["state"] or c["start"] for c in cards(page, width)):
+        fail("%d px: something is still said to be paused" % width)
+
+
+def check_pause_away(page, width):
+    page.goto(URL + "/services")
+    choose(page, "Pause", LONG_NAME)
+    c = card(page, width, LONG_NAME)
+    if c["health"] != "Not reachable" or not c["state"].endswith("). It will when it connects."):
+        fail("%d px: a pause with no engine paints %r" % (width, c))
+    no_sideways_scroll(page, "%d px: a pause with no engine" % width)
+    shot(page, "pause-away-%d" % width)
+    engine = Engine()
+    engine.wait(lambda: engine.paused == [LONG_NAME], "the kept pause on a new connection")
+    engine.close()
+    choose(page, "Start", LONG_NAME)
 
 
 def check(page, width):
@@ -282,6 +403,8 @@ def check(page, width):
         fail("%d px: after the answer the card paints %r" % (width, locked))
     shot(page, "services-again-%d" % width)
 
+    check_pause(page, width, engine)
+
     engine.close()
     for _ in range(50):
         page.goto(URL + "/services")
@@ -297,6 +420,7 @@ def check(page, width):
         fail("%d px: a press with no engine paints %r" % (width, card(page, width, "locked-service")))
     no_sideways_scroll(page, "%d px: the services with no program" % width)
     shot(page, "services-away-%d" % width)
+    check_pause_away(page, width)
 
     # The page is out of date: the service reopens before the press.
     put("sources", {"sources": MINE})
