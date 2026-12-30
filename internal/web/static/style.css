@@ -609,6 +609,7 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
 .run-need { font-weight: 600; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line-hover, var(--line)); }
 .need-warn, .need-ask { color: var(--warn); border-color: var(--warn); }
 .need-ask { background: var(--warn-bg); }
+.run-resume button { min-height: 44px; padding: 0 16px; font-weight: 600; }
 .run-question {
   display: flex;
   flex-direction: column;

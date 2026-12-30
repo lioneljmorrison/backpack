@@ -187,7 +187,7 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	counts, waiting := floorCounts(dsk, open)
-	runs, err := s.runs(open, now)
+	runs, err := s.runs(open, now, actor(r))
 	if err != nil {
 		s.fail(w, r, err)
 		return

@@ -313,17 +313,24 @@ func (s *site) setPhase(w http.ResponseWriter, r *http.Request) {
 	s.done(w, r, storyURL(r, id), err)
 }
 
-// instruct posts an instruction on the story the floor's desk panel shows:
-// a nudge, a pause or resume, or a reassign, as the signed-in person. The
-// refusal, if any, rides in the flash back to the floor.
+// instruct posts an instruction on a story the floor's desk panel or a run
+// shows: a nudge, a pause or resume, or a reassign, as the signed-in person. A
+// resume changes nothing on a story not paused. The refusal, if any, rides in
+// the flash back to the floor, or to the story's page when pressed there.
 func (s *site) instruct(w http.ResponseWriter, r *http.Request) {
 	n := board.NewInstruction{
 		Kind:  r.PostFormValue("kind"),
 		Text:  strings.TrimSpace(r.PostFormValue("text")),
 		Agent: strings.TrimSpace(r.PostFormValue("agent")),
+
+		OnlyIfPaused: true,
 	}
 	_, err := s.board.Instruct(r.PathValue("ws"), actor(r), r.PathValue("id"), n)
-	s.done(w, r, "/", err)
+	back := "/"
+	if r.PostFormValue("from") == "story" {
+		back = storyURL(r, r.PathValue("id"))
+	}
+	s.done(w, r, back, err)
 }
 
 func (s *site) addLog(w http.ResponseWriter, r *http.Request) {

@@ -478,6 +478,19 @@ was last asked; when the program takes one, the story keeps it
 (a move, a question, a give-back) forgets it. A pause taken before the story
 kept this shows Pause.
 
+**A paused run (S-228).** The story also keeps who asked (`instr_paused_by`,
+set and cleared with `instr_paused`; the name on the instruction is the
+person's, the one on its outcome the program's). While a story in progress is
+paused, its run says "Paused by you" (or by whom), asks for the person, offers
+**Resume** and is counted in the floor's sentence as paused, not as waiting for
+an answer. While a step still runs, or before the program confirms, it says
+"Pausing after this step". A held story is never called quiet; a running step
+that goes quiet still is. A question, a program that cannot work and lost
+contact keep the lead, with the pause said beside them. A question clears the
+kept pause, so only a pause not yet confirmed stands beside one, with no Resume
+to offer. A resume from the pages is refused, in the same query, on a story
+not paused; the API's is taken as before.
+
 **A program that vanishes.** Backpack counts a program as present while it has
 a jobs connection open on the workspace (one name may have several). When its
 last one closes, one 15-minute timer starts (no polling: the timer is the only

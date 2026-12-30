@@ -240,7 +240,7 @@ func (s *site) storyPage(w http.ResponseWriter, r *http.Request) {
 	for _, st := range all {
 		d.Titles[st.ID] = st.Title
 	}
-	if d.Run, _, err = s.storyRun(*ws, d.Story, worked(d.Log), deskNow(r)); err != nil {
+	if d.Run, _, err = s.storyRun(*ws, d.Story, worked(d.Log), deskNow(r), actor(r)); err != nil {
 		s.fail(w, r, err)
 		return
 	}

@@ -40,7 +40,7 @@ func (b *Board) GiveBack(ws, program string) (ids []string, err error) {
 			SET w.next_log = n + size(ss))
 		FOREACH (i IN range(0, size(ss) - 1) | FOREACH (s IN [ss[i]] |
 			SET s.status = 'backlog', s.held_from = null, s.hold_reason = null, s.activity = null,
-				s.waiting_on = null, s.waiting_until = null, s.workaround = null, s.taken_by = null, s.instr_paused = null
+				s.waiting_on = null, s.waiting_until = null, s.workaround = null, s.taken_by = null, s.instr_paused = null, s.instr_paused_by = null
 			CREATE (s)-[:LOGGED]->(:LogEntry {id: 'L-' + toString(n + i), at: $now, actor: $actor, kind: 'status',
 				from: 'in_progress', to: 'backlog', reason: $reason})))
 		RETURN [s IN ss | s.id] AS ids`,

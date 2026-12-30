@@ -221,7 +221,9 @@ newest first, with its model and why it failed. A question is answered from
 the panel. A run that waits says what for and, when known, until when or when
 it tries again, and is not called quiet. The same panel is on the story's
 page, and both update as the run goes. A sentence over them says how many runs
-are going and what needs you. Below are the agents, a desk for each. A desk
+are going and what needs you. A story a person paused says so on its panel
+and by whom, with **Resume** there, on the floor and on the story's page, and
+the sentence counts it ("1 paused by you"). Below are the agents, a desk for each. A desk
 shows a story only while the agent is working on it: the job in plain words,
 the time on it and its latest line. When the job ends (its last line is a
 result or a failure) the agent is free, keeping one line about what it did
@@ -250,7 +252,9 @@ refused with its reason, updating live; the program holding the story hears
 each one on its jobs stream.
 The desk shows Pause while the story runs and Resume once a pause was asked,
 taken or not; an asked pause or resume not yet answered says asked, and a
-refusal puts the button back.
+refusal puts the button back. Between steps no desk holds the story, so its
+run panel is where it is resumed. Resume pressed on a story that is not paused,
+or no longer in progress, changes nothing and says why.
 The floor also carries the company conversation: ask Backpack from its side
 panel and every question is kept — who asked, what and when — and shown
 there live to every page watching the company. The **Ask** button in the floor's

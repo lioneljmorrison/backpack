@@ -134,7 +134,7 @@ func (s *site) storyLines(w http.ResponseWriter, r *http.Request) {
 		ch, stopPauses := s.live.SubscribePauses()
 		defer stopPauses()
 		pauses = ch
-		panel.render = func(now time.Time) ([]byte, time.Time, error) { return s.storyPush(*ws, id, now) }
+		panel.render = func(now time.Time) ([]byte, time.Time, error) { return s.storyPush(*ws, id, now, actor(r)) }
 		sendRun()
 		rc.Flush()
 	}

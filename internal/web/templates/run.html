@@ -24,6 +24,13 @@
       </div>
       {{end}}
       <span class="run-need need-{{.Tone}}">{{.Need}}</span>
+      {{if .Resume}}
+      <form class="run-resume" method="post" action="/w/{{.WS}}/stories/{{.ID}}/instruction">
+        <input type="hidden" name="kind" value="resume">{{if .OnStory}}
+        <input type="hidden" name="from" value="story">{{end}}
+        <button type="submit">Resume</button>
+      </form>
+      {{end}}
       {{if .Started}}<span class="run-started">Started <span data-since="{{.Started}}">{{.StartedAgo}}</span> ago</span>{{end}}
       {{with .PRURL}}<a class="run-pr" href="{{.}}">Pull request</a>{{end}}
     </div>
