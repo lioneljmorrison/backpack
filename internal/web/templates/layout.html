@@ -61,7 +61,8 @@
     {{if .S.Phase}}<span class="tag">Phase {{.S.Phase}}</span>{{end}}
     {{if .S.Activity}}<span class="tag activity">{{label .S.Activity}}{{with .S.WaitingOn}}: {{.}}{{end}}</span>{{end}}
     {{if .S.Blocked}}<span class="tag bad">Blocked by {{range $i, $b := .S.BlockedBy}}{{if $i}}, {{end}}{{$b}}{{end}}</span>{{end}}
-    {{if .S.HoldReason}}<span class="tag warn">{{.S.HoldReason}}</span>{{end}}
+    {{if and .S.Question (eq .S.Question.State "open")}}<a class="tag warn ask" href="/w/{{.WS}}/stories/{{.S.ID}}">Needs your answer</a>
+    {{else if .S.HoldReason}}<span class="tag warn">{{.S.HoldReason}}</span>{{end}}
     {{with .S.UpstreamChanged}}<span class="tag warn" title="The goal or plan of {{.Story}} changed">Upstream changed</span>{{end}}
   </div>
   {{if and .Movable (or .Up .Down)}}

@@ -152,7 +152,9 @@ input, select, textarea {
 .tag.good { background: var(--good-bg); color: var(--good); border-color: transparent; }
 /* A status label is short: it wraps as a whole tag, never mid-word, where
    rows flex and space runs out. The long warn tags stay wrappable. */
-.tag.status, .tag.effort { white-space: nowrap; }
+.tag.status, .tag.effort, .tag.ask { white-space: nowrap; }
+/* A card's open question is a link to the story, where it is asked in full. */
+.hq a.tag.ask { color: var(--warn); text-decoration: underline; }
 h2 .tag, h1 .tag { vertical-align: middle; }
 .warn-text { color: var(--warn); }
 
