@@ -219,7 +219,7 @@ func buildRun(in runInput) (runView, time.Time) {
 			v.Detail = sentence(reason) + ". "
 		}
 		v.Detail += "Waiting for " + s.WaitingOn + "."
-		v.Tone = "warn"
+		v.Need, v.Tone = "Trying again", "warn"
 	}
 	work := func() {
 		if silent {

@@ -111,8 +111,8 @@ func TestAFailedTrySaysWhenItIsTriedAgain(t *testing.T) {
 	page := f.pageAt(t, "/", time.Now().Add(10*time.Minute))
 	p := panel(t, page, id)
 	says(t, "the panel", p, "Checking the tests failed, trying again at "+clockText(until, until),
-		"The answer could not be used (not JSON). Waiting for another model to be free.", "Nothing needs you")
-	neverSays(t, "the panel", p, "Gone quiet", "Nothing heard", "Needs you")
+		"The answer could not be used (not JSON). Waiting for another model to be free.", "Trying again")
+	neverSays(t, "the panel", p, "Gone quiet", "Nothing heard", "Needs you", "Nothing needs you")
 	says(t, "the heading", page, "1 story running, nothing needs you")
 	if !strings.Contains(p, `class="run-need need-warn"`) {
 		t.Fatalf("no warning: %s", p)
@@ -122,7 +122,7 @@ func TestAFailedTrySaysWhenItIsTriedAgain(t *testing.T) {
 	// An engine that sends no time still says what failed and what it waits for.
 	f.wait(t, id, "a free model", time.Time{})
 	p = panel(t, f.pageAt(t, "/", time.Now().Add(10*time.Minute)), id)
-	says(t, "the panel", p, "Checking the tests failed", "Waiting for a free model.")
+	says(t, "the panel", p, "Checking the tests failed", "Waiting for a free model.", "Trying again")
 	neverSays(t, "the panel", p, "trying again", "Gone quiet")
 }
 

@@ -192,8 +192,9 @@ def main():
             says(page, failed, "The answer could not be used (not JSON). Waiting for another model to be free.")
             if colour(page, failed) != WARN or colour(page, behind) == WARN:
                 fail("the chips are %s and %s" % (colour(page, failed), colour(page, behind)))
-            if text(page, failed, ".run-need") != "Nothing needs you":
-                fail("the failed try asks for a person: " + text(page, failed, ".run-need"))
+            for sid, label in ((failed, "Trying again"), (behind, "Nothing needs you")):
+                if text(page, sid, ".run-need") != label:
+                    fail("the chip says %s, not %s" % (text(page, sid, ".run-need"), label))
             painted(page, width)
             shot(name + "-floor", page)
             for sid, label in ((behind, "behind"), (past, "timed"), (failed, "failed")):

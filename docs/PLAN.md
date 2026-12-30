@@ -968,7 +968,7 @@ pull request waiting. A story that says what it waits for is never called
 quiet (2026-12-30, S-211): with no job running the panel says "Waiting for"
 and the engine's words, with "until" and the time when there is one. If the last
 try failed it says what failed, why and "trying again at" the time, in the
-warning colour, without asking for the person. A wait with no time stands as
+warning colour with the label "Trying again", without asking for the person. A wait with no time stands as
 long as the story says so and its program is connected and not paused; one
 with a time falls back to the quiet rule two minutes after it. A job that
 posts lines is running work and is shown instead. Failed checks ask nothing of the person while the program
