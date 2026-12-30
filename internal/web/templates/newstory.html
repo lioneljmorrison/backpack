@@ -8,6 +8,7 @@
   <label>Goal <textarea name="goal" rows="2"></textarea></label>
   <label>Plan <textarea name="plan" rows="3"></textarea></label>
   <label class="check"><input type="checkbox" name="kind" value="bug"> Bug</label>
+  <label>Effort <select name="effort">{{template "effortOptions" 0}}</select></label>
   {{with .Data}}
   {{with .Repos}}
   <label>Repository (can't be changed later)

@@ -29,7 +29,7 @@
   <button type="submit" disabled hidden aria-hidden="true"></button>
   <h2>Waiting for approval</h2>
   {{range .}}
-  <label class="row"><input type="checkbox" name="id" value="{{.ID}}" checked> <span class="id">{{.ID}}</span> {{.Title}}
+  <label class="row"><input type="checkbox" name="id" value="{{.ID}}" checked> <span class="id">{{.ID}}</span> {{.Title}} {{template "effort" .Effort}}
     <a href="/w/{{$ws}}/stories/{{.ID}}">details</a></label>
   {{end}}
   <div class="actions">

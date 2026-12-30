@@ -330,7 +330,9 @@ its board, with where it stands above, and pages for each story, its phases (an
 index and a page for each phase), its releases, its ideas and search.
 From the pages you can approve or decline proposed stories, re-rank the
 backlog (drag a card, or use its arrows), move a story across the board, say
-what it is doing, mark it a bug, move it into, between or out of phases, add
+what it is doing, mark it a bug, give it an effort number (1, 2, 3, 5, 8, 13 or
+none; the cards, approval lists and story pages show it, and mark an 8 or 13
+"should be split"), move it into, between or out of phases, add
 to its log, add stories and ideas, and refine or drop ideas. On the phases
 pages you create a phase, and on a phase's own page see what is left (with
 what blocks each story) and what is done, edit its title, description and

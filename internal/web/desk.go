@@ -43,6 +43,8 @@ type deskEntry struct {
 	// The story the question or the phase-less proposal sits on.
 	StoryID    string
 	StoryTitle string
+	// Effort is the phase-less proposal's number; 0 is none.
+	Effort int
 	// The question, when Kind is "question".
 	Question *board.Question
 	// The phase and how many proposed stories wait in it, when Kind is
@@ -103,7 +105,7 @@ func (s *site) desk(w http.ResponseWriter, r *http.Request) {
 			}
 			entries = append(entries, deskEntry{
 				Kind: "story", WS: ws.Slug, WSName: ws.Name, Waited: st.CreatedAt,
-				StoryID: st.ID, StoryTitle: st.Title,
+				StoryID: st.ID, StoryTitle: st.Title, Effort: st.Effort,
 			})
 		}
 		// A phase waits by its oldest proposed story.
