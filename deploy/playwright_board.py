@@ -41,7 +41,7 @@ finishes every card it made is closed, best effort.
 
 The story page's "Taken by" panel is not driven: a story is taken by a
 program through the MCP, which this script does not speak. Every other
-panel is.
+panel is, but the Effort panel, which playwright_effort.py drives.
 """
 import json
 import os
