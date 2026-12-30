@@ -119,7 +119,7 @@ func modelRow(s board.Score) modelsRow {
 }
 
 // awayMark says why a source can't be asked now, and the colour of saying so:
-// its service refused the program and a person is needed, it can't be reached,
+// the program says it is paused, which wins over the rest, its service refused the program and a person is needed, it can't be reached,
 // a window that is still running is at its stop, or it is closed for another
 // cause. It is empty when nothing says so. The Models and Services pages both
 // mark a source by it, so they cannot disagree.
@@ -129,6 +129,8 @@ func awayMark(src board.Source, now time.Time) (mark, tone string) {
 		return !reset && w.Share >= w.Stop
 	}
 	switch {
+	case src.Paused:
+		return "Paused", ""
 	case src.Refused:
 		return "Needs you", "warn"
 	case src.Unreachable:

@@ -275,7 +275,7 @@ address, goes there), and says how many services need attention when any do:
 those marked "Needs you" or "Not reachable", as counted when the page was
 loaded. The page is one card per source each program reports, with its health
 in words and colour: "Needs you", "Not reachable", "Allowance used up",
-"Closed", "Working", "On standby" or "Not checked yet" (no reading yet). Those
+"Closed", "Paused", "Working", "On standby" or "Not checked yet" (no reading yet). Those
 that need you come first, then by name, each naming its program. "Working"
 means the source is reported open and its program is connected now; if the
 program is not connected an open source says "Last read" with the age instead,
@@ -298,6 +298,18 @@ back: the service is either no longer refused, or "Needs you" again with the
 button and one new message. The request is kept until then, so an engine that
 is not running gets it when it connects. It needs an engine that answers it
 (see `try_sources` in `api/openapi.yaml`).
+
+Every card has a **Pause** button, to keep the engine from giving that service
+new work until you press **Start**; work already running on it finishes. Only a
+signed-in browser can press either. The card says the engine was asked, by whom
+and when, until the engine confirms; only then is it marked "Paused" (also on
+the Models page), which wins over the other marks, keeps the engine's reason,
+and is not counted as needing attention. An engine that is not running is told
+when it connects, and one that does not know pausing leaves the card saying
+"asked". Before you pause the last unpaused service of a job or an agent, the
+card says which. A service the engine stops listing has no card, so it cannot
+be started until it is listed again; it stays paused meanwhile. It needs an
+engine that answers it (see `paused_sources` in `api/openapi.yaml`).
 
 A models link beside it leads to `/models`: a block per job showing how each
 model from each service has done — when it is asked (first, next or last), a

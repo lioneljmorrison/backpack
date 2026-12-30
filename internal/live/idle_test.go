@@ -195,6 +195,7 @@ func TestAClosedSourceIsIgnored(t *testing.T) {
 		{"closed", board.Source{Name: "claude", State: "closed", Free: true, Agents: []string{"a1"}}},
 		{"standby", board.Source{Name: "claude", State: "standby", Free: true, Agents: []string{"a1"}}},
 		{"open but not free", board.Source{Name: "claude", State: "open", Free: false, Agents: []string{"a1"}}},
+		{"paused", board.Source{Name: "claude", State: "open", Free: true, Paused: true, Agents: []string{"a1"}}},
 	}
 	for _, c := range tests {
 		t.Run(c.name, func(t *testing.T) {

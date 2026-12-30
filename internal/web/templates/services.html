@@ -42,6 +42,23 @@
     <button type="submit" aria-label="Try {{.Name}} again">Try again</button>
   </form>{{end}}
   {{end}}
+  {{if and .Choice .Choice.Paused}}
+  {{if .Paused}}<p class="pause-state">Paused by {{.Choice.By}} on <time datetime="{{.Choice.At}}">{{when .Choice.At}}</time>.</p>
+  {{- else}}<p class="pause-state">Asked the engine to pause this (by {{.Choice.By}}, <time datetime="{{.Choice.At}}">{{when .Choice.At}}</time>).{{if not .Connected}} It will when it connects.{{end}}</p>{{end}}
+  <form method="post" action="/programs/start-source">
+    <input type="hidden" name="program" value="{{.Actor}}">
+    <input type="hidden" name="source" value="{{.Name}}">
+    <button type="submit" aria-label="Start {{.Name}}">Start</button>
+  </form>
+  {{else}}
+  {{if and .Choice .Paused}}<p class="pause-state">Asked the engine to start this again{{if not .Connected}}: it will when it connects{{end}}.</p>{{end}}
+  {{with .Leaves}}<p class="pause-warning">Pausing this leaves no unpaused service for {{.}}.</p>{{end}}
+  <form method="post" action="/programs/pause-source">
+    <input type="hidden" name="program" value="{{.Actor}}">
+    <input type="hidden" name="source" value="{{.Name}}">
+    <button type="submit" class="quiet" aria-label="Pause {{.Name}}">Pause</button>
+  </form>
+  {{end}}
 </article>
 {{else}}
 <p class="muted">No program has reported its sources yet.</p>

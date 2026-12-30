@@ -415,6 +415,12 @@ paths:
         to the id if it still refuses. A request stands until then; a list
         with the source still `refused` and no `tried`, or another request's,
         settles nothing.
+        `paused_sources` is the complete list of this program's source names a
+        person has paused, sorted, and is left out when none are; it is the
+        same in every workspace's list, and a change is sent at once. Give a
+        paused source no new work (work already running finishes), and say so
+        with `paused: true` on it in `PUT /v1/programs/sources`; leave that out
+        once the name has left the list.
 
         **The list is the state, not an event.** Never act on "a job arrived":
         read the list, and take a story with
@@ -2610,6 +2616,10 @@ components:
             properties:
               source: { type: string, description: "The source's name, as the program sent it" }
               id: { type: string, description: "Names this request; send it back as the source's `tried` when the source was checked and still refuses" }
+        paused_sources:
+          type: array
+          description: "Every source name of this program a person has paused, sorted; a name stays while paused even if the program no longer lists it. Left out when none"
+          items: { type: string }
         chat:
           type: array
           description: >-
@@ -3219,8 +3229,8 @@ components:
       required: [name, state, reason, free, agents, windows]
       additionalProperties: false
       description: >-
-        One of a program's sources; every member but unreachable, refused and
-        tried is required. Text
+        One of a program's sources; every member but unreachable, refused,
+        tried and paused is required. Text
         follows the board's plain-text rule: printable Unicode characters and
         horizontal tabs are allowed, while controls such as NUL and
         non-printable Unicode characters such as U+2028 are rejected. Text is
@@ -3275,6 +3285,14 @@ components:
             nothing. May be sent on every later list while the source stays
             refused.
           example: 9f2a1c4b7d0e8a31
+        paused:
+          type: boolean
+          description: >-
+            Optional, and false when absent: the program gives this source no
+            new work because a person paused it (see `paused_sources` in the job
+            list). Allowed with any state. The Services and Models pages then
+            mark it "Paused", ahead of any other mark.
+          example: false
         reason:
           type: string
           description: >-
