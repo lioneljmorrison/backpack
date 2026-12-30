@@ -27,6 +27,10 @@ Follow the repository guardrails in CLAUDE.md and docs/ENGINEERING-STANDARD.md:
   request). Split a larger feature into several stories joined by
   dependencies. Each story's plan ends with "What could go wrong": only the
   risks this work has, each with the behaviour wanted, and each becomes a test.
+- **Size each story** with an effort number (1, 2, 3, 5, 8, 13), stated in the
+  plan: 1 to 3 is the target; 5 is allowed when the plan says why it can't be
+  smaller; 8 or 13 is split before it is proposed, and each slice must work and
+  be testable alone.
 - **One query per board action.** FalkorDB has no multi-query transactions, so
   every board change and its rule checks are planned as a single Cypher query.
   Typesense is only an index; no board decision reads from it.

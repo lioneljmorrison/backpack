@@ -52,6 +52,7 @@ type addStoryIn struct {
 	Goal        string `json:"goal,omitempty"`
 	Plan        string `json:"plan,omitempty"`
 	Kind        string `json:"kind,omitempty" jsonschema:"bug"`
+	Effort      int    `json:"effort,omitempty" jsonschema:"1, 2, 3, 5, 8 or 13"`
 	FoundIn     string `json:"found_in,omitempty" jsonschema:"story it was found in"`
 	Phase       int    `json:"phase,omitempty" jsonschema:"phase number; move it later with update_story"`
 	Repo        string `json:"repo,omitempty" jsonschema:"repository, fixed; needed when there are several"`
@@ -81,6 +82,7 @@ type updateStoryIn struct {
 	Branch      *string `json:"branch,omitempty"`
 	PRURL       *string `json:"pr_url,omitempty"`
 	Kind        *string `json:"kind,omitempty" jsonschema:"bug; empty clears"`
+	Effort      *int    `json:"effort,omitempty" jsonschema:"1, 2, 3, 5, 8 or 13; 0 clears"`
 	Phase       *int    `json:"phase,omitempty" jsonschema:"phase number; 0 removes it"`
 }
 
@@ -436,7 +438,7 @@ func (t tools) addBugFix(ctx context.Context, a addBugFixIn) (any, error) {
 
 func (t tools) add(ctx context.Context, a addStoryIn, straight *board.StraightIn) (any, error) {
 	s, err := t.b.AddStory(a.Workspace, actor(ctx), board.NewStory{Title: a.Title, Description: a.Description,
-		Goal: a.Goal, Plan: a.Plan, Kind: a.Kind, FoundIn: a.FoundIn, Repo: a.Repo, Phase: a.Phase, Proposed: straight == nil,
+		Goal: a.Goal, Plan: a.Plan, Kind: a.Kind, Effort: a.Effort, FoundIn: a.FoundIn, Repo: a.Repo, Phase: a.Phase, Proposed: straight == nil,
 		Reasoning: a.Reasoning, Position: board.Position(a.position), StraightIn: straight})
 	if err != nil {
 		return nil, err
@@ -447,7 +449,7 @@ func (t tools) add(ctx context.Context, a addStoryIn, straight *board.StraightIn
 func (t tools) updateStory(ctx context.Context, a updateStoryIn) (any, error) {
 	u, err := t.b.UpdateStoryDetail(a.Workspace, actor(ctx), a.ID, board.StoryPatch{Title: a.Title,
 		Description: a.Description, Goal: a.Goal, Plan: a.Plan, Activity: a.Activity, WaitingOn: a.WaitingOn,
-		Branch: a.Branch, PRURL: a.PRURL, Kind: a.Kind, Phase: a.Phase})
+		Branch: a.Branch, PRURL: a.PRURL, Kind: a.Kind, Effort: a.Effort, Phase: a.Phase})
 	if err != nil {
 		return nil, err
 	}

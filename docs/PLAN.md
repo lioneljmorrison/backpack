@@ -101,6 +101,15 @@ a story of no kind is an ordinary story. The mark shows on the story's reads,
 in search and as a badge on the web card. It changes nothing about rank or
 status.
 
+**Effort.** A story can carry a Planning Poker number, `effort`: 1, 2, 3, 5,
+8 or 13, set when it is added or with an edit, where 0 clears it. Anything else
+is refused, and a story with none shows none. Backpack stores the number and
+never refuses a big one, since a person may keep a story whole; the planning
+rules carry the limit: 1 to 3 is the target, 5 is allowed when the plan says
+why it can't be smaller, and 8 or 13 is split before it is proposed into slices
+that each work and can be tested alone. Changing it marks no dependent as
+upstream changed, and a new goal or plan leaves it as it was.
+
 **Found in.** When building one story turns up another, the new story can
 name the story it was found in (stories only, not ideas), as `found_in` on
 add. The link is made when the story is created, an unknown story is refused,
@@ -1915,7 +1924,7 @@ and only that volume holds its bytes.
 | `Branch` | `name`, `into` (the name of the branch it merges into, a property rather than an edge; none for the release branch), `alias` (display only), `created_by`, `created_at` |
 | `Phase` | `number`, `title`, `description`, `created_by`, `created_at`, `updated_by`, `updated_at`, `closed_by`, `closed_at` (both absent while open), `approved_by`, `approved_at`, `follow_up_limit`, `follow_ups` (absent until a person approves the phase, and again once it is withdrawn; no index or constraint) |
 | `Goal` | `id` (`G-n`), `text`, `created_by`, `created_at`, `met_at`, `met_by` |
-| `Story` | `id` (`S-n`), `title`, `description`, `goal`, `plan`, `kind` (`bug`, absent for any other story), `straight_in` (`true` on a bug that skipped approval, absent otherwise), `rank`, `status`, `created_by`, `created_at`, `moved_by`, `moved_at` (in review, the move into review), `updated_by`, `updated_at` (an edit, or a dependency removed), `held_from`, `hold_reason`, `activity`, `waiting_on`, `branch`, `pr_url`, `checks_failed` (the latest failed-run note during this review, absent when none), `workaround`, `into` (the furthest branch a merged story reached, a `Branch.name`) `upstream_id`, `upstream_at` (the upstream-changed mark, absent when none) |
+| `Story` | `id` (`S-n`), `title`, `description`, `goal`, `plan`, `kind` (`bug`, absent for any other story), `effort` (1, 2, 3, 5, 8 or 13, absent when none), `straight_in` (`true` on a bug that skipped approval, absent otherwise), `rank`, `status`, `created_by`, `created_at`, `moved_by`, `moved_at` (in review, the move into review), `updated_by`, `updated_at` (an edit, or a dependency removed), `held_from`, `hold_reason`, `activity`, `waiting_on`, `branch`, `pr_url`, `checks_failed` (the latest failed-run note during this review, absent when none), `workaround`, `into` (the furthest branch a merged story reached, a `Branch.name`) `upstream_id`, `upstream_at` (the upstream-changed mark, absent when none) |
 | `Release` | `id` (`R-n`), `version`, `tag`, `commit`, `notes`, `created_by`, `created_at` |
 | `Idea` | `id` (`I-n`), `title`, `context`, `rank`, `state` (`open`/`closed`), `drop_reason`, `created_by`, `created_at`, `moved_by`, `moved_at`, `updated_by`, `updated_at`, `closed_by`, `closed_at` |
 | `Attachment` | `id` (`A-n`, from `Workspace.next_attachment`), `key` (the file's random 128-bit hex name in the files volume; never sent to a caller), `name`, `type` (`image/png`, `image/jpeg`, `image/gif`, `image/webp` or `text/markdown; charset=utf-8`), `size`, `at`, `actor` |

@@ -65,6 +65,14 @@ A story is one reviewable slice of a feature: one branch, one review, one pull
 request. A whole feature is several stories joined by dependencies. The
 runner's planning model breaks each story into tasks before any build.
 
+Every new story gets an effort number (Planning Poker: 1, 2, 3, 5, 8, 13),
+set as `effort` when it is proposed:
+
+- 1 to 3 is the target.
+- 5 is allowed when the plan says why it can't be smaller.
+- 8 or 13 is split before it is proposed. Each slice must work and be testable
+  alone.
+
 Every story's plan ends with **What could go wrong**: only the risks this work
 actually has, such as a failed or half-finished write, two refusals that both
 apply, malformed or repeated input, or a crash part-way, each with the
