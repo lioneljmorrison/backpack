@@ -964,9 +964,14 @@ status line, the desk and the finished summary, as is a send that fails after a
 check that passed; any other planning failure keeps its name. It is
 one attempt from where the send is said to the stage's end, and the bar stays
 on Check tests, where the planning stage's still-working line, under any agent,
-is no job; writing the tests again takes it back to Plan. A go is numbered (second attempt, and
+is no job; writing the tests again takes it back to Plan. Any other step said
+while the send is open, such as why it is being sent again, is part of that one
+attempt and is the note under the status. A go is numbered (second attempt, and
 so on) only when the one before it at the same job, or the same piece, did not
-succeed. When the lines name pieces (S-184), the step they are on has a
+succeed; goes that only stopped (every service paused or full) used no try and
+are passed over. A model reading a builder's claim that the tests cannot be
+passed is a row of its own, "Checking the builder's claim", under whoever does
+it, with the bar still on Build. When the lines name pieces (S-184), the step they are on has a
 segment for each in place of its one bar, teal when done, blue while worked
 and amber when the run has stopped or gone quiet, with "2 of 4" under it; the
 status line and the rows name the task, then "Checking everything together".

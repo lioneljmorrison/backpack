@@ -78,7 +78,7 @@ var (
 	jobSteps   = map[string]int{
 		"planning the story": 0, "writing the tests": 0,
 		"writing and checking the tests": 1, "checking the tests": 1,
-		"building the change": 2, "running the checks": 2,
+		"building the change": 2, "running the checks": 2, claimJob: 2,
 		"looking for defects": 3, "reviewing the build": 3,
 		"publishing the pull request": 4, "arranging the merge": 4,
 	}
@@ -95,8 +95,9 @@ var (
 	// sendLine says a try has nothing left to do but deliver a task already
 	// written and checked: the engine's words today, and those it is to say.
 	sendLine = regexp.MustCompile(`^(?:The tests are already written; only the send is left$|Sending the task to the build machine)`)
-	// sendFailed is the engine's own words for a send that did not work.
-	sendFailed = regexp.MustCompile(`^.+, try \d+ failed: send-task could not deliver or prove the task\b`)
+	// sendFailed is the engine's own words for a send that did not work: today's
+	// and the older ones.
+	sendFailed = regexp.MustCompile(`^.+, try \d+ failed: (?:the task could not be delivered to the build machine|send-task could not deliver or prove the task)\b`)
 	retryLine  = regexp.MustCompile(`^Trying another model: (\S+?), (?:(second|third|fourth|fifth) attempt|attempt (\d+))$`)
 	nthWords   = map[string]int{"second": 2, "third": 3, "fourth": 4, "fifth": 5}
 )
@@ -131,7 +132,7 @@ func (b *Board) Run(ws, id string) (RunHistory, error) {
 func jobSaid(text string) string {
 	low := strings.ToLower(text)
 	for job, done := range jobsDone {
-		done = strings.TrimSuffix(strings.TrimSuffix(done, " for"), " in")
+		done = strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(done, " for"), " in"), " on")
 		if strings.HasPrefix(low, done+" in ") || strings.HasPrefix(low, job+" failed after ") ||
 			strings.HasPrefix(low, job+" stopped after ") {
 			return job
@@ -197,6 +198,11 @@ func WalkRun(lines []WorkLine, complete bool) RunHistory {
 			case !st.sending:
 			case l.Kind == "step" && runningStep.MatchString(l.Text):
 				st.sending = false // it is writing afresh
+			case l.Kind == "step" && st.row.End == "":
+				// A step said during the send, such as why it is sent again, is
+				// part of it.
+				st.row.Note = l.Text
+				continue
 			case EndsJob(l.Kind) && (k == st.key || closingLine.MatchString(l.Text) || tryFailed.MatchString(l.Text)):
 				k, sent = st.key, true
 			}
@@ -392,7 +398,8 @@ func (a Attempt) SamePiece(b Attempt) bool {
 }
 
 // attemptsShown drops the rows that are only a stage round other agents' work,
-// and numbers the goes at each job since one last succeeded.
+// and numbers the goes at each job since one last succeeded. A go that only
+// stopped used no try, so none is numbered by it.
 func attemptsShown(rows []*Attempt) []Attempt {
 	out := []Attempt{}
 	for i, a := range rows {
@@ -402,7 +409,7 @@ func attemptsShown(rows []*Attempt) []Attempt {
 		if a.Nth == 0 {
 			a.Nth = 1
 			for j := len(out) - 1; j >= 0; j-- {
-				if out[j].SamePiece(*a) {
+				if out[j].SamePiece(*a) && out[j].Outcome != AttemptStopped {
 					if out[j].Outcome != AttemptDone {
 						a.Nth = out[j].Nth + 1
 					}

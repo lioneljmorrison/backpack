@@ -41,6 +41,7 @@ var jobPast = map[string]string{
 	"publishing the pull request":     "Published the pull request",
 	"arranging the merge":             "Arranged the merge",
 	"looking for defects":             "Looked for defects",
+	"checking the builder's claim":    "Checked the builder's claim",
 	"deciding a question":             "Decided a question",
 	"writing a question":              "Wrote a question",
 	"working out a rescue":            "Worked out a rescue",
