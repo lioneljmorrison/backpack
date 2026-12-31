@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Services page, painted at desktop and phone width (S-206 to S-208, S-232).
+"""The Services page, painted at desktop and phone width (S-206 to S-208, S-232, S-241).
 
 Run against a throwaway stack with two tokens of its own, one a program: the
 run replaces both programs' whole lists of sources and the first one's
@@ -40,6 +40,15 @@ the run opens; the list says the engine was asked until it confirms; a service
 removed while paused is added back and started; a removed service is not
 counted on the floor; and the last service of a job warns before either press.
 The run adds back everything it removed.
+
+A service is really asked for: the form is not there until the program says it
+can add services, then it is filled in and sent, and the run reads add_sources
+off the stream and answers it, refused and then added with the new card. It
+checks that a refused form keeps what was typed and says why where it can be
+seen, that "Only in an emergency" follows paid and free until it is touched
+(and stays ticked without scripts), Cancel and Dismiss, two programs as a
+choice with none guessed, and long text wrapping inside its box. The run
+leaves no request waiting or refused.
 """
 import http.client
 import json
@@ -144,6 +153,7 @@ class Engine:
 
     def __init__(self):
         self.asked, self.paused, self.limits, self.lists = [], [], None, 0
+        self.adds = []
         u = urllib.parse.urlparse(URL)
         self.conn = http.client.HTTPConnection(u.hostname, u.port)
         self.conn.request("GET", "/v1/workspaces/painted/jobs",
@@ -162,6 +172,7 @@ class Engine:
                     self.asked = got.get("try_sources", [])
                     self.paused = got.get("paused_sources", [])
                     self.limits = got.get("source_limits")
+                    self.adds = got.get("add_sources")
                     self.lists += 1
         except (OSError, ValueError, http.client.HTTPException):
             pass  # closed by the run
@@ -706,6 +717,256 @@ def check_remove(page, width, engine):
     put("sources", {"sources": THEIRS}, OTHER)
 
 
+# The requests' lines and the form, as painted.
+ADDS_JS = """() => {
+    const box = e => { const b = e.getBoundingClientRect();
+        return {x: b.left, y: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height}; };
+    const seen = e => e.checkVisibility();
+    const d = document.querySelector('.add-service');
+    return {
+        lines: [...document.querySelectorAll('.add-line')].map(l => ({
+            text: l.querySelector('p').innerText.trim(), box: box(l),
+            button: box(l.querySelector('button')), words: l.querySelector('button').innerText.trim(),
+            over: l.scrollWidth - l.clientWidth,
+            border: getComputedStyle(l).borderTopStyle})),
+        form: d && {open: d.open, summary: box(d.querySelector('summary')),
+            label: d.querySelector('summary').innerText.trim(),
+            controls: [...d.querySelectorAll('input:not([type=hidden]), select, textarea, button, label.check, .choices label')]
+                .filter(seen).filter(e => !e.matches('input[type=radio], input[type=checkbox]'))
+                .map(e => ({what: e.name || e.innerText.trim(), box: box(e)})),
+            over: d.scrollWidth - d.clientWidth},
+    };
+}"""
+
+
+def adds(page, width, what):
+    """The lines and the form, inside the page and big enough to press."""
+    got = page.evaluate(ADDS_JS)
+    who = "%d px, %s" % (width, what)
+    for l in got["lines"]:
+        if (l["over"] > 0 or l["box"]["r"] > width or l["button"]["r"] > l["box"]["r"]
+                or l["button"]["h"] < 44 or l["button"]["w"] < 44 or l["border"] != "solid"):
+            fail("%s: a request's line paints as %r" % (who, l))
+    form = got["form"]
+    if form:
+        if form["label"] != "Add a service" or form["summary"]["h"] < 44 or form["over"] > 0:
+            fail("%s: the form paints as %r" % (who, form))
+        for c in form["controls"]:
+            if c["box"]["h"] < 44 or c["box"]["x"] < 0 or c["box"]["r"] > width:
+                fail("%s: %r paints as %r" % (who, c["what"], c["box"]))
+    no_sideways_scroll(page, who)
+    return got
+
+
+def in_view(page, width, locator, what):
+    box = locator.bounding_box()
+    height = page.viewport_size["height"]
+    if not box or box["y"] < 0 or box["y"] + min(box["height"], 44) > height:
+        fail("%d px: %s is not on screen: %r" % (width, what, box))
+
+
+def view_shot(page, name):
+    if SHOTS:
+        page.screenshot(path=os.path.join(SHOTS, name + ".png"))
+
+
+def fill_add(page, name, url="https://api.example.com/v1", models="large-1"):
+    page.get_by_label("Name", exact=True).fill(name)
+    page.get_by_label("Address (URL)").fill(url)
+    page.get_by_label("Models").fill(models)
+
+
+def send_add(page):
+    with page.expect_navigation():
+        page.get_by_role("button", name="Add service", exact=True).click()
+
+
+def open_add(page):
+    page.goto(URL + "/services")
+    page.locator(".add-service summary").click()
+
+
+def press_line(page, verb):
+    with page.expect_navigation():
+        page.locator(".add-line button", has_text=verb).click()
+    if page.url != URL + "/services#add-service":
+        fail("after %s, the person is at %s" % (verb, page.url))
+
+
+def check_add(page, width, engine):
+    name = "acme-%d" % width
+    few = [s for s in MINE if s["name"] in ("fine-service", "shut-service")]
+
+    def report(sources, answers=()):
+        put("sources", {"sources": sources, "adds": list(answers)})
+
+    put("sources", {"sources": few})
+    put("sources", {"sources": []}, OTHER)
+    page.goto(URL + "/services")
+    if adds(page, width, "no program that adds")["form"] or page.get_by_text("Add a service").count():
+        fail("%d px: a form with no program that can add services" % width)
+    shot(page, "add-none-%d" % width)
+
+    report(few)
+    page.goto(URL + "/services")
+    if adds(page, width, "the form folded")["form"]["open"] or page.get_by_label("Name", exact=True).is_visible():
+        fail("%d px: the form is not folded" % width)
+    shot(page, "add-closed-%d" % width)
+    page.locator(".add-service summary").click()
+    adds(page, width, "the form open")
+    if not page.get_by_text("Adds to painter.").is_visible() or page.locator(".add-service select[name=program]").count():
+        fail("%d px: one program is not simply named" % width)
+    paid, free = page.get_by_role("radio", name="Paid"), page.get_by_role("radio", name="Free")
+    emergency = page.get_by_label("Only in an emergency")
+    if not paid.is_checked() or not emergency.is_checked():
+        fail("%d px: the form does not start paid and for emergencies" % width)
+    shot(page, "add-open-%d" % width)
+    free.check()
+    if emergency.is_checked():
+        fail("%d px: the box did not follow free" % width)
+    paid.check()
+    if not emergency.is_checked():
+        fail("%d px: the box did not follow paid" % width)
+    emergency.uncheck()
+    free.check()
+    paid.check()
+    if emergency.is_checked():
+        fail("%d px: a box a person unticked moved again" % width)
+
+    # An address the board refuses: the message, and nothing typed is lost.
+    free.check()
+    emergency.check()
+    fill_add(page, name, "https://api.example.com/v1?x=1", "large-1\nvendor/small:free")
+    send_add(page)
+    adds(page, width, "a refused form")
+    alert = page.locator(".add-service [role=alert]")
+    if (not alert.is_visible() or "url must be" not in alert.inner_text()
+            or alert.evaluate("e => getComputedStyle(e).backgroundColor") in ("rgba(0, 0, 0, 0)", "transparent")):
+        fail("%d px: a refused form says nothing that shows" % width)
+    in_view(page, width, alert, "the refusal")
+    kept = [page.get_by_label("Name", exact=True).input_value(), page.get_by_label("Address (URL)").input_value(),
+            page.get_by_label("Models").input_value(), free.is_checked(), emergency.is_checked()]
+    if kept != [name, "https://api.example.com/v1?x=1", "large-1\nvendor/small:free", True, True]:
+        fail("%d px: the refused form kept %r" % (width, kept))
+    view_shot(page, "add-wrong-%d" % width)
+    paid.check()
+    free.check()
+    if not emergency.is_checked():
+        fail("%d px: after a refusal the box a person ticked moved" % width)
+
+    page.get_by_label("Address (URL)").fill("https://api.example.com/v1/")
+    send_add(page)
+    if page.url != URL + "/services#add-service":
+        fail("after sending, the person is at " + page.url)
+    got = adds(page, width, "asked")
+    want = "Asked painter to add %s at https://api.example.com/v1 (by painter, " % name
+    if len(got["lines"]) != 1 or not got["lines"][0]["text"].startswith(want) or "connects" in got["lines"][0]["text"] \
+            or got["lines"][0]["words"] != "Cancel" or got["form"]["open"]:
+        fail("%d px: asked, the page paints %r" % (width, got))
+    in_view(page, width, page.locator(".add-line"), "what was asked")
+    engine.wait(lambda: len(engine.adds) == 1, "the request on the stream")
+    sent = dict(engine.adds[0])
+    first = sent.pop("id")
+    if sent != {"name": name, "url": "https://api.example.com/v1", "type": "openai",
+                "models": ["large-1", "vendor/small:free"], "free": True, "emergency": True}:
+        fail("%d px: the program was sent %r" % (width, sent))
+    view_shot(page, "add-asked-%d" % width)
+
+    report(few, [{"id": first, "state": "refused", "reason": LONG}])
+    page.goto(URL + "/services")
+    line = adds(page, width, "refused")["lines"][0]
+    if not line["text"].startswith("painter did not add %s: %s" % (name, LONG)) or line["words"] != "Dismiss":
+        fail("%d px: refused, the line paints %r" % (width, line))
+    shot(page, "add-refused-%d" % width)
+    press_line(page, "Dismiss")
+    if adds(page, width, "dismissed")["lines"]:
+        fail("%d px: a dismissed refusal stays" % width)
+
+    open_add(page)
+    fill_add(page, name)
+    page.get_by_label("Type").select_option(label="Anthropic style")
+    send_add(page)
+    engine.wait(lambda: len(engine.adds) == 1 and engine.adds[0]["type"] == "anthropic", "the second request")
+    report(few, [{"id": engine.adds[0]["id"], "state": "refused", "reason": "sk-" + "a" * 40}])
+    page.goto(URL + "/services")
+    line = adds(page, width, "refused without a reason")["lines"][0]
+    if not line["text"].startswith("painter did not add %s, and gave no reason to show." % name):
+        fail("%d px: a refusal with no reason paints %r" % (width, line))
+    view_shot(page, "add-no-reason-%d" % width)
+
+    # Asked again after the refusal, and added: the line goes, the card is there.
+    open_add(page)
+    fill_add(page, name)
+    send_add(page)
+    engine.wait(lambda: len(engine.adds) == 1, "the third request")
+    how = "No key yet. Save it with: runner key " + name
+    new = few + [source(name, "closed", how, free=False, unreachable=True)]
+    report(new, [{"id": engine.adds[0]["id"], "state": "added"}])
+    engine.wait(lambda: engine.adds == [], "the answered request leaving the list")
+    page.goto(URL + "/services")
+    if adds(page, width, "added")["lines"]:
+        fail("%d px: an added service still has a line" % width)
+    c = card(page, width, name)
+    if c["health"] != "Not reachable" or c["reason"] != how:
+        fail("%d px: the new card paints %r" % (width, c))
+    shot(page, "add-added-%d" % width)
+    card_shot(page, name, "add-card-%d" % width)
+
+    # The longest name and a long address and model wrap; Cancel withdraws.
+    longest = "acme-" + "x" * 25
+    address = "https://api.example.com/" + "unbroken" * 20
+    open_add(page)
+    fill_add(page, longest, address, "vendor/" + "unbroken" * 17)
+    adds(page, width, "long text in the form")
+    view_shot(page, "add-long-form-%d" % width)
+    send_add(page)
+    line = adds(page, width, "a long request")["lines"][0]
+    if longest not in line["text"] or address not in line["text"]:
+        fail("%d px: a long request paints %r" % (width, line))
+    view_shot(page, "add-long-asked-%d" % width)
+    engine.wait(lambda: len(engine.adds) == 1, "the long request")
+    press_line(page, "Cancel")
+    engine.wait(lambda: engine.adds == [], "the cancel on the stream")
+    if adds(page, width, "cancelled")["lines"]:
+        fail("%d px: a cancelled request stays" % width)
+
+    # Two programs: a choice, none guessed. The other one is not connected.
+    put("sources", {"sources": [], "adds": []}, OTHER)
+    open_add(page)
+    choice = page.get_by_label("Engine")
+    if choice.input_value() != "" or choice.locator("option").all_inner_texts() != ["Choose an engine", "other", "painter"]:
+        fail("%d px: the choice paints %r" % (width, choice.locator("option").all_inner_texts()))
+    fill_add(page, name + "-eu")
+    page.get_by_role("button", name="Add service", exact=True).click()
+    if page.url != URL + "/services" or choice.evaluate("e => e.validity.valid"):
+        fail("%d px: a request with no program chosen was sent" % width)
+    adds(page, width, "a choice of programs")
+    shot(page, "add-two-%d" % width)
+    choice.select_option("other")
+    send_add(page)
+    line = adds(page, width, "asked of a program away")["lines"][0]
+    if not line["text"].startswith("Asked other to add %s-eu " % name) \
+            or not line["text"].endswith("). It will be sent when it connects."):
+        fail("%d px: a request with no program there paints %r" % (width, line))
+    view_shot(page, "add-away-%d" % width)
+    press_line(page, "Cancel")
+
+    # With no scripts, choosing free leaves the box ticked, and the hint.
+    bare = page.context.browser.new_context(java_script_enabled=False, viewport=page.viewport_size,
+                                            storage_state=page.context.storage_state())
+    plain = bare.new_page()
+    open_add(plain)
+    plain.get_by_role("radio", name="Free").check()
+    if not plain.get_by_label("Only in an emergency").is_checked() \
+            or not plain.get_by_text("Untick it for everyday use.").is_visible():
+        fail("%d px: with no scripts the box or its hint is wrong" % width)
+    adds(plain, width, "the form with no scripts")
+    bare.close()
+
+    put("sources", {"sources": MINE})
+    put("sources", {"sources": THEIRS}, OTHER)
+
+
 def check(page, width):
     put("sources", {"sources": []})
     put("sources", {"sources": []}, OTHER)
@@ -772,6 +1033,7 @@ def check(page, width):
     check_limits(page, width, engine)
     check_pause(page, width, engine)
     check_remove(page, width, engine)
+    check_add(page, width, engine)
 
     engine.close()
     for _ in range(50):

@@ -1,3 +1,4 @@
+{{define "head"}}{{if .Data.Adders}}<script src="{{static "services.js"}}" defer></script>{{end}}{{end}}
 {{define "content"}}
 <p class="muted"><a href="/">← The floor</a></p>
 <h1>Services</h1>
@@ -112,6 +113,67 @@
   </ul>
 </details>
 {{end}}
+{{if or .Data.Requests .Data.Adders}}
+<div id="add-service">
+  {{with .Data.Requests}}
+  <ul class="add-lines">
+    {{range .}}
+    <li class="add-line">
+      {{if eq .State "refused"}}<p class="pay-refused">{{.Actor}} did not add <strong>{{.Name}}</strong>
+        {{- with .Reason}}: {{.}}{{else}}, and gave no reason to show.{{end}}</p>
+      {{- else}}<p>Asked {{.Actor}} to add <strong>{{.Name}}</strong> at {{.URL}} (by {{.By}}, <time datetime="{{.At}}">{{when .At}}</time>).{{if not .Connected}} It will be sent when it connects.{{end}}</p>{{end}}
+      <form method="post" action="/programs/cancel-add#add-service">
+        <input type="hidden" name="program" value="{{.Actor}}">
+        <input type="hidden" name="id" value="{{.ID}}">
+        {{if eq .State "refused"}}<button type="submit" class="quiet" aria-label="Dismiss the refusal to add {{.Name}} to {{.Actor}}">Dismiss</button>
+        {{- else}}<button type="submit" class="quiet" aria-label="Cancel adding {{.Name}} to {{.Actor}}">Cancel</button>{{end}}
+      </form>
+    </li>
+    {{end}}
+  </ul>
+  {{end}}
+  {{if .Data.Adders}}{{template "add-service" .Data}}{{end}}
+</div>
+{{end}}
+{{end}}
+{{define "add-service"}}
+<details class="add-service"{{if .Add.Error}} open{{end}}>
+  <summary>Add a service</summary>
+  <form class="panel" method="post" action="/programs/add-source#add-service" aria-label="Add a service">
+    {{with .Add.Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+    {{if eq (len .Adders) 1}}{{range .Adders}}<input type="hidden" name="program" value="{{.}}">
+    <p>Adds to <strong>{{.}}</strong>.</p>{{end}}
+    {{else}}<label>Engine
+      <select name="program" required>
+        <option value="">Choose an engine</option>
+        {{range .Adders}}<option value="{{.}}"{{if eq . $.Add.Program}} selected{{end}}>{{.}}</option>{{end}}
+      </select>
+    </label>{{end}}
+    {{with .Add}}
+    <label>Name <input name="name" required autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="add-name-hint" value="{{.Name}}"></label>
+    <p class="muted add-hint" id="add-name-hint">Lower-case letters, digits and hyphens, such as acme.</p>
+    <label>Address (URL) <input type="url" name="url" required autocomplete="off" aria-describedby="add-url-hint" value="{{.URL}}"></label>
+    <p class="muted add-hint" id="add-url-hint">Include the version part, such as /v1.</p>
+    <label>Type
+      <select name="type">
+        <option value="openai">OpenAI style</option>
+        <option value="anthropic"{{if eq .Type "anthropic"}} selected{{end}}>Anthropic style</option>
+      </select>
+    </label>
+    <label>Models <textarea name="models" rows="3" required autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="add-models-hint">{{.Models}}</textarea></label>
+    <p class="muted add-hint" id="add-models-hint">One a line, as the service names them.</p>
+    <fieldset class="choices">
+      <legend class="muted">Cost</legend>
+      <label><input type="radio" name="cost" value="paid"{{if not .Free}} checked{{end}}> Paid</label>
+      <label><input type="radio" name="cost" value="free"{{if .Free}} checked{{end}}> Free</label>
+    </fieldset>
+    <label class="check"><input type="checkbox" name="emergency"{{if .Emergency}} checked{{end}} aria-describedby="add-emergency-hint"> Only in an emergency</label>
+    <p class="muted add-hint" id="add-emergency-hint">Kept back until the other services are closed. Untick it for everyday use.</p>
+    {{end}}
+    <p class="muted">The key is never entered here. Once the service is added, its card shows the command that saves it.</p>
+    <button type="submit">Add service</button>
+  </form>
+</details>
 {{end}}
 {{define "remove-service"}}
 <form method="post" action="/programs/remove-source">

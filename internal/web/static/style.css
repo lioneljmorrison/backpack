@@ -385,6 +385,29 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
 .removed-service { border-top: 1px solid var(--line); padding: 0.5rem 0; }
 .removed-service p { margin: 0 0 0.25rem; }
 .removed-service button { min-height: 44px; margin-top: 0.35rem; }
+/* Adding a service, under the cards: a line in a card's box for each request
+   still waiting or refused, then the folded form. */
+.add-lines { list-style: none; margin: 0 0 0.75rem; padding: 0; }
+.add-line {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.5rem 1rem 0.75rem;
+  margin-bottom: 0.75rem;
+}
+.add-lines, .add-service { max-width: 48rem; overflow-wrap: anywhere; }
+.add-line p { margin: 0.25rem 0; }
+.add-line button { min-height: 44px; margin-top: 0.35rem; }
+.add-service summary { cursor: pointer; min-height: 44px; line-height: 44px; }
+.add-service .panel { margin-top: 0; padding-top: 0.75rem; }
+.add-service .panel p { margin: 0; }
+.add-service input:not([type="radio"], [type="checkbox"]), .add-service select, .add-service button { min-height: 44px; }
+.add-service .choices label, .add-service label.check { min-height: 44px; }
+.add-service fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.add-service legend { padding: 0; font-size: 0.9rem; }
+.add-service .add-hint { font-size: 0.85rem; margin-top: -0.3rem; }
+.add-service .check + .add-hint { margin-top: -0.8rem; }
+.add-service input:user-invalid, .add-service textarea:user-invalid, .add-service select:user-invalid { border-color: var(--bad); }
 /* The legend's samples are the bars' own marks, so their colours match. */
 .pay-legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; max-width: 48rem; margin: 0 0 0.75rem; font-size: 0.9rem; }
 .pay-key .pay-pace, .pay-key .pay-stop { position: static; display: inline-block; height: 14px; margin-right: 0.4rem; vertical-align: -2px; }

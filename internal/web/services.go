@@ -2,6 +2,8 @@ package web
 
 import (
 	"cmp"
+	"errors"
+	"log"
 	"math"
 	"net/http"
 	"slices"
@@ -22,6 +24,10 @@ import (
 // reading's age instead of a bar a capped pace would mislead. Nothing here
 // watches: the readings change only when a program sends them, and a reload
 // shows the latest.
+//
+// Under the cards a person asks a program to add a service (S-241): a form for
+// the programs that said they can, and a line for each request still waiting
+// or refused. An added one has no line, as its own card says the rest.
 
 // serviceCard is one source of one program, as its card shows it.
 type serviceCard struct {
@@ -56,8 +62,8 @@ const lastRead = "Last read"
 // serviceHealth is a card's mark: the one the Models page shows where there is
 // one, or else what is left to say of a source that can be asked. Working is
 // only said of an open source whose program is connected now. The engine sends
-// standby both for a source it has not read and for a paid emergency source
-// that is off, and only its reason tells them apart.
+// standby both for a source it has not read and for a paid source kept for
+// emergencies, and only its reason tells them apart.
 func serviceHealth(src board.Source, connected bool, readAgo string, now time.Time) (health, tone string) {
 	if mark, tone := awayMark(src, now); mark != "" {
 		return mark, tone
@@ -164,10 +170,60 @@ func windowRows(src board.Source, choices map[string]board.LimitChoice, now time
 }
 
 // servicesData is the Services page: the cards in use, the services a person
-// removed, and whether any bar is painted for the legend to explain.
+// removed, whether any bar is painted for the legend to explain, the programs
+// that can add a service, the requests not yet added and the form.
 type servicesData struct {
 	Cards, Removed []serviceCard
 	Legend         bool
+	Adders         []string
+	Requests       []addLine
+	Add            addForm
+}
+
+// addLine is one request still waiting or refused, and the program asked.
+type addLine struct {
+	Actor     string
+	Connected bool
+	board.ServiceAdd
+}
+
+// addForm is the form for adding a service, as last sent, so that a refusal
+// loses nothing typed. Error is why it was refused.
+type addForm struct {
+	Program, Name, URL, Type, Models string
+	Free, Emergency                  bool
+	Error                            string
+}
+
+// adding is the programs that can add a service, by name, and the requests
+// not yet added, oldest first.
+func (s *site) adding() ([]string, []addLine, error) {
+	list, err := s.board.ProgramSources()
+	if err != nil {
+		return nil, nil, err
+	}
+	var adders []string
+	for _, p := range list {
+		if p.TakesAdds {
+			adders = append(adders, p.Actor)
+		}
+	}
+	slices.Sort(adders)
+	kept, err := s.board.SourceAdds()
+	if err != nil {
+		return nil, nil, err
+	}
+	var lines []addLine
+	for actor, adds := range kept {
+		connected := s.programs != nil && s.programs.Connected(actor)
+		for _, a := range adds {
+			if a.State != "added" {
+				lines = append(lines, addLine{Actor: actor, Connected: connected, ServiceAdd: a})
+			}
+		}
+	}
+	slices.SortFunc(lines, func(a, b addLine) int { return cmp.Or(cmp.Compare(a.At, b.At), cmp.Compare(a.ID, b.ID)) })
+	return adders, lines, nil
 }
 
 // windowPace is how far into the window now is, as the share of it already
@@ -241,12 +297,22 @@ func (s *site) serviceCards(now time.Time) ([]serviceCard, error) {
 
 // services renders the Services page.
 func (s *site) services(w http.ResponseWriter, r *http.Request) {
+	// A service is paid and kept for emergencies unless a person says not.
+	s.renderServices(w, r, http.StatusOK, addForm{Type: "openai", Emergency: true})
+}
+
+// renderServices renders the Services page with the form as given.
+func (s *site) renderServices(w http.ResponseWriter, r *http.Request, status int, form addForm) {
 	cards, err := s.serviceCards(deskNow(r))
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	data := servicesData{}
+	data := servicesData{Add: form}
+	if data.Adders, data.Requests, err = s.adding(); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	for _, c := range cards {
 		if c.Removed() {
 			data.Removed = append(data.Removed, c)
@@ -255,5 +321,69 @@ func (s *site) services(w http.ResponseWriter, r *http.Request) {
 		data.Cards = append(data.Cards, c)
 		data.Legend = data.Legend || slices.ContainsFunc(c.Windows, func(w payrollWindow) bool { return w.Read && !w.Stale })
 	}
-	s.render(w, r, http.StatusOK, "services", page{Title: "Services", Data: data})
+	p := page{Title: "Services", Data: data}
+	if len(data.Adders) == 0 {
+		p.Error = form.Error // no form to show it in
+	}
+	s.render(w, r, status, "services", p)
+}
+
+// addSource asks a program to add the service a person described. A refusal
+// renders the page again with what was typed, rather than sending the browser
+// back to an empty form.
+func (s *site) addSource(w http.ResponseWriter, r *http.Request) {
+	if !s.formRead(w, r, "/services") {
+		return
+	}
+	field := func(name string) string { return strings.TrimSpace(r.PostFormValue(name)) }
+	cost := field("cost")
+	form := addForm{
+		Program: r.PostFormValue("program"), Name: field("name"), URL: field("url"), Type: field("type"),
+		Models: r.PostFormValue("models"), Free: cost == "free", Emergency: field("emergency") != "",
+	}
+	var models []string
+	for line := range strings.SplitSeq(form.Models, "\n") {
+		if m := strings.TrimSpace(line); m != "" {
+			models = append(models, m)
+		}
+	}
+	var err error
+	switch {
+	case form.Program == "":
+		err = &board.Error{Kind: board.Invalid, Msg: "Choose the engine to add it to."}
+	case cost != "paid" && cost != "free":
+		err = &board.Error{Kind: board.Invalid, Msg: "Choose free or paid."}
+	default:
+		err = s.board.AddSource(actor(r), form.Program, board.AddRequest{
+			Name: form.Name, URL: form.URL, Type: form.Type, Models: models,
+			Free: form.Free, Emergency: form.Emergency,
+		})
+	}
+	if err == nil {
+		s.done(w, r, addedAt, nil)
+		return
+	}
+	status := http.StatusServiceUnavailable
+	form.Error = "The board is unavailable. Try again shortly."
+	if e := (*board.Error)(nil); errors.As(err, &e) {
+		status, form.Error = http.StatusBadRequest, e.Msg
+		if e.Kind == board.Conflict {
+			status = http.StatusConflict
+		}
+	} else {
+		log.Printf("web: %s %s: %v", r.Method, r.URL.Path, err)
+	}
+	s.renderServices(w, r, status, form)
+}
+
+// addedAt is where the browser lands after a request is sent or taken back:
+// at the lines and the form, which are under every card.
+const addedAt = "/services#add-service"
+
+// cancelAdd withdraws a waiting request, or dismisses a refused one.
+func (s *site) cancelAdd(w http.ResponseWriter, r *http.Request) {
+	if !s.formRead(w, r, "/services") {
+		return
+	}
+	s.done(w, r, addedAt, s.board.CancelAdd(r.PostFormValue("program"), r.PostFormValue("id")))
 }
