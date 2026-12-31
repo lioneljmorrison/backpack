@@ -19,7 +19,7 @@ func sourceRoutes(v1 *http.ServeMux, b *board.Board) {
 
 func putSources(b *board.Board) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		sources, err := decodeSources(w, r)
+		sources, adds, err := decodeSources(w, r)
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
@@ -28,7 +28,7 @@ func putSources(b *board.Board) http.HandlerFunc {
 			fail(w, err)
 			return
 		}
-		if err := b.SetSources(actor(r), sources); err != nil {
+		if err := b.SetProgramSources(actor(r), sources, adds); err != nil {
 			fail(w, err)
 			return
 		}
@@ -36,14 +36,19 @@ func putSources(b *board.Board) http.HandlerFunc {
 	}
 }
 
-// decodeSources reads exactly one JSON object with a sources array. Members
+// decodeSources reads exactly one JSON object with a sources array and,
+// optionally, an adds array, which is nil when left out. Members
 // are read in order at every level, so a repeated name is refused instead of
 // silently replacing the earlier value, and a value that fails to parse is
 // blamed on the field that named it. The body is capped like every other.
-func decodeSources(w http.ResponseWriter, r *http.Request) ([]board.Source, error) {
+func decodeSources(w http.ResponseWriter, r *http.Request) ([]board.Source, []board.AddAnswer, error) {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
 	sources := []board.Source{}
+	var adds []board.AddAnswer
 	seen, err := readJSONFields(dec, func(name string) error {
+		if name == "adds" {
+			return decodeSourceAdds(dec, &adds)
+		}
 		if name != "sources" {
 			return fmt.Errorf("unknown field %q", name)
 		}
@@ -77,21 +82,21 @@ func decodeSources(w http.ResponseWriter, r *http.Request) ([]board.Source, erro
 		// wrapped with a field name keeps its wording, so it still names the
 		// offending field.
 		if errors.Unwrap(err) == nil && (errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)) {
-			return nil, errors.New("request body must contain one JSON object with a sources array")
+			return nil, nil, errors.New("request body must contain one JSON object with a sources array")
 		}
-		return nil, err
+		return nil, nil, err
 	}
 	if !seen["sources"] {
-		return nil, errors.New("missing field sources")
+		return nil, nil, errors.New("missing field sources")
 	}
 	var extra any
 	if err := dec.Decode(&extra); err != io.EOF {
 		// Any value after the sources object -- object, array, null, number,
 		// string or boolean -- or trailing text that is not valid JSON is
 		// refused with the same message.
-		return nil, errors.New("unexpected content after the sources object")
+		return nil, nil, errors.New("unexpected content after the sources object")
 	}
-	return sources, nil
+	return sources, adds, nil
 }
 
 // decodeSource reads one source object from dec. Its members are all required
@@ -357,4 +362,72 @@ func decodeSourceLimit(dec *json.Decoder) (board.ReportedLimit, error) {
 
 var sourceLimitField = map[string]bool{
 	"window": true, "stop": true, "refused_stop": true, "refused_reason": true,
+}
+
+// decodeSourceAdds reads the adds array from dec's current position: the
+// program's answers to requests to add a service.
+func decodeSourceAdds(dec *json.Decoder, into *[]board.AddAnswer) error {
+	tok, err := dec.Token()
+	if err != nil {
+		return fmt.Errorf("adds: %w", err)
+	}
+	if d, ok := tok.(json.Delim); !ok || d != '[' {
+		return errors.New("adds must be an array")
+	}
+	adds := []board.AddAnswer{}
+	for i := 0; dec.More(); i++ {
+		a, err := decodeSourceAdd(dec)
+		if err != nil {
+			return fmt.Errorf("adds[%d]: %w", i, err)
+		}
+		adds = append(adds, a)
+	}
+	end, err := dec.Token() // closing ']'
+	if err != nil {
+		return fmt.Errorf("adds: %w", err)
+	}
+	if d, ok := end.(json.Delim); !ok || d != ']' {
+		return errors.New("adds must be an array")
+	}
+	*into = adds
+	return nil
+}
+
+// decodeSourceAdd reads one answer object from dec. id and state are required;
+// reason comes with refused and not with added.
+func decodeSourceAdd(dec *json.Decoder) (board.AddAnswer, error) {
+	var a board.AddAnswer
+	textFields := map[string]*string{"id": &a.ID, "state": &a.State, "reason": &a.Reason}
+	seen, err := readJSONFields(dec, func(name string) error {
+		into := textFields[name]
+		if into == nil {
+			return fmt.Errorf("unknown field %q", name)
+		}
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+		if isNull(v) {
+			return fmt.Errorf("%s cannot be null", name)
+		}
+		if err := checkRawString(v); err != nil {
+			return fmt.Errorf("%s %w", name, err)
+		}
+		if err := json.Unmarshal(v, into); err != nil {
+			return fmt.Errorf("%s must be a string", name)
+		}
+		return nil
+	})
+	if err != nil {
+		return board.AddAnswer{}, err
+	}
+	for _, f := range []string{"id", "state"} {
+		if !seen[f] {
+			return board.AddAnswer{}, fmt.Errorf("missing field %s", f)
+		}
+	}
+	if a.State == "added" && seen["reason"] {
+		return board.AddAnswer{}, errors.New("reason is only for a refused add")
+	}
+	return a, nil
 }

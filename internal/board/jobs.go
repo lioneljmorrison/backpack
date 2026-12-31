@@ -49,6 +49,9 @@ type JobList struct {
 	// SourceLimits is every stop a person has chosen for this program's
 	// services. Always present, empty when none is set.
 	SourceLimits []SourceLimit `json:"source_limits"`
+	// AddSources is every service a person has asked this program to add and
+	// it has not answered for. Always present, empty when nothing waits.
+	AddSources []SourceAdd `json:"add_sources"`
 }
 
 // queuedStories is the backlog stories marked for automatic building: those a
@@ -134,6 +137,9 @@ func (b *Board) Jobs(ws, program string) (JobList, error) {
 		return JobList{}, err
 	}
 	if out.SourceLimits, err = b.sourceLimits(program); err != nil {
+		return JobList{}, err
+	}
+	if out.AddSources, err = b.sourceAdds(program); err != nil {
 		return JobList{}, err
 	}
 	// The waiting questions of the company conversation, for programs that

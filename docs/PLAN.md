@@ -1460,6 +1460,27 @@ shows a limit as in use because a person chose it, and a refusal counts only
 for the value it names. The red line and "Allowance used up" stay on the
 window's own stop, so the engine sends the same value in both.
 
+**Asking the engine to add a service** (2026-12-31, S-240). Adding a service
+meant editing a file on the engine's machine. A person's request is now kept
+and passed to one program; the form on the Services page is a later story
+(S-241), and there is no API route or MCP tool, since only a signed-in person
+may ask, as for Pause.
+
+A request (name, address, `openai` or `anthropic`, 1 to 20 models, free or
+paid, emergency only) is one node in the system graph per program and name,
+written with its rules in one query. Only a program that said it can add
+services is asked; a name still waiting is refused; a new request takes a
+settled one's place. It never holds a key: the engine works out the key's name
+and says how to save it. An address with a user name, query or fragment is
+refused before it is stored, and the refusal does not repeat it.
+
+Every job list carries `add_sources`, the waiting requests, oldest first,
+always present: its presence tells the engine this server understands adds.
+The engine answers in `adds` beside its sources list, `added` or `refused` with
+a reason, and the field's presence, even empty, is how it says it can add. The
+list and the answers are one query. A request can be cancelled while waiting or
+dismissed once refused; an added one stays.
+
 **The idle-capacity alarm** (2026-12-16, S-145). Free capacity that sits idle
 raises an alarm: a source that is open, free and not paused while none of its agents holds
 a story, and some workspace has a story waiting to be built — in the backlog,
