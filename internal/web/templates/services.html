@@ -1,7 +1,27 @@
 {{define "head"}}{{if .Data.Adders}}<script src="{{static "services.js"}}" defer></script>{{end}}{{end}}
 {{define "content"}}
 <p class="muted"><a href="/">← The floor</a></p>
-<h1>Services</h1>
+<div class="services-top" id="add-service">
+  <h1>Services</h1>
+  {{if .Data.Adders}}{{template "add-service" .Data}}{{else}}<p class="muted no-add">No engine here can take a new service yet.</p>{{end}}
+  {{with .Data.Requests}}
+  <ul class="add-lines">
+    {{range .}}
+    <li class="add-line">
+      {{if eq .State "refused"}}<p class="pay-refused">{{.Actor}} did not add <strong>{{.Name}}</strong>
+        {{- with .Reason}}: {{.}}{{else}}, and gave no reason to show.{{end}}</p>
+      {{- else}}<p>Asked {{.Actor}} to add <strong>{{.Name}}</strong> at {{.URL}} (by {{.By}}, <time datetime="{{.At}}">{{when .At}}</time>).{{if not .Connected}} It will be sent when it connects.{{end}}</p>{{end}}
+      <form method="post" action="/programs/cancel-add#add-service">
+        <input type="hidden" name="program" value="{{.Actor}}">
+        <input type="hidden" name="id" value="{{.ID}}">
+        {{if eq .State "refused"}}<button type="submit" class="quiet" aria-label="Dismiss the refusal to add {{.Name}} to {{.Actor}}">Dismiss</button>
+        {{- else}}<button type="submit" class="quiet" aria-label="Cancel adding {{.Name}} to {{.Actor}}">Cancel</button>{{end}}
+      </form>
+    </li>
+    {{end}}
+  </ul>
+  {{end}}
+</div>
 {{if .Data.Legend}}
 <p class="pay-legend muted">
   <span class="pay-key"><span class="pay-pace" aria-hidden="true"></span>White line: how much of the time has passed.</span>
@@ -15,12 +35,35 @@
     <strong>{{.Name}}</strong>
     <span class="muted service-program">{{.Actor}}</span>
     {{if .Free}}<span class="tag">free</span>{{else}}<span class="tag">paid</span>{{end}}
+    <div class="service-choose">
+      {{if and .Choice .Choice.Paused}}
+      <form method="post" action="/programs/start-source">
+        <input type="hidden" name="program" value="{{.Actor}}">
+        <input type="hidden" name="source" value="{{.Name}}">
+        <button type="submit" aria-label="Start {{.Name}}">Start</button>
+      </form>
+      {{else}}
+      <form method="post" action="/programs/pause-source">
+        <input type="hidden" name="program" value="{{.Actor}}">
+        <input type="hidden" name="source" value="{{.Name}}">
+        <button type="submit" class="quiet" aria-label="Pause {{.Name}}">Pause</button>
+      </form>
+      {{end}}
+      {{template "remove-service" .}}
+    </div>
   </header>
+  {{if and .Choice .Choice.Paused}}
+  {{if .Paused}}<p class="pause-state">Paused by {{.Choice.By}} on <time datetime="{{.Choice.At}}">{{when .Choice.At}}</time>.</p>
+  {{- else}}<p class="pause-state">Asked the engine to pause this (by {{.Choice.By}}, <time datetime="{{.Choice.At}}">{{when .Choice.At}}</time>).{{if not .Connected}} It will when it connects.{{end}}</p>{{end}}
+  {{else}}
+  {{if and .Choice .Paused}}<p class="pause-state">Asked the engine to start this again{{if not .Connected}}: it will when it connects{{end}}.</p>{{end}}
+  {{with .Leaves}}<p class="remove-note">Removing it pauses it too.</p>
+  <p class="pause-warning">Pausing this leaves no unpaused service for {{.}}.</p>{{end}}
+  {{end}}
   {{with .Reason}}<p class="muted service-reason">{{.}}</p>{{end}}
   <p class="muted service-read">Last report <time datetime="{{.ReadAt}}">{{when .ReadAt}}</time>
     {{- if .Connected}}{{with .ReadAgo}} · {{.}}{{end}}
     {{- else}}. {{.Actor}} is not connected: this is its reading from {{with .ReadAgo}}{{.}}{{else}}an unknown time{{end}}.{{end}}</p>
-  {{$name := .Name}}{{with .Models}}<p class="service-models"><a href="/models#{{.}}">Models of {{$name}}</a></p>{{end}}
   {{with .Agents}}<p class="muted">Used by {{range $i, $a := .}}{{if $i}}, {{end}}{{$a}}{{end}}</p>{{end}}
   {{if .Windows}}
   <ul class="pay-windows">
@@ -67,33 +110,17 @@
     <button type="submit" aria-label="Try {{.Name}} again">Try again</button>
   </form>{{end}}
   {{end}}
-  {{if and .Choice .Choice.Paused}}
-  {{if .Paused}}<p class="pause-state">Paused by {{.Choice.By}} on <time datetime="{{.Choice.At}}">{{when .Choice.At}}</time>.</p>
-  {{- else}}<p class="pause-state">Asked the engine to pause this (by {{.Choice.By}}, <time datetime="{{.Choice.At}}">{{when .Choice.At}}</time>).{{if not .Connected}} It will when it connects.{{end}}</p>{{end}}
-    <div class="service-choose">
-      <form method="post" action="/programs/start-source">
-        <input type="hidden" name="program" value="{{.Actor}}">
-        <input type="hidden" name="source" value="{{.Name}}">
-        <button type="submit" aria-label="Start {{.Name}}">Start</button>
-      </form>
-      {{template "remove-service" .}}
-    </div>
-  {{else}}
-  {{if and .Choice .Paused}}<p class="pause-state">Asked the engine to start this again{{if not .Connected}}: it will when it connects{{end}}.</p>{{end}}
-  {{with .Leaves}}<p class="remove-note">Removing it pauses it too.</p>
-  <p class="pause-warning">Pausing this leaves no unpaused service for {{.}}.</p>{{end}}
-    <div class="service-choose">
-      <form method="post" action="/programs/pause-source">
-        <input type="hidden" name="program" value="{{.Actor}}">
-        <input type="hidden" name="source" value="{{.Name}}">
-        <button type="submit" class="quiet" aria-label="Pause {{.Name}}">Pause</button>
-      </form>
-      {{template "remove-service" .}}
-    </div>
-  {{end}}
+  {{if .Models}}{{template "card-models" .Models}}{{else}}<p class="muted card-models">Models: no list sent.</p>{{end}}
 </article>
 {{else}}
 <p class="muted">{{if .Data.Removed}}No service is in use.{{else}}No program has reported its sources yet.{{end}}</p>
+{{end}}
+{{range .Data.Loose}}
+<article class="pay-card">
+  <header class="pay-head"><strong>{{.Name}}</strong> <span class="muted service-program">{{.Actor}}</span></header>
+  <p class="muted">{{.Actor}} does not report this service. Your choice is kept.</p>
+  <ul class="offer-list">{{range .Rows}}{{template "offer-row" .}}{{end}}</ul>
+</article>
 {{end}}
 {{with .Data.Removed}}
 <details class="removed-services">
@@ -113,28 +140,6 @@
     {{end}}
   </ul>
 </details>
-{{end}}
-{{if or .Data.Requests .Data.Adders}}
-<div id="add-service">
-  {{with .Data.Requests}}
-  <ul class="add-lines">
-    {{range .}}
-    <li class="add-line">
-      {{if eq .State "refused"}}<p class="pay-refused">{{.Actor}} did not add <strong>{{.Name}}</strong>
-        {{- with .Reason}}: {{.}}{{else}}, and gave no reason to show.{{end}}</p>
-      {{- else}}<p>Asked {{.Actor}} to add <strong>{{.Name}}</strong> at {{.URL}} (by {{.By}}, <time datetime="{{.At}}">{{when .At}}</time>).{{if not .Connected}} It will be sent when it connects.{{end}}</p>{{end}}
-      <form method="post" action="/programs/cancel-add#add-service">
-        <input type="hidden" name="program" value="{{.Actor}}">
-        <input type="hidden" name="id" value="{{.ID}}">
-        {{if eq .State "refused"}}<button type="submit" class="quiet" aria-label="Dismiss the refusal to add {{.Name}} to {{.Actor}}">Dismiss</button>
-        {{- else}}<button type="submit" class="quiet" aria-label="Cancel adding {{.Name}} to {{.Actor}}">Cancel</button>{{end}}
-      </form>
-    </li>
-    {{end}}
-  </ul>
-  {{end}}
-  {{if .Data.Adders}}{{template "add-service" .Data}}{{end}}
-</div>
 {{end}}
 {{end}}
 {{define "add-service"}}
@@ -183,3 +188,47 @@
   <button type="submit" class="quiet" aria-label="Remove {{.Name}}">Remove</button>
 </form>
 {{end}}
+{{define "card-models"}}
+<section class="card-models" id="{{.Anchor}}" aria-label="{{.Name}} models">
+  <p class="models-head"><strong>Models{{if .Total}}:{{end}}</strong>
+    {{- if .Total}} {{.On}} of {{.Total}} on{{end}}
+    {{- if .CheckedAgo}} <span class="muted" title="{{.CheckedAt}}">· {{if eq .State "failed"}}asked{{else}}checked{{end}} {{.CheckedAgo}}</span>{{end}}</p>
+  {{if .Listless}}
+  <p class="muted">No list sent{{if .Scored}}: these are the ones it has used{{end}}.</p>
+  {{else if eq .State "failed"}}
+  <p><span class="tag warn">Couldn't be asked</span> {{.Reason}}</p>
+  <p class="muted">{{if .Models}}Showing the last list.{{else}}There is no list from it yet.{{end}}</p>
+  {{else if eq .State "no_list"}}
+  <p class="muted">Typed in by hand: this service gives no list.</p>
+  {{else if not .Models}}
+  <p class="muted">It lists no models.</p>
+  {{end}}
+  {{with .Rows}}<ul class="offer-list">{{range .}}{{template "offer-row" .}}{{end}}</ul>{{end}}
+  {{if .Rest}}
+  <details class="more-models"{{if .Open}} open{{end}}>
+    <summary>Show all ({{.Count}})</summary>
+    <ul class="offer-list">{{range .Rest}}{{template "offer-row" .}}{{end}}</ul>
+  </details>
+  {{end}}
+</section>
+{{end}}
+
+{{define "offer-row"}}<li class="offer-row"><span class="offer-id">{{.ID}}</span>{{if .New}} <span class="tag new">New</span>{{end}}{{template "model-switch" .Switch}}</li>{{end}}
+
+{{define "model-switch" -}}
+<form class="model-switch" id="{{.Anchor}}" method="post" action="/models/switch">
+  <input type="hidden" name="program" value="{{.Program}}">
+  <input type="hidden" name="source" value="{{.Source}}">
+  <input type="hidden" name="model" value="{{.Model}}">
+  <input type="hidden" name="on" value="{{not .On}}">
+  <button type="submit" role="switch" aria-checked="{{.On}}" aria-label="Use {{.Model}} from {{.Source}}"{{if or .Asked .Gone .Leaves .Elsewhere}} aria-describedby="{{.Anchor}}-note"{{end}}{{if .Asked}} class="asked"{{end}}><span class="switch-track" aria-hidden="true"></span><span class="switch-word">{{.Word}}</span></button>
+</form>
+{{- if or .Asked .Gone .Leaves .Elsewhere}}
+<span class="model-notes" id="{{.Anchor}}-note">
+  {{- if .Asked}}<span class="model-note">Asked by {{.Choice.By}}, <time datetime="{{.Choice.At}}">{{when .Choice.At}}</time>.{{if not .Connected}} Will be sent when the engine connects.{{end}}</span>{{end}}
+  {{- with .Gone}}<span class="model-note">Gone: {{.}}.</span>{{end}}
+  {{- with .Elsewhere}}<span class="model-note">Also on at {{.}}.</span>{{end}}
+  {{- with .Leaves}}<span class="model-note model-warning">Turning this off leaves no model for {{.}}.</span>{{end -}}
+</span>
+{{- end}}
+{{- end}}

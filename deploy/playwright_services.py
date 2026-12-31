@@ -41,7 +41,8 @@ removed while paused is added back and started; a removed service is not
 counted on the floor; and the last service of a job warns before either press.
 The run adds back everything it removed.
 
-A service is really asked for: the form is not there until the program says it
+A card ends with its service's models and their switches; the switches
+themselves are pressed in deploy/playwright_models.py. A service is really asked for, from a button above the cards: the form is not there until the program says it
 can add services, then it is filled in and sent, and the run reads add_sources
 off the stream and answers it, refused and then added with the new card. It
 checks that a refused form keeps what was typed and says why where it can be
@@ -207,7 +208,7 @@ CARDS_JS = """() => [...document.querySelectorAll('.pay-card')].map(c => {
         card: box(c), button: box(button), pause: box(pause), start: box(start),
         state: text('.pause-state'), warning: text('.pause-warning'),
         warningColor: warning && getComputedStyle(warning).color,
-        warningGap: warning && pause ? pause.getBoundingClientRect().top - warning.getBoundingClientRect().bottom : null,
+        warningGap: warning && pause ? warning.getBoundingClientRect().top - pause.getBoundingClientRect().bottom : null,
         gap: button && windows ? button.getBoundingClientRect().top - windows.getBoundingClientRect().bottom : null,
         bars: [...c.querySelectorAll('.pay-bar')].map(box),
         resets: [...c.querySelectorAll('.pay-reset')].map(e => e.innerText.trim()),
@@ -294,11 +295,11 @@ def check_pause(page, width, engine):
     put("sources", {"sources": USED})
     put("scorecard", {"scores": SCORES})
     page.goto(URL + "/services")
-    check_models_link(page, width, "fine-service")
+    check_card_models(page, width, "fine-service")
     fine = card(page, width, "fine-service")
     want = "Pausing this leaves no unpaused service for the Decide job or Ada."
-    if fine["warning"] != want or fine["warningColor"] != WARN or not 0 <= fine["warningGap"] <= 24:
-        fail("%d px: the warning paints as %r, %r, %r by the button"
+    if fine["warning"] != want or fine["warningColor"] != WARN or not 0 <= fine["warningGap"] <= 56:
+        fail("%d px: the warning paints as %r, %r, %r under the button"
              % (width, fine["warning"], fine["warningColor"], fine["warningGap"]))
     if card(page, width, "shut-service")["warning"]:
         fail("%d px: a service with others beside it warns" % width)
@@ -352,22 +353,18 @@ def check_pause(page, width, engine):
         fail("%d px: something is still said to be paused" % width)
 
 
-def check_models_link(page, width, name):
-    """A card's link is painted inside it and leads to the service's models."""
-    link = one_card(page, name).first.get_by_role("link", name="Models of " + name)
-    box, card_box = link.bounding_box(), one_card(page, name).first.bounding_box()
-    if not link.is_visible() or box["x"] < card_box["x"] or box["x"] + box["width"] > card_box["x"] + card_box["width"]:
-        fail("%d px: the models link of %s paints at %r" % (width, name, box))
-    if SHOTS:
-        one_card(page, name).first.screenshot(path=os.path.join(SHOTS, "models-link-%d.png" % width))
-    link.click()
-    page.wait_for_url(URL + "/models#svc-*")
-    section = page.locator("section.offer:target")
-    if section.count() != 1 or section.locator("h3").inner_text() != name or \
-            not 0 <= section.bounding_box()["y"] < page.viewport_size["height"]:
-        fail("%d px: the link of %s does not lead to its models" % (width, name))
-    shot(page, "models-linked-%d" % width)
-    page.goto(URL + "/services")
+def check_card_models(page, width, name):
+    """A card ends with its models, a switch for each, inside it and under
+    its bars."""
+    one = one_card(page, name).first
+    box, head = one.bounding_box(), one.locator(".card-models .models-head")
+    switch = one.get_by_role("switch", name="Use invented/model from " + name)
+    models, bar, sw = one.locator(".card-models").bounding_box(), one.locator(".pay-bar").last, switch.bounding_box()
+    if not head.is_visible() or head.inner_text() != "Models: 1 of 1 on" or not sw \
+            or sw["x"] < box["x"] or sw["x"] + sw["width"] > box["x"] + box["width"] or sw["height"] < 44 \
+            or models["y"] < bar.bounding_box()["y"] + bar.bounding_box()["height"]:
+        fail("%d px: the models of %s paint as %r, %r in %r" % (width, name, head.inner_text(), sw, box))
+    card_shot(page, name, "card-models-%d" % width)
 
 
 def check_pause_away(page, width):
@@ -828,8 +825,11 @@ def check_add(page, width, engine):
 
     report(few)
     page.goto(URL + "/services")
-    if adds(page, width, "the form folded")["form"]["open"] or page.get_by_label("Name", exact=True).is_visible():
+    folded = adds(page, width, "the form folded")["form"]
+    if folded["open"] or page.get_by_label("Name", exact=True).is_visible():
         fail("%d px: the form is not folded" % width)
+    if folded["summary"]["b"] > page.locator(".pay-card").first.bounding_box()["y"]:
+        fail("%d px: Add a service is not above the cards: %r" % (width, folded["summary"]))
     shot(page, "add-closed-%d" % width)
     page.locator(".add-service summary").click()
     adds(page, width, "the form open")

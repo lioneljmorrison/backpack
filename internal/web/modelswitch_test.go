@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,8 +16,8 @@ import (
 	"github.com/lioneljmorrison/backpack/internal/live"
 )
 
-// A person turns a model on or off on the models page (S-243). Everything here
-// is invented.
+// A person turns a model on or off on its service's card (S-243, S-245).
+// Everything here is invented.
 
 type switchSite struct {
 	t        *testing.T
@@ -32,7 +33,19 @@ func newSwitchSite(t *testing.T) *switchSite {
 	_, b, db, prefix := payrollSite(t)
 	programs := live.NewPrograms(func(string, string) error { return nil }, time.Minute)
 	t.Cleanup(programs.Close)
-	return &switchSite{t, New(known, b, nil, nil, nil, nil, nil, programs), b, db, prefix, programs}
+	s := &switchSite{t, New(known, b, nil, nil, nil, nil, nil, programs), b, db, prefix, programs}
+	s.reports("service-a", "service-b", "service-c")
+	return s
+}
+
+// reports is the program's list of sources, a card each.
+func (s *switchSite) reports(names ...string) {
+	s.t.Helper()
+	sources := make([]board.Source, 0, len(names))
+	for _, name := range names {
+		sources = append(sources, board.Source{Name: name, State: "open"})
+	}
+	setSources(s.t, s.b.SetSources("prog", sources))
 }
 
 func (s *switchSite) lists(services ...board.CatalogueService) {
@@ -60,7 +73,7 @@ func (s *switchSite) stamp(chosen, sent string) {
 
 func (s *switchSite) page() string {
 	s.t.Helper()
-	w := getAt(s.h, "/models", modelsAt)
+	w := getAt(s.h, "/services", modelsAt)
 	wantPage(s.t, w)
 	return w.Body.String()
 }
@@ -72,7 +85,8 @@ func switchForm(source, model, on string) url.Values {
 func (s *switchSite) press(source, model, on string) *httptest.ResponseRecorder {
 	s.t.Helper()
 	w := post(s.h, "example.com", "/models/switch", "bp_good", switchForm(source, model, on))
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/models" {
+	card, row := anchor("svc", "prog", source), anchor("m", "prog", source, model)
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/services?open="+card+"#"+row {
 		s.t.Fatalf("status %d to %q: %s", w.Code, w.Header().Get("Location"), w.Body)
 	}
 	return w
@@ -127,9 +141,9 @@ func TestAModelNobodySwitchedIsOnWhenTheEngineUsesItAndOffWhenOnlyListed(t *test
 	for _, id := range []string{"only-listed", "once"} {
 		wantSwitch(t, rowOf(t, page, "service-a", id), false, "Off")
 	}
-	wantAll(t, rowOf(t, page, "service-a", "scored"), `method="post" action="/models/switch#m-`,
+	wantAll(t, rowOf(t, page, "service-a", "scored"), `method="post" action="/models/switch"`, `id="m-`,
 		`name="program" value="prog"`, `name="source" value="service-a"`, `name="model" value="scored"`)
-	wantNone(t, page, "Turned o", "Asked the engine", "Asked o")
+	wantNone(t, page, "Asked o", "Asked by", "Turned o")
 }
 
 // No engine need send lists: the scorecard's models still get switches,
@@ -138,9 +152,8 @@ func TestWithOnlyAScorecardEveryModelOnItHasASwitch(t *testing.T) {
 	s := newSwitchSite(t)
 	s.scores(tried("decide", "service-b", "zeta"), idle("build", "service-a", "old"), tried("build", "service-b", "zeta"))
 	page := s.page()
-	wantAll(t, page, ">Turn models on or off</h2>", "No list of its models has been sent: these are the ones on its scorecard.")
-	wantNone(t, page, "Models on offer", "Last checked", "It lists no models")
-	// The marks are of a list, so with none the switch alone says it.
+	wantAll(t, page, "No list sent: these are the ones it has used.")
+	wantNone(t, page, "checked ", "It lists no models")
 	wantNone(t, rowOf(t, page, "service-b", "zeta"), `class="tag`)
 	wantSwitch(t, rowOf(t, page, "service-a", "old"), false, "Off")
 	wantSwitch(t, rowOf(t, page, "service-b", "zeta"), true, "On")
@@ -148,7 +161,7 @@ func TestWithOnlyAScorecardEveryModelOnItHasASwitch(t *testing.T) {
 	if n := strings.Count(page, `role="switch"`); n != 2 {
 		t.Errorf("%d switches", n)
 	}
-	wantOrder(t, page, ">service-a</h3>", ">service-b</h3>")
+	wantOrder(t, page, `<strong>service-a</strong>`, `<strong>service-b</strong>`)
 }
 
 func TestAPressIsKeptUnderTheSignedInNameAndSaysAskedUntilTheEngineAgrees(t *testing.T) {
@@ -163,13 +176,12 @@ func TestAPressIsKeptUnderTheSignedInNameAndSaysAskedUntilTheEngineAgrees(t *tes
 	s.stamp("2026-12-29T11:00:00Z", "2026-12-29T10:00:00Z")
 	row := rowOf(t, s.page(), "service-a", "model-a")
 	wantSwitch(t, row, false, "Asked off")
-	wantAll(t, row, `Asked the engine to turn this off (by tester, <time datetime="2026-12-29T11:00:00Z">2026-12-29 11:00</time>).`,
-		"It will be sent when it connects.", `<span class="tag good">In use</span>`)
-	wantNone(t, row, "Turned off")
+	wantAll(t, row, `Asked by tester, <time datetime="2026-12-29T11:00:00Z">2026-12-29 11:00</time>.`,
+		"Will be sent when the engine connects.")
 	defer s.programs.Connect("demo", "prog")()
 	row = rowOf(t, s.page(), "service-a", "model-a")
-	wantAll(t, row, "Asked the engine to turn this off")
-	wantNone(t, row, "when it connects")
+	wantAll(t, row, "Asked by tester, ")
+	wantNone(t, row, "engine connects")
 }
 
 func TestOffIsConfirmedOnlyByAScorecardNotBeforeTheChoiceThatDoesNotUseTheModel(t *testing.T) {
@@ -200,14 +212,14 @@ func TestOffIsConfirmedOnlyByAScorecardNotBeforeTheChoiceThatDoesNotUseTheModel(
 			row := rowOf(t, s.page(), "service-a", "model-a")
 			if !tc.confirmed {
 				wantSwitch(t, row, false, "Asked off")
-				wantNone(t, row, "Turned off by")
+				wantAll(t, row, "Asked by tester, ")
 				return
 			}
 			// Nor is it still on there, to the same model sold elsewhere.
 			wantNone(t, rowOf(t, s.page(), "service-b", "model-a"), "Also on at service-a")
 			wantSwitch(t, row, false, "Off")
-			wantAll(t, row, `Turned off by tester on <time datetime="2026-12-29T11:00:00Z">`, `<span class="tag">Not used</span>`)
-			wantNone(t, row, "Asked", "In use")
+			// Confirmed: the switch says it, and nothing more is said.
+			wantNone(t, row, "Asked", "Turned o")
 		})
 	}
 }
@@ -229,27 +241,87 @@ func TestOnIsConfirmedByAJobOnTheScorecardOrTheList(t *testing.T) {
 	for _, id := range []string{"scored", "with-a-job", "waiting"} {
 		wantSwitch(t, rowOf(t, page, "service-a", id), true, "Asked on")
 	}
-	wantAll(t, rowOf(t, page, "service-a", "waiting"), "Asked the engine to turn this on (by tester, ", `<span class="tag">Not used</span>`)
+	wantAll(t, rowOf(t, page, "service-a", "waiting"), "Asked by tester, ")
 	s.scores(tried("decide", "service-a", "scored"))
 	s.lists(listed("service-a", offeredModel("scored", ""), offeredModel("with-a-job", "", "build"), offeredModel("waiting", "")))
 	page = s.page()
 	for _, id := range []string{"scored", "with-a-job"} {
 		row := rowOf(t, page, "service-a", id)
 		wantSwitch(t, row, true, "On")
-		wantAll(t, row, "Turned on by tester on <time ", "In use")
-		wantNone(t, row, "Asked")
+		wantNone(t, row, "Asked", "Turned o")
 	}
 	wantSwitch(t, rowOf(t, page, "service-a", "waiting"), true, "Asked on")
 }
 
-// A choice keeps its model in sight, or the press would seem to lose it.
+// numbered is a service's list of n invented models, model-01 first.
+func numbered(n int) []board.CatalogueModel {
+	out := make([]board.CatalogueModel, 0, n)
+	for i := 1; i <= n; i++ {
+		out = append(out, offeredModel(fmt.Sprintf("model-%02d", i), ""))
+	}
+	return out
+}
+
+// shownAndFolded is how many rows stand in sight and how many are folded.
+func shownAndFolded(page string) (int, int) {
+	shown, folded, _ := strings.Cut(page, `<details class="more-models"`)
+	return strings.Count(shown, `role="switch"`), strings.Count(folded, `role="switch"`)
+}
+
+func TestAListLongerThanTwelveFoldsTheRestAndOneOfTwelveDoesNot(t *testing.T) {
+	s := newSwitchSite(t)
+	s.lists(listed("service-a", numbered(12)...))
+	page := s.page()
+	wantNone(t, page, "more-models", "Show all")
+	if shown, folded := shownAndFolded(page); shown != 12 || folded != 0 {
+		t.Errorf("%d shown, %d folded", shown, folded)
+	}
+	s.lists(listed("service-a", numbered(13)...))
+	page = s.page()
+	wantAll(t, page, `<details class="more-models">`, "Show all (13)", "0 of 13 on")
+	if shown, folded := shownAndFolded(page); shown != 12 || folded != 1 {
+		t.Errorf("%d shown, %d folded", shown, folded)
+	}
+}
+
+func TestModelsThatAreOnComeFirstAndAreNeverFolded(t *testing.T) {
+	s := newSwitchSite(t)
+	var scores []board.Score
+	for i := 6; i <= 19; i++ {
+		scores = append(scores, tried("decide", "service-a", fmt.Sprintf("model-%02d", i)))
+	}
+	s.scores(scores...)
+	s.lists(listed("service-a", numbered(20)...))
+	page := s.page()
+	wantAll(t, page, "14 of 20 on")
+	if shown, folded := shownAndFolded(page); shown != 14 || folded != 6 {
+		t.Errorf("%d shown, %d folded", shown, folded)
+	}
+	wantOrder(t, page, "Use model-06 from", "Use model-19 from", "more-models", "Use model-01 from")
+}
+
+// A model a person switched off stays in sight, after those that are on.
 func TestASwitchedModelIsNotFoldedAway(t *testing.T) {
 	s := newSwitchSite(t)
-	s.lists(listed("service-a", offeredModel("idle-one", ""), offeredModel("idle-two", "")))
-	s.press("service-a", "idle-two", "true")
+	s.scores(tried("decide", "service-a", "model-18"))
+	s.lists(listed("service-a", numbered(20)...))
+	s.press("service-a", "model-20", "false")
 	page := s.page()
-	wantAll(t, page, `<summary class="muted">Not used (1)</summary>`)
-	wantOrder(t, page, `aria-label="Use idle-two from service-a"`, "<details>", `aria-label="Use idle-one from service-a"`)
+	wantOrder(t, page, "Use model-18 from", "Use model-20 from", "Use model-01 from", "more-models")
+}
+
+// A press comes back to the card with its whole list still open.
+func TestTheListOfTheCardPressedIsOpenAfterwards(t *testing.T) {
+	s := newSwitchSite(t)
+	s.lists(listed("service-a", numbered(13)...), listed("service-b", numbered(13)...))
+	to, _, _ := strings.Cut(s.press("service-b", "model-13", "true").Header().Get("Location"), "#")
+	w := getAt(s.h, to, modelsAt)
+	wantPage(t, w)
+	page := w.Body.String()
+	if n := strings.Count(page, `<details class="more-models" open>`); n != 1 {
+		t.Fatalf("%d lists open", n)
+	}
+	wantOrder(t, page, `id="`+anchor("svc", "prog", "service-b")+`"`, `<details class="more-models" open>`)
 }
 
 func TestASwitchedModelGoneFromItsListSaysSoAndCanStillBeChanged(t *testing.T) {
@@ -263,7 +335,7 @@ func TestASwitchedModelGoneFromItsListSaysSoAndCanStillBeChanged(t *testing.T) {
 	wantNone(t, rowOf(t, s.page(), "service-a", "model-b"), "Gone")
 	s.press("service-a", "model-a", "true")
 	wantSwitch(t, rowOf(t, s.page(), "service-a", "model-a"), true, "Asked on")
-	// The whole service and every list dropped: still there to change.
+	// Every list dropped: still there to change.
 	s.lists()
 	row = rowOf(t, s.page(), "service-a", "model-a")
 	wantAll(t, row, "Gone: the engine no longer reports it.")
@@ -321,7 +393,6 @@ func TestTheLastUsableModelOfAJobWarnsBeforeItIsTurnedOff(t *testing.T) {
 	wantAll(t, rowOf(t, page, "service-a", "pair"), "Turning this off leaves no model for the Rescue job.")
 	wantNone(t, rowOf(t, page, "service-a", "twin"), "Turning this off")
 	// Nor does one whose service a person paused.
-	setSources(t, s.b.SetSources("prog", []board.Source{{Name: "service-b", State: "open"}}))
 	wantNone(t, rowOf(t, page, "service-b", "other"), "Turning this off")
 	setSources(t, s.b.PauseSource("ann", "prog", "service-b"))
 	wantAll(t, rowOf(t, s.page(), "service-a", "only"), "no model for the Write tests job, the Build job or the Decide job.")
@@ -338,7 +409,7 @@ func TestASwitchThePageNeverOfferedIsRefusedAndStoresNothing(t *testing.T) {
 		{},
 	} {
 		w := post(s.h, "example.com", "/models/switch", "bp_good", form)
-		if w.Code != http.StatusSeeOther || flashOf(w) == "" {
+		if w.Code != http.StatusSeeOther || flashOf(w) == "" || w.Header().Get("Location") != "/services" {
 			t.Errorf("%v: status %d, flash %q", form, w.Code, flashOf(w))
 		}
 	}
@@ -371,17 +442,85 @@ func TestOnlyASignedInPersonOnThePageCanSwitchAModel(t *testing.T) {
 	}
 }
 
-func TestEachServiceCardLinksToItsModels(t *testing.T) {
+func TestTheModelsPageHasNoSwitchesAndNoCardLinksToIt(t *testing.T) {
 	s := newSwitchSite(t)
-	setSources(t, s.b.SetSources("prog", []board.Source{{Name: "service-a", State: "open"}, {Name: "no-models", State: "open"}}))
+	s.scores(tried("decide", "service-a", "model-a"))
 	s.lists(listed("service-a", offeredModel("model-a", "")))
-	services := getAt(s.h, "/services", modelsAt).Body.String()
-	link := regexp.MustCompile(`href="/models#(svc-[0-9a-f]+)"[^>]*>Models of service-a</a>`).FindStringSubmatch(services)
-	if link == nil {
-		t.Fatalf("no link: %s", services)
+	s.press("service-a", "model-a", "false")
+	models := getAt(s.h, "/models", modelsAt).Body.String()
+	wantNone(t, models, `role="switch"`, "Models on offer", "Turn models on or off")
+	wantNone(t, s.page(), "Models of ", `href="/models#`)
+}
+
+// The plain count of what the switches show, gone models left out of it.
+func TestACardSaysHowManyOfItsModelsAreOnAndWhenItWasChecked(t *testing.T) {
+	s := newSwitchSite(t)
+	s.scores(tried("decide", "service-a", "model-a"), idle("decide", "service-a", "left"))
+	s.lists(listed("service-a", offeredModel("model-a", ""), offeredModel("model-b", ""), offeredModel("model-c", "")))
+	page := s.page()
+	wantAll(t, page, "1 of 3 on", "· checked 4h ago")
+	// One it tried once and no longer lists is not on offer.
+	wantNone(t, page, "Use left from")
+}
+
+func TestASourceWithNoModelsSaysNoListWasSent(t *testing.T) {
+	s := newSwitchSite(t)
+	s.reports("service-a")
+	page := s.page()
+	wantAll(t, page, "Models: no list sent.")
+	wantNone(t, page, `role="switch"`)
+}
+
+func TestARemovedServicesModelsAreNotShown(t *testing.T) {
+	s := newSwitchSite(t)
+	s.scores(tried("decide", "service-b", "shared"))
+	s.lists(listed("service-a", offeredModel("shared", "")), listed("service-b", offeredModel("shared", "")))
+	s.press("service-a", "shared", "false")
+	pressChoice(t, s.h, "/programs/remove-source", "service-a")
+	page := s.page()
+	wantNone(t, page, "from service-a", "does not report this service")
+	// Nor is it said to be on there.
+	wantNone(t, rowOf(t, page, "service-b", "shared"), "Also on")
+}
+
+// A choice for a service with no card is kept where it can be seen and changed.
+func TestAChoiceForAServiceWithNoCardIsStillShown(t *testing.T) {
+	s := newSwitchSite(t)
+	s.scores(tried("decide", "elsewhere", "model-a"), tried("decide", "elsewhere", "model-b"))
+	page := s.page()
+	// Nothing chosen: nothing to keep in sight.
+	wantNone(t, page, "elsewhere")
+	s.press("elsewhere", "model-a", "false")
+	page = s.page()
+	wantAll(t, page, "prog does not report this service. Your choice is kept.")
+	wantSwitch(t, rowOf(t, page, "elsewhere", "model-a"), false, "Asked off")
+	wantNone(t, page, "Use model-b from elsewhere")
+	// Once the service has a card, it is there and only there.
+	s.reports("elsewhere")
+	page = s.page()
+	wantNone(t, page, "does not report this service")
+	if n := strings.Count(page, "Use model-a from elsewhere"); n != 1 {
+		t.Errorf("%d switches", n)
 	}
-	wantAll(t, s.page(), `<section class="offer" id="`+link[1]+`">`)
-	wantNone(t, services, "Models of no-models")
+}
+
+// Two engines' services of one name are two cards, each with its own list.
+func TestTwoProgramsServicesOfOneNameKeepTheirOwnModels(t *testing.T) {
+	s := newSwitchSite(t)
+	setSources(t, s.b.SetSources("other", []board.Source{{Name: "service-a", State: "open"}}))
+	s.lists(listed("service-a", offeredModel("mine", "")))
+	setSources(t, s.b.SetCatalogue("other", []board.CatalogueService{listed("service-a", offeredModel("theirs", ""))}))
+	cards := strings.Split(s.page(), "<article")
+	for _, c := range cards[1:] {
+		mine, theirs := strings.Contains(c, "Use mine from"), strings.Contains(c, "Use theirs from")
+		if mine && theirs {
+			t.Fatalf("both lists on one card: %s", c)
+		}
+		if theirs && !strings.Contains(c, `value="other"`) || mine && !strings.Contains(c, `value="prog"`) {
+			t.Fatalf("a list on the wrong program's card: %s", c)
+		}
+	}
+	wantAll(t, strings.Join(cards, ""), "Use mine from service-a", "Use theirs from service-a")
 }
 
 // flashOf is the message an action left for the next page.

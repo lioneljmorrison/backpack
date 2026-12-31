@@ -9,8 +9,8 @@ import (
 	"github.com/lioneljmorrison/backpack/internal/board"
 )
 
-// A person turns a model on or off for the whole engine (S-243). The switch
-// shows what was chosen, or, for a model nobody has switched, whether the
+// A person turns a model on or off for the whole engine (S-243), on its
+// service's card (S-245). The switch shows what was chosen, or, for a model nobody has switched, whether the
 // engine uses it. A choice is "asked" until the program's own report agrees.
 
 // modelSwitch is one model's switch and what is said beside it.
@@ -59,10 +59,8 @@ func confirmed(c board.ModelChoice, inUse, scored bool, sentAt string) bool {
 func setSwitches(services []offerService, in switching) {
 	var rows []*offerRow
 	for i := range services {
-		for _, list := range [][]offerRow{services[i].Shown, services[i].Unused} {
-			for j := range list {
-				rows = append(rows, &list[j])
-			}
+		for j := range services[i].Rows {
+			rows = append(rows, &services[i].Rows[j])
 		}
 	}
 	// The services each model is still on at, in the order shown, and the
@@ -71,7 +69,8 @@ func setSwitches(services []offerService, in switching) {
 	off := map[board.ModelRef]bool{}
 	for _, row := range rows {
 		w := &row.Switch
-		if w.Gone == "" && (w.used || w.Choice != nil && w.Choice.On) {
+		// A removed service's models are not shown, so none is said to be on there.
+		if w.Gone == "" && !in.paused[w.Source].Removed && (w.used || w.Choice != nil && w.Choice.On) {
 			onAt[w.Model] = append(onAt[w.Model], w.Source)
 		}
 		if w.Choice != nil && !w.Choice.On {
@@ -124,7 +123,7 @@ func leftWithout(model board.ModelRef, in switching, off map[board.ModelRef]bool
 	return joined(left, "or")
 }
 
-// anchor is a place on the models page, safe whatever the names hold.
+// anchor is a place on a page, safe whatever the names hold.
 func anchor(kind string, names ...string) string {
 	h := fnv.New64a()
 	for _, name := range names {
@@ -133,52 +132,25 @@ func anchor(kind string, names ...string) string {
 	return fmt.Sprintf("%s-%x", kind, h.Sum64())
 }
 
-// modelSections is where the Models page has each program's service, by
-// program and service.
-func (s *site) modelSections() (map[[2]string]string, error) {
-	catalogues, err := s.board.ProgramCatalogues()
-	if err != nil {
-		return nil, err
-	}
-	scorecards, err := s.board.ProgramScorecards()
-	if err != nil {
-		return nil, err
-	}
-	choices, err := s.board.ModelChoices()
-	if err != nil {
-		return nil, err
-	}
-	out := map[[2]string]string{}
-	add := func(program, source string) { out[[2]string{program, source}] = anchor("svc", program, source) }
-	for _, p := range catalogues {
-		for _, svc := range p.Services {
-			add(p.Actor, svc.Name)
-		}
-	}
-	for _, p := range scorecards {
-		for _, score := range p.Scores {
-			add(p.Actor, score.Source)
-		}
-	}
-	for program, chosen := range choices {
-		for ref := range chosen {
-			add(program, ref.Source)
-		}
-	}
-	return out, nil
-}
-
 // switchModel keeps the choice of the person signed in. The form says which
-// way the model is to be, so a second press changes nothing.
+// way the model is to be, so a second press changes nothing. The browser comes
+// back to the switch, with its card's whole list open; a refusal comes back to
+// the top of the page, where it is said.
 func (s *site) switchModel(w http.ResponseWriter, r *http.Request) {
-	if !s.formRead(w, r, "/models") {
+	if !s.formRead(w, r, "/services") {
 		return
 	}
+	program, source, model := r.PostFormValue("program"), r.PostFormValue("source"), r.PostFormValue("model")
 	on := r.PostFormValue("on")
+	var err error
 	if on != "true" && on != "false" {
-		s.done(w, r, "/models", &board.Error{Kind: board.Invalid, Msg: "Say whether the model is to be on or off."})
-		return
+		err = &board.Error{Kind: board.Invalid, Msg: "Say whether the model is to be on or off."}
+	} else {
+		err = s.board.SwitchModel(actor(r), program, source, model, on == "true")
 	}
-	s.done(w, r, "/models", s.board.SwitchModel(actor(r),
-		r.PostFormValue("program"), r.PostFormValue("source"), r.PostFormValue("model"), on == "true"))
+	back := "/services"
+	if err == nil {
+		back += "?open=" + anchor("svc", program, source) + "#" + anchor("m", program, source, model)
+	}
+	s.done(w, r, back, err)
 }
