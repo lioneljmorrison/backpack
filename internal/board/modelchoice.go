@@ -3,6 +3,7 @@ package board
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 // ModelRef names one service's model.
@@ -30,13 +31,21 @@ func (b *Board) SwitchModel(by, actor, source, model string, on bool) error {
 	if err := validateStaffText("model", model, scoreModelMax); err != nil {
 		return err
 	}
-	// Both reports are kept as JSON text, so they are searched for the text the
-	// name would be written as. A quote inside a value is always escaped, so
-	// none of these can match inside one.
-	quoted := func(v string) string {
-		text, _ := json.Marshal(v) // a string always encodes
-		return string(text)
+	// Both reports are kept as JSON text, so each is searched for the text the
+	// name would be written as: a field of an object, up to the comma that
+	// follows it. A quote inside a value is always escaped, so none of these
+	// can match inside one.
+	fields := func(object any) string {
+		text, _ := json.Marshal(object) // strings always encode
+		return strings.TrimSuffix(string(text), "}") + ","
 	}
+	scored := strings.TrimPrefix(fields(ModelRef{source, model}), "{")
+	service := fields(struct {
+		Name string `json:"name"`
+	}{source})
+	listed := fields(struct {
+		ID string `json:"id"`
+	}{model})
 	res, err := b.system.Query(`
 		OPTIONAL MATCH (s:ProgramScorecard {actor: $actor})
 		OPTIONAL MATCH (l:ProgramCatalogue {actor: $actor})
@@ -51,9 +60,7 @@ func (b *Board) SwitchModel(by, actor, source, model string, on bool) error {
 			c.at = CASE WHEN was = $on THEN c.at ELSE $at END
 		RETURN was IS NULL OR was <> $on AS changed`,
 		map[string]any{"actor": actor, "source": source, "model": model, "on": on, "by": by, "at": now(),
-			"scored":  `"source":` + quoted(source) + `,"model":` + quoted(model) + `,`,
-			"service": `{"name":` + quoted(source) + `,"state":`,
-			"listed":  `{"id":` + quoted(model) + `,`}, nil)
+			"scored": scored, "service": service, "listed": listed}, nil)
 	if err != nil {
 		return fmt.Errorf("switch %s from %s of %s: %w", model, source, actor, err)
 	}

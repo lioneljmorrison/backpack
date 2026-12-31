@@ -179,6 +179,36 @@ func TestOnlyAModelTheProgramReportedCanBeSwitched(t *testing.T) {
 	switchModel(t, b, "ann", "service-c", `<x> & "scored"`, false)
 }
 
+// Both reports are searched as JSON text, so a name the encoding escapes must
+// still match, whole, and a name that reads as another field must not.
+func TestASwitchMatchesAWholeNameWhateverItHolds(t *testing.T) {
+	b := newBoard(t)
+	const service = `s "q" \ <l> & co`
+	const listed, scored = `vendor\"listed" <a> & b`, `vendor\"scored" <a> & b`
+	list(t, b, "prog", catalogued(service, listed))
+	scorecard(t, b, "prog", service, scored)
+	refused := func(source, model string) {
+		t.Helper()
+		wantNotTaken(t, b.SwitchModel("ann", "prog", source, model, false), "has not reported")
+	}
+	for _, name := range []string{listed, scored} {
+		refused(service, strings.TrimSuffix(name, " & b"))   // the start of a name
+		refused(service, strings.TrimPrefix(name, "vendor")) // and the end of one
+		refused(strings.TrimSuffix(service, " & co"), name)
+		refused(strings.TrimPrefix(service, "s "), name)
+	}
+	refused(service, `x","model":"y`)
+	refused(`x","model":"y`, scored)
+	refused(service, scored+`","in_use":true`)
+	refused(service, listed+`","first_listed":"`)
+	refused(service+`","state":"listed`, listed)
+	if c := modelChoices(t, b); len(c) != 0 {
+		t.Fatalf("refusals stored %v", c)
+	}
+	switchModel(t, b, "ann", service, listed, false)
+	switchModel(t, b, "ann", service, scored, false)
+}
+
 func TestAModelOnlyOnTheScorecardCanBeSwitched(t *testing.T) {
 	b := newBoard(t)
 	scorecard(t, b, "prog", "service-c", "model-c")
