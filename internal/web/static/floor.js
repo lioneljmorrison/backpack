@@ -1381,6 +1381,7 @@ document.addEventListener("DOMContentLoaded", () => {
     asked.appendChild(document.createTextNode("asked by "));
     asked.appendChild(el("span", "asker", it.asked_by || ""));
     art.appendChild(asked);
+    if (it.behind) art.appendChild(el("strong", "waiting-behind", it.behind));
     const det = el("details", "waiting-question");
     det.appendChild(el("summary", "", cutLine(it.text, 160)));
     det.appendChild(el("p", "text", it.text == null ? "" : String(it.text)));
@@ -1393,9 +1394,12 @@ document.addEventListener("DOMContentLoaded", () => {
     return art;
   }
 
-  // renderWaiting shows the banner whole: the count, the first waiting
-  // story — the oldest ask, as the server ordered them — and the way to
-  // the desk. Nothing waiting hides it and empties it.
+  // The same number as waitingShown in floor.go.
+  const WAITING_SHOWN = 3;
+
+  // renderWaiting shows the banner whole: the count, the first few waiting
+  // stories, as the server ordered them, how many more there are, and the way
+  // to the desk. Nothing waiting hides it and empties it.
   function renderWaiting(items) {
     if (!waitBanner) return;
     if (!items || items.length === 0) {
@@ -1406,7 +1410,11 @@ document.addEventListener("DOMContentLoaded", () => {
     const deskLink = el("a", "waiting-desk", "Open your desk");
     deskLink.setAttribute("href", "/desk");
     waitBanner.hidden = false;
-    waitBanner.replaceChildren(waitingCountEl(items.length), waitingItemEl(items[0]), deskLink);
+    waitBanner.replaceChildren(waitingCountEl(items.length), ...items.slice(0, WAITING_SHOWN).map(waitingItemEl));
+    if (items.length > WAITING_SHOWN) {
+      waitBanner.appendChild(el("p", "waiting-more", "and " + (items.length - WAITING_SHOWN) + " more on your desk"));
+    }
+    waitBanner.appendChild(deskLink);
   }
 
   // pausedItemEl is one paused program as the page renders it: what is wrong

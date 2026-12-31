@@ -1403,6 +1403,25 @@ async function bannerScenario() {
   const answer = waitBanner.querySelector(".answer");
   check(answer && answer.attrs["href"] === "/desk#q-abc123", "the answer link is wrong: " + JSON.stringify(answer));
 
+  // Several wait: each is shown in the page's order with what waits behind
+  // it, up to three, and the rest are counted.
+  const many = (n) => waitingPage(JSON.stringify(Array.from({ length: n }, (_, i) =>
+    waitingItems({ story_id: "S-" + (i + 1), text: "Question " + (i + 1) + "?", behind: i === 0 ? "4 stories wait behind it" : "" }))));
+  const items = () => waitBanner.children.filter((c) => c.className === "waiting-item");
+  fetchHtml = many(5);
+  emit("change", { workspace: "demo", kind: "story", id: "S-1" });
+  await sleep(1100);
+  check(items().length === 3, "five waiting show " + items().length + " items, want 3");
+  check(textOf(items()[0]).includes("Question 1?") && textOf(items()[0]).includes("4 stories wait behind it"),
+    "the first item reads: " + textOf(items()[0]));
+  check(!textOf(items()[1]).includes("behind it"), "the second item reads: " + textOf(items()[1]));
+  check(textOf(waitBanner).includes("and 2 more on your desk"), "the banner does not count the rest: " + textOf(waitBanner));
+  fetchHtml = many(2);
+  emit("change", { workspace: "demo", kind: "story", id: "S-1" });
+  await sleep(1100);
+  check(items().length === 2, "two waiting show " + items().length + " items");
+  check(!textOf(waitBanner).includes("more on your desk"), "two waiting still count more: " + textOf(waitBanner));
+
   // The question answered in another tab: the next re-read clears it.
   fetchHtml = waitingPage("null");
   emit("change", { workspace: "demo", kind: "story", id: "S-1" });

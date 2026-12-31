@@ -369,12 +369,13 @@ it, says what is wrong and how to fix each problem, and offers **Try again**,
 which asks the program to check now. It goes when the program is working again.
 
 Between the header and the desks, a waiting banner appears while any story
-you can
-read holds an open question: it counts them, shows the first
-waiting story — its title, the agent that asked, the question in one
-readable line with the full text one click away, and its options — with
-an "Answer it" link to the question on the desk, and clears when the
-question is answered. The same re-reads that update the counts keep the
+you can read holds an open question. It counts them and shows up to three,
+the one with the most unfinished stories waiting behind it first ("4 stories
+wait behind it"), then the oldest. Each has its title, the agent that asked,
+the question in one readable line with the full text one click away, its
+options and an "Answer it" link to the question on the desk. Any more are
+counted and are on the desk. A story goes from the banner when its question is
+answered. The same re-reads that update the counts keep the
 banner current without a reload.
 
 Above the desks each running story has a panel. A program that says so on its

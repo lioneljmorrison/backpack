@@ -117,6 +117,9 @@ type Where struct {
 	// Queued is the stories marked to build that no one has taken, as
 	// queuedStories orders them. It is the floor's, not the answer's.
 	Queued []Story `json:"-"`
+	// Behind is how many open stories wait for each of Questions, directly or
+	// further down the line, by the question's story. It is the floor's too.
+	Behind map[string]int `json:"-"`
 
 	// several is true when the workspace has more than one repository, which
 	// is when the text says which repository each story is in.
@@ -191,7 +194,31 @@ func (b *Board) WhereFor(ws, repo string) (Where, error) {
 	}
 	w.Next = upNext(ss, w.Phase, repo)
 	w.Queued = queuedStories(ss, w.Phase)
+	w.Behind = behind(ss, w.Questions)
 	return w, nil
+}
+
+// behind counts the open stories of ss that wait for each of held, directly
+// or through others. One reached in several ways counts once.
+func behind(ss, held []Story) map[string]int {
+	blocks := make(map[string][]string, len(ss))
+	for _, s := range ss {
+		blocks[s.ID] = s.Blocks
+	}
+	out := make(map[string]int, len(held))
+	for _, h := range held {
+		seen := map[string]bool{h.ID: true}
+		for next := []string{h.ID}; len(next) > 0; next = next[1:] {
+			for _, id := range blocks[next[0]] {
+				if !seen[id] {
+					seen[id] = true
+					next = append(next, id)
+				}
+			}
+		}
+		out[h.ID] = len(seen) - 1
+	}
+	return out
 }
 
 // Text is "where are we" as a few lines for a session hook.

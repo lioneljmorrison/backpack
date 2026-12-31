@@ -61,33 +61,88 @@ func TestTheFloorBannerSaysWhatWaits(t *testing.T) {
 	}
 }
 
-// Several stories wait at once: the count names every one, the banner
-// carries the first, and the rest stay reachable on the desk — none is
-// silently hidden. The asked times share a second, so the first is the
-// story with the lower id, whatever order the board read them in.
-func TestTheFloorBannerCountsEveryWaitingStory(t *testing.T) {
+// Several stories wait at once: the banner names each, oldest ask first when
+// nothing waits behind any. The asked times share a second, so the first is
+// the story with the lower id, whatever order the board read them in.
+func TestTheFloorBannerShowsEveryWaitingStory(t *testing.T) {
 	h, b := floorSite(t)
 	first := heldStoryIn(t, b, "demo", "First")
 	second := heldStoryIn(t, b, "demo", "Second")
-	askIn(t, b, "demo", second, "Now what?", "Yes", "No")
 	askIn(t, b, "demo", first, "Which way?", "Left", "Right")
-	banner := bannerOf(t, get(h, "/", "bp_good").Body.String())
+	askIn(t, b, "demo", second, "Now what?", "Yes", "No")
+	banner := visibleBanner(t, get(h, "/", "bp_good").Body.String())
 	if !strings.Contains(banner, `<strong>2</strong>`) || !strings.Contains(banner, "stories waiting on you") {
 		t.Fatalf("the banner does not count both waiting stories; banner %s", banner)
 	}
-	if !strings.Contains(banner, "Which way?") {
-		t.Fatalf("the banner hides the first waiting story; banner %s", banner)
+	inOrder(t, banner, "Which way?", "Now what?")
+	if strings.Contains(banner, "behind it") || strings.Contains(banner, "more on your desk") {
+		t.Fatalf("the banner names work or questions that are not there; banner %s", banner)
 	}
-	// The banner's markup carries the whole waiting list as JSON for the
-	// live re-read — the count needs it — so the absence check reads the
-	// visible markup only, up to the payload: the second story must not be
-	// shown as an item, wherever the desk carries it alone.
-	visible := banner
-	if i := strings.Index(banner, "<script"); i >= 0 {
-		visible = banner[:i]
+}
+
+// The question holding up the most unfinished stories comes first, however
+// late it was asked and however far down the line the stories are.
+func TestTheFloorBannerPutsTheQuestionHoldingUpTheMostFirst(t *testing.T) {
+	h, b := floorSite(t)
+	add := func(title, after string) string {
+		id := must[board.Story](t)(b.AddStory("demo", "tester", board.NewStory{Title: title})).ID
+		if after != "" {
+			must[board.Story](t)(b.AddDependency("demo", "tester", id, after))
+		}
+		return id
 	}
-	if strings.Contains(visible, "Now what?") {
-		t.Fatalf("the banner shows a story the desk should carry alone; banner %s", banner)
+	tidy := heldStoryIn(t, b, "demo", "Tidy up")
+	small := heldStoryIn(t, b, "demo", "Small")
+	big := heldStoryIn(t, b, "demo", "Big")
+	add("After small", small)
+	two := add("Two", big)
+	three := add("Three", two)
+	four := add("Four", two)
+	// Reached two ways, it counts once.
+	must[board.Story](t)(b.AddDependency("demo", "tester", four, three))
+	dropped := add("Dropped", big)
+	must[board.Story](t)(b.SetStatus("demo", "tester", dropped, board.StatusChange{To: board.Closed, Reason: "not needed"}))
+	askIn(t, b, "demo", tidy, "Tidy now?", "Yes", "No")
+	askIn(t, b, "demo", small, "Small one?", "Yes", "No")
+	askIn(t, b, "demo", big, "Try again?", "Yes", "No")
+	banner := visibleBanner(t, get(h, "/", "bp_good").Body.String())
+	inOrder(t, banner, "3 stories wait behind it", "Try again?", "1 story waits behind it", "Small one?", "Tidy now?")
+	if n := strings.Count(banner, "behind it"); n != 2 {
+		t.Fatalf("%d stories say what waits behind them, want 2; banner %s", n, banner)
+	}
+}
+
+// Many questions keep the banner short: the first three, and how many more
+// the desk holds.
+func TestTheFloorBannerStaysShort(t *testing.T) {
+	h, b := floorSite(t)
+	for _, title := range []string{"One", "Two", "Three", "Four", "Five"} {
+		askIn(t, b, "demo", heldStoryIn(t, b, "demo", title), "About "+title+"?", "Yes", "No")
+	}
+	banner := visibleBanner(t, get(h, "/", "bp_good").Body.String())
+	inOrder(t, banner, `<strong>5</strong>`, "About One?", "About Two?", "About Three?", "and 2 more on your desk")
+	if strings.Contains(banner, "About Four?") {
+		t.Fatalf("the banner shows more than three; banner %s", banner)
+	}
+}
+
+// visibleBanner is the banner without its payload, which carries the whole
+// list for the live re-read.
+func visibleBanner(t *testing.T, page string) string {
+	t.Helper()
+	banner, _, _ := strings.Cut(bannerOf(t, page), "<script")
+	return banner
+}
+
+func inOrder(t *testing.T, s string, wants ...string) {
+	t.Helper()
+	rest := s
+	for _, want := range wants {
+		_, after, ok := strings.Cut(rest, want)
+		if !ok {
+			t.Fatalf("%q is missing or out of order; in %s", want, s)
+		}
+		rest = after
 	}
 }
 
