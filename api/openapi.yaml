@@ -119,6 +119,15 @@ paths:
         value silently winning; a value that fails to parse after its name is
         also blamed on that field. There is no read-back route: the readings
         are read board-side.
+
+        `adds`, optional, answers the requests to add a service that the job
+        list carries in `add_sources`. Sending it, even empty, says this
+        program can add services, and only then can a person ask it to; a list
+        without it says it cannot. Each answer is `added`, or `refused` with a
+        `reason`. It is taken in the same write as the list, so a refused
+        request takes no answer either. An unknown or already answered id is
+        ignored, so an answer may be repeated while its request is still
+        listed.
       requestBody:
         required: true
         content:
@@ -429,6 +438,13 @@ paths:
         place of the program's own value for that window, and the program's own
         where the list names none. Confirm it, or refuse it, in `limits` on the
         source in `PUT /v1/programs/sources`.
+        `add_sources` is the complete list of the services a person has asked
+        this program to add and it has not answered for, oldest first, then by
+        id. It is always present, empty when nothing waits, which tells the
+        program this server understands adds; it is the same in every
+        workspace's list, and a change is sent at once. It never carries a key.
+        Answer each in `adds` on `PUT /v1/programs/sources`; a request leaves
+        the list once answered or cancelled.
 
         **The list is the state, not an event.** Never act on "a job arrived":
         read the list, and take a story with
@@ -489,7 +505,7 @@ paths:
             text/event-stream:
               schema:
                 $ref: "#/components/schemas/JobList"
-              example: { build: [{ story: S-12, repo: backpack }], taken: [S-9], review: [{ story: S-4 }], source_limits: [{ source: claude, window: week, stop: 85 }], instructions: [{ story: S-9, id: 9f2a1c, kind: nudge, text: wrap up, by: Jev, at: '2026-12-16T10:00:00Z' }], chat: [{ seq: 7, conversation: [{ seq: 7, actor: Jev, text: what is next, at: '2026-12-16T10:00:00Z', answered: false }] }] }
+              example: { build: [{ story: S-12, repo: backpack }], taken: [S-9], review: [{ story: S-4 }], source_limits: [{ source: claude, window: week, stop: 85 }], add_sources: [{ id: 9f2a1c4b7d0e8a31, name: acme, url: 'https://api.example.com/v1', type: openai, models: [large-1], free: false, emergency: true }], instructions: [{ story: S-9, id: 9f2a1c, kind: nudge, text: wrap up, by: Jev, at: '2026-12-16T10:00:00Z' }], chat: [{ seq: 7, conversation: [{ seq: 7, actor: Jev, text: what is next, at: '2026-12-16T10:00:00Z', answered: false }] }] }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -2603,7 +2619,7 @@ components:
     JobList:
       type: object
       description: A program's build jobs, held stories, stories in review, the instructions on its held stories, and the chat questions waiting for it. Each list is always present, with an empty array when it has no entries.
-      required: [build, taken, review, instructions, chat, source_limits]
+      required: [build, taken, review, instructions, chat, source_limits, add_sources]
       properties:
         build:
           type: array
@@ -2655,6 +2671,10 @@ components:
               source: { type: string, description: "The source's name, as the program sent it" }
               window: { type: string, description: "The window's name, as the program sent it" }
               stop: { type: integer, minimum: 1, maximum: 100, example: 85 }
+        add_sources:
+          type: array
+          description: "Every service a person has asked this program to add and it has not answered for, oldest first, then by id. Always present, empty when nothing waits"
+          items: { $ref: "#/components/schemas/SourceAdd" }
         chat:
           type: array
           description: >-
@@ -3280,6 +3300,52 @@ components:
             The program's sources, each with a unique name; an empty array
             clears the list while the program stays listed.
           items: { $ref: "#/components/schemas/Source" }
+        adds:
+          type: array
+          description: >-
+            The program's answers to the requests in its job list's
+            `add_sources`, each id once. Left out by a program that cannot add
+            services; sent, even empty, by one that can.
+          items: { $ref: "#/components/schemas/AddAnswer" }
+    SourceAdd:
+      type: object
+      required: [id, name, url, type, models, free, emergency]
+      description: A service a person asks a program to add. It never carries a key.
+      properties:
+        id: { type: string, maxLength: 40, description: "Names this request; send it back in `adds`", example: 9f2a1c4b7d0e8a31 }
+        name: { type: string, maxLength: 30, pattern: '^[a-z][a-z0-9]*(-[a-z0-9]+)*$', example: acme }
+        url:
+          type: string
+          maxLength: 200
+          description: "An http or https address with no user name, query, fragment or spaces, and no trailing slash"
+          example: https://api.example.com/v1
+        type: { type: string, enum: [openai, anthropic], description: "Which API style the service speaks" }
+        models:
+          type: array
+          description: The service's own model ids
+          minItems: 1
+          maxItems: 20
+          items: { type: string, maxLength: 150, pattern: '^[A-Za-z0-9][A-Za-z0-9._:/-]*$' }
+        free: { type: boolean, description: Whether using the service costs nothing }
+        emergency: { type: boolean, description: Whether the service is kept for emergencies }
+    AddAnswer:
+      type: object
+      required: [id, state]
+      additionalProperties: false
+      description: A program's answer to one request to add a service.
+      properties:
+        id: { type: string, minLength: 1, maxLength: 40, pattern: '^[^\r\n]+$', description: "The request's id", example: 9f2a1c4b7d0e8a31 }
+        state: { type: string, enum: [added, refused] }
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 300
+          pattern: '^[^\r\n]*$'
+          description: >-
+            Why the request was refused, in one line of plain text. Required
+            with refused and refused (400) with added. The known secret shapes
+            are cut from it before it is kept.
+          example: there is already a service called acme
     Source:
       type: object
       required: [name, state, reason, free, agents, windows]

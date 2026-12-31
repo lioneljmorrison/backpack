@@ -200,7 +200,13 @@ func (b *Board) OnSources(f func(actor string, sources []Source)) { b.onSources 
 // Set it before the board is shared, and never call back into the board.
 func (b *Board) OnRefusal(f func(actor string, s Source)) { b.onRefusal = f }
 
-// SetSources replaces an actor's whole list of readings in one query. An
+// SetSources is SetProgramSources for a program that says nothing of adding
+// services.
+func (b *Board) SetSources(actor string, sources []Source) error {
+	return b.SetProgramSources(actor, sources, nil)
+}
+
+// SetProgramSources replaces an actor's whole list of readings in one query. An
 // empty list gets its own node too, so the program is still listed after the
 // write. The time read is the board's clock at receipt, never what the
 // request carried. A refused source's reason has the known secret shapes cut
@@ -210,7 +216,20 @@ func (b *Board) OnRefusal(f func(actor string, s Source)) { b.onRefusal = f }
 // A person's request to try a source again is settled here, in the same
 // query: it stays only while the list has the source refused and does not
 // send the request's id back as the source's Tried.
-func (b *Board) SetSources(actor string, sources []Source) error {
+//
+// Adds is the program's answers to requests to add a service; nil means it
+// does not speak of them, so no request can be made to it. The same query
+// keeps that and settles the waiting requests answered. A refusal's reason has
+// the known secret shapes cut; an unknown or settled id is ignored.
+func (b *Board) SetProgramSources(actor string, sources []Source, adds []AddAnswer) error {
+	if err := checkAnswers(adds); err != nil {
+		return err
+	}
+	ids, states, reasons := []string{}, []string{}, []string{}
+	for _, a := range adds {
+		ids, states = append(ids, a.ID), append(states, a.State)
+		reasons = append(reasons, cutSecretShapes(a.Reason, b.telegramToken))
+	}
 	sources = slices.Clone(sources) // the caller's list is left as it is
 	for i := range sources {
 		if sources[i].Refused {
@@ -235,9 +254,15 @@ func (b *Board) SetSources(actor string, sources []Source) error {
 		MERGE (p:ProgramSources {actor: $actor})
 		WITH p, coalesce(p.sources, '[]') AS before, coalesce(p.tries, []) AS tries
 		SET p.sources = $sources, p.read_at = $read_at, p.refused = $refused,
-			p.tries = [t IN tries WHERE substring(t, $at) IN $refused AND NOT t IN $tried]
-		RETURN before, tries`,
-		map[string]any{"actor": actor, "sources": text, "read_at": now(), "refused": refused, "tried": tried, "at": tryAt}, nil)
+			p.tries = [t IN tries WHERE substring(t, $at) IN $refused AND NOT t IN $tried],
+			p.takes_adds = $takes_adds
+		WITH before, tries
+		OPTIONAL MATCH (a:ServiceAdd {actor: $actor}) WHERE a.state = 'waiting' AND a.id IN $ids
+		SET a.state = head([i IN range(0, size($ids) - 1) WHERE $ids[i] = a.id | $states[i]]),
+			a.reason = head([i IN range(0, size($ids) - 1) WHERE $ids[i] = a.id | $reasons[i]])
+		RETURN before, tries, count(a) AS answered`,
+		map[string]any{"actor": actor, "sources": text, "read_at": now(), "refused": refused, "tried": tried, "at": tryAt,
+			"takes_adds": adds != nil, "ids": ids, "states": states, "reasons": reasons}, nil)
 	if err != nil {
 		return fmt.Errorf("set sources for %s: %w", actor, err)
 	}
@@ -252,7 +277,7 @@ func (b *Board) SetSources(actor string, sources []Source) error {
 			}
 		}
 		b.announceRefusals(actor, str(res.Record(), "before"), sources, answered)
-		if settled {
+		if settled || num(res.Record(), "answered") > 0 {
 			b.announcePause(actor) // the program's job stream drops the request
 		}
 	}
