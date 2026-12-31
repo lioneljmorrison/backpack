@@ -628,7 +628,7 @@ func TestAProgramStartedAgainIsNotAFailedAttempt(t *testing.T) {
 	id := heldStoryIn(t, f.b, "demo", "Export a board")
 	f.post(t, id, append(checking[:len(checking):len(checking)], building...)...)
 	p := panel(t, f.page(t, "/", id, time.Minute), id)
-	says(t, "the panel", p, "Building the change, second attempt, 1 min", "prog started again during this step.", "Nothing needs you",
+	says(t, "the panel", p, "Building the change, second attempt, 1 min", "The engine started again during this step.", "Nothing needs you",
 		"Building the change, first attempt Builder", "No end reported",
 		"Failed: the answer could not be used (not JSON). Trying another model.")
 	neverSays(t, "the panel", p, "so another model is trying")
@@ -638,6 +638,6 @@ func TestAProgramStartedAgainIsNotAFailedAttempt(t *testing.T) {
 	f.post(t, id, append(checking[:len(checking):len(checking)], "checker|stage|tests Checking the tests, try 1",
 		"checker|step|codex is running the check_tests job on gpt-6.2-sol")...)
 	p = panel(t, f.page(t, "/", id, time.Minute), id)
-	says(t, "the panel", p, "prog started again during this step.", "Failed: the answer could not be used (not JSON). Trying another model.")
+	says(t, "the panel", p, "The engine started again during this step.", "Failed: the answer could not be used (not JSON). Trying another model.")
 	neverSays(t, "the panel", p, "so another model is trying")
 }

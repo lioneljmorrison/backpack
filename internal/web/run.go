@@ -261,7 +261,7 @@ func buildRun(in runInput) (runView, time.Time) {
 				parts = append(parts, which+" failed, so another model is trying.")
 			case before.Outcome == board.AttemptUnreported:
 				// The job's start was sent again with no end between.
-				parts = append(parts, in.actor+" started again during this step.")
+				parts = append(parts, "The engine started again during this step.")
 			}
 		}
 		if n := progressNote(last.Note); n != "" {
