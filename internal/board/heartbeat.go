@@ -25,11 +25,13 @@ type Heartbeat struct {
 	// worked (see PieceWords), empty when it said none.
 	Piece string `json:"piece,omitempty"`
 	// Ended is true while the agent's last line is a result or a failure
-	// (see EndsJob), and Failed when that job's end was a failure. Job is
+	// (see EndsJob), Failed when that job's end was a failure and Refused
+	// when it turned the tests down. Job is
 	// what the job is, in plain words; JobStart is when it began, empty
 	// when the board cannot know; JobEnd is when it ended.
 	Ended    bool   `json:"ended,omitempty"`
 	Failed   bool   `json:"failed,omitempty"`
+	Refused  bool   `json:"refused,omitempty"`
 	Job      string `json:"job,omitempty"`
 	JobStart string `json:"job_start,omitempty"`
 	JobEnd   string `json:"job_end,omitempty"`
@@ -129,7 +131,7 @@ func (h *Heartbeat) follow(id string, l WorkLine, heard bool, at string) (began 
 		h.Story, h.Stage, h.Try, h.Piece = id, "", 0, ""
 	}
 	if began = newStory || (!ends && (h.Ended || newStage)); began {
-		h.Ended, h.Failed, h.Job, h.JobStart, h.JobEnd = false, false, "", "", ""
+		h.Ended, h.Failed, h.Refused, h.Job, h.JobStart, h.JobEnd = false, false, false, "", "", ""
 		begins := l.Kind == "step" && runningStep.MatchString(l.Text)
 		if (heard || newStage || begins) && !ends {
 			h.JobStart = at
@@ -153,7 +155,10 @@ func (h *Heartbeat) follow(id string, l WorkLine, heard bool, at string) (began 
 		if !h.Ended {
 			h.Ended, h.JobEnd = true, at
 		}
-		h.Failed = h.Failed || l.Kind == "failure"
+		// A stage failing after a refusal is not the check failing.
+		h.Failed = h.Failed || l.Kind == "failure" && !(h.Refused && tryFailed.MatchString(l.Text))
+		_, refused := refusal(l)
+		h.Refused = h.Refused || refused
 	}
 	return began
 }

@@ -14,6 +14,8 @@ const (
 	AttemptDone    = "done"    // it ended with a result
 	AttemptFailed  = "failed"  // it ended with a failure
 	AttemptStopped = "stopped" // it was stopped part-way, not by a fault
+	// AttemptRefused is a check that did its job and turned the tests down.
+	AttemptRefused = "refused"
 	// AttemptUnreported is one that later work took over from without an end.
 	AttemptUnreported = "unreported"
 )
@@ -28,9 +30,9 @@ type Attempt struct {
 	// is empty when the history cannot tell.
 	Start, End string
 	Outcome    string
-	Reason     string // why it failed, in the program's words
+	Reason     string // why it failed or refused, in the program's words
 	// Nth counts the goes at this job, or at this piece of it, since one last
-	// succeeded, from 1.
+	// ended well (done or refused), from 1.
 	Nth int
 	// Pieces is the pieces as they stood when it began, nil when the lines
 	// named none.
@@ -131,6 +133,9 @@ func (b *Board) Run(ws, id string) (RunHistory, error) {
 // tests in 17 min with m" or "Checking the tests failed after 20 s with m".
 func jobSaid(text string) string {
 	low := wordsNow(strings.ToLower(text))
+	if strings.HasPrefix(low, "refused the tests in ") {
+		return "checking the tests"
+	}
 	for job, done := range jobsDone {
 		done = strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(done, " for"), " in"), " on")
 		if strings.HasPrefix(low, done+" in ") || strings.HasPrefix(low, job+" failed after ") ||
@@ -285,7 +290,7 @@ func WalkRun(lines []WorkLine, complete bool) RunHistory {
 				rows = append(rows, stageFailure(l, st, beat.Stage, stageAt[k]))
 			}
 			continue
-		} else if st != nil && !sent && a == rows[len(rows)-1] && a.Outcome == AttemptDone &&
+		} else if st != nil && !sent && a == rows[len(rows)-1] && a.endedWell() &&
 			a.Job != stageJobs[st.stage] && l.Kind == "failure" &&
 			(tryFailed.MatchString(l.Text) || closingLine.MatchString(l.Text)) {
 			// The job ended well and the stage then failed: each is said.
@@ -356,8 +361,14 @@ func othersAtWork(current map[heartbeatKey]*Attempt, k heartbeatKey) bool {
 	return false
 }
 
+// endedWell says whether the agent finished its job: a refusal is a finished
+// check.
+func (a Attempt) endedWell() bool {
+	return a.Outcome == AttemptDone || a.Outcome == AttemptRefused
+}
+
 // end puts an end line on the attempt. A later end keeps the first end's time
-// and a failure already remembered.
+// and a failure or refusal already remembered.
 func (a *Attempt) end(l WorkLine, at string, closing bool) {
 	a.End = at
 	if m := endedWith.FindStringSubmatch(l.Text); m != nil {
@@ -366,6 +377,7 @@ func (a *Attempt) end(l WorkLine, at string, closing bool) {
 	if !closing {
 		a.work = true
 	}
+	why, refused := refusal(l)
 	switch {
 	case l.Kind == "failure":
 		reason := l.Text
@@ -378,6 +390,9 @@ func (a *Attempt) end(l WorkLine, at string, closing bool) {
 		}
 		a.Outcome = AttemptFailed
 	case a.Outcome == AttemptFailed:
+	case refused:
+		a.Outcome, a.Reason = AttemptRefused, why
+	case a.Outcome == AttemptRefused:
 	case stoppedLine.MatchString(l.Text):
 		a.Outcome = AttemptStopped
 	case a.Outcome != AttemptStopped:
@@ -410,7 +425,7 @@ func attemptsShown(rows []*Attempt) []Attempt {
 			a.Nth = 1
 			for j := len(out) - 1; j >= 0; j-- {
 				if out[j].SamePiece(*a) && out[j].Outcome != AttemptStopped {
-					if out[j].Outcome != AttemptDone {
+					if !out[j].endedWell() {
 						a.Nth = out[j].Nth + 1
 					}
 					break

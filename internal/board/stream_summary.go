@@ -91,6 +91,8 @@ func buildStreamSummary(data []byte, appended int, recordOK bool) string {
 		switch a.Outcome {
 		case AttemptDone:
 			ending = "done in "
+		case AttemptRefused:
+			ending = "refused in "
 		case AttemptFailed:
 			ending = "failed after "
 		case AttemptStopped:

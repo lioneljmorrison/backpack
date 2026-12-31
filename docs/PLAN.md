@@ -975,9 +975,14 @@ and ends. A stage that opens and closes is an attempt, unless other agents'
 work in between was what it did (the plan's stage round the check of the
 tests): then only that work is listed. A still-working line from an agent whose job has
 ended, while another agent is at work, is the program's beat for that stage and
-starts no attempt. A job that ended well and was then followed by its stage
-failing stays done, and the failure is a row of its own under the agent that
-opened the stage. A try that only sends a task already written and checked is
+starts no attempt. A check that turns the tests down ends with a result,
+"Refused the tests in 2 min with M: why" (2026-12-31, S-237): its row says
+"Checked the tests" and "Refused: why" (only "Refused" with no reason) in the
+warning colour, the desk says "refused the tests" and the finished summary
+"refused". The agent did its job, so it is not a failure: nothing asks for the
+person, and it ends a count of goes as a success does. A job that ended well,
+or refused, and was then followed by its stage failing keeps its outcome, and
+the failure is a row of its own under the agent that opened the stage. A try that only sends a task already written and checked is
 named "Sending the task to the builder" ("Sent" once over), on its row, the
 status line, the desk and the finished summary, as is a send that fails after a
 check that passed; any other planning failure keeps its name. It is
@@ -987,7 +992,7 @@ is no job; writing the tests again takes it back to Plan. Any other step said
 while the send is open, such as why it is being sent again, is part of that one
 attempt and is the note under the status. A go is numbered (second attempt, and
 so on) only when the one before it at the same job, or the same piece, did not
-succeed; goes that only stopped (every service paused or full) used no try and
+end well; goes that only stopped (every service paused or full) used no try and
 are passed over. A model reading a builder's claim that the tests cannot be
 passed is a row of its own, "Checking the builder's claim", under whoever does
 it, with the bar still on Build. When the lines name pieces (S-184), the step they are on has a

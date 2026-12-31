@@ -573,6 +573,9 @@ func lastJobText(st board.AgentState, on bool) string {
 		return ""
 	}
 	text := "Last: " + board.JobDone(st.Job) + " " + st.Story
+	if st.Refused {
+		text = "Last: refused the tests for " + st.Story
+	}
 	if st.Failed {
 		job := st.Job
 		if job == "" {

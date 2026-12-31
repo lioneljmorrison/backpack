@@ -217,7 +217,7 @@ paste a token from `make token ACTOR=<your name>`. The browser keeps it until
 you sign out or the token is revoked. The home page is the floor. At the top,
 each story being worked has one panel: what the run is doing now and for how
 long, whether it needs you, one progress bar and every attempt below it,
-newest first, with its model and why it failed. A question is answered from
+newest first, with its model and why it failed or was refused. A question is answered from
 the panel. A run that waits says what for and, when known, until when or when
 it tries again, and is not called quiet. The same panel is on the story's
 page, and both update as the run goes. A sentence over them says how many runs

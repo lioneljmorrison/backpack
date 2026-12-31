@@ -11,6 +11,21 @@ import (
 // the floor's desks, its count and its alarms read.
 func EndsJob(kind string) bool { return kind == "result" || kind == "failure" }
 
+// refusedLine is the result of a check that turned the tests down, with why
+// when it says. A model's name may hold a colon, so the reason starts at the
+// first colon followed by a space.
+var refusedLine = regexp.MustCompile(`^Refused the tests in \d+ (?:s|min) with \S+?(?:: (?s:(.*)))?$`)
+
+// refusal is why a line turned the tests down, empty when it gave no reason;
+// false for any other line. The check did its job: this is not a failure.
+func refusal(l WorkLine) (reason string, ok bool) {
+	m := refusedLine.FindStringSubmatch(l.Text)
+	if l.Kind != "result" || m == nil {
+		return "", false
+	}
+	return strings.TrimSpace(m[1]), true
+}
+
 // stageJobs is what an agent does on each stage, in plain words.
 var stageJobs = map[string]string{
 	"plan":   "planning the story",
