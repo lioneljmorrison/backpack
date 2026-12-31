@@ -19,12 +19,6 @@
 {{- if .Jobs}}
 <p class="muted score-sent">{{.Actor}} · sent <time datetime="{{.SentAt}}">{{when .SentAt}}</time>{{with .SentAgo}} · {{.}}{{end}}</p>
 {{- end}}
-{{- if .Services}}
-<h2>{{if .Listed}}Models on offer{{else}}Turn models on or off{{end}}</h2>
-<p class="muted">Once the engine confirms a model is off, it is not used for any job. Work already running finishes.</p>
-<p class="muted offer-from">{{.Actor}}</p>
-{{range .Services}}{{template "offer" .}}{{end}}
-{{- end}}
 {{else}}
 <p class="muted">No program has sent its scorecard yet.</p>
 {{end}}
@@ -49,50 +43,3 @@
 {{end}}
 
 {{define "score-away"}}<span class="score-away"><span class="tag{{with .AwayTone}} {{.}}{{end}}">{{.Away}}</span>{{with .AwayReason}} <span class="muted">{{.}}</span>{{end}}</span>{{end}}
-
-{{define "offer"}}
-<section class="offer" id="{{.Anchor}}">
-  <h3>{{.Name}}</h3>
-  {{if .CheckedAt}}<p class="muted">Last {{if eq .State "failed"}}asked{{else}}checked{{end}} <time datetime="{{.CheckedAt}}">{{when .CheckedAt}}</time>{{with .CheckedAgo}} · {{.}}{{end}}</p>{{end}}
-  {{if .Listless}}
-  <p class="muted">No list of its models has been sent{{if .Scored}}: these are the ones on its scorecard{{end}}.</p>
-  {{else if eq .State "failed"}}
-  <p><span class="tag warn">Couldn't be asked</span> {{.Reason}}</p>
-  <p class="muted">{{if .Models}}This is the list from when it last answered.{{else}}There is no list from it yet.{{end}}</p>
-  {{else if eq .State "no_list"}}
-  <p class="muted">It has no list to give: its models are typed in by hand.</p>
-  {{else if not .Models}}
-  <p class="muted">It lists no models.</p>
-  {{end}}
-  {{with .Shown}}<ul class="offer-list">{{range .}}{{template "offer-row" .}}{{end}}</ul>{{end}}
-  {{with .Unused}}
-  <details>
-    <summary class="muted">Not used ({{len .}})</summary>
-    <ul class="offer-list">{{range .}}{{template "offer-row" .}}{{end}}</ul>
-  </details>
-  {{end}}
-</section>
-{{end}}
-
-{{define "offer-row"}}<li class="offer-row"><span class="offer-id">{{.ID}}</span>{{if .Mark}} <span class="tag{{with .Tone}} {{.}}{{end}}">{{.Mark}}</span>{{end}}{{template "model-switch" .Switch}}</li>{{end}}
-
-{{define "model-switch"}}
-<form class="model-switch" id="{{.Anchor}}" method="post" action="/models/switch#{{.Anchor}}">
-  <input type="hidden" name="program" value="{{.Program}}">
-  <input type="hidden" name="source" value="{{.Source}}">
-  <input type="hidden" name="model" value="{{.Model}}">
-  <input type="hidden" name="on" value="{{not .On}}">
-  <button type="submit" role="switch" aria-checked="{{.On}}" aria-label="Use {{.Model}} from {{.Source}}"{{if or .Choice .Gone .Leaves .Elsewhere}} aria-describedby="{{.Anchor}}-note"{{end}}{{if .Asked}} class="asked"{{end}}><span class="switch-track" aria-hidden="true"></span><span class="switch-word">{{.Word}}</span></button>
-</form>
-{{- if or .Choice .Gone .Leaves .Elsewhere}}
-<span class="model-notes" id="{{.Anchor}}-note">
-  {{- with .Choice}}
-  {{- if $.Asked}}<span class="model-note">Asked the engine to turn this {{if .On}}on{{else}}off{{end}} (by {{.By}}, <time datetime="{{.At}}">{{when .At}}</time>).{{if not $.Connected}} It will be sent when it connects.{{end}}</span>
-  {{- else}}<span class="model-note">Turned {{if .On}}on{{else}}off{{end}} by {{.By}} on <time datetime="{{.At}}">{{when .At}}</time>.</span>{{end}}
-  {{- end}}
-  {{- with .Gone}}<span class="model-note">Gone: {{.}}.</span>{{end}}
-  {{- with .Elsewhere}}<span class="model-note">Also on at {{.}}.</span>{{end}}
-  {{- with .Leaves}}<span class="model-note model-warning">Turning this off leaves no model for {{.}}.</span>{{end -}}
-</span>
-{{- end}}
-{{- end}}

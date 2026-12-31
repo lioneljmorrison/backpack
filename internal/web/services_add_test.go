@@ -54,9 +54,22 @@ func requests(t *testing.T, b *board.Board, program string) []board.ServiceAdd {
 func TestNoProgramThatCanAddServicesMeansNoForm(t *testing.T) {
 	h, b, _, _ := payrollSite(t)
 	none := []string{addAction, "Add a service", "services.js"}
+	const cannot = "No engine here can take a new service yet."
 	wantNone(t, servicesBody(h), none...)
+	wantAll(t, servicesBody(h), cannot)
 	setSources(t, b.SetSources("prog", []board.Source{claude(false)}))
 	wantNone(t, servicesBody(h), none...)
+	wantAll(t, servicesBody(h), cannot)
+}
+
+// The button is at the top, with the requests beside it, above every card.
+func TestAddAServiceIsAboveTheCards(t *testing.T) {
+	h, b, _, _ := payrollSite(t)
+	setSources(t, b.SetProgramSources("prog", []board.Source{claude(false)}, []board.AddAnswer{}))
+	wantRedirect(t, sendAdd(h, filled("prog")), addBack)
+	page := servicesBody(h)
+	wantOrder(t, page, "<summary>Add a service</summary>", "Asked prog to add", "<article")
+	wantNone(t, page, "No engine here can take")
 }
 
 func TestOneProgramIsNamedAndNotChosen(t *testing.T) {

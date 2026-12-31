@@ -348,11 +348,13 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
 }
 .pay-card p { margin: 0.25rem 0; }
 .pay-card button { min-height: 44px; }
-.pay-card form, .pay-card .refused-asked, .pay-card .pause-state, .pay-card .pause-warning { margin-top: 0.6rem; }
+.pay-card form:not(.model-switch), .pay-card .refused-asked, .pay-card .pause-state, .pay-card .pause-warning { margin-top: 0.6rem; }
 .pay-card .pause-warning, .pay-card .remove-note { color: var(--warn); }
 .pay-card .remove-note { margin-top: 0.6rem; }
 .pay-card .remove-note + .pause-warning { margin-top: 0; }
-.service-choose { display: flex; flex-wrap: wrap; gap: 0 0.5rem; }
+/* Pause or Start and Remove, at the right of the card's head. */
+.service-choose { display: flex; flex-wrap: wrap; gap: 0 0.5rem; margin-left: auto; }
+.pay-card .service-choose form { margin: 0; }
 .pay-head { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 .pay-windows { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
 .pay-window { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
@@ -386,9 +388,13 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
 .removed-service { border-top: 1px solid var(--line); padding: 0.5rem 0; }
 .removed-service p { margin: 0 0 0.25rem; }
 .removed-service button { min-height: 44px; margin-top: 0.35rem; }
-/* Adding a service, under the cards: a line in a card's box for each request
-   still waiting or refused, then the folded form. */
-.add-lines { list-style: none; margin: 0 0 0.75rem; padding: 0; }
+/* Adding a service, at the top: the button beside the heading, the form it
+   opens across the page, and a line for each request still waiting or
+   refused. */
+.services-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1rem; max-width: 48rem; margin-bottom: 0.75rem; }
+.services-top h1 { margin: 0; }
+.services-top .no-add { margin: 0; }
+.add-lines { flex-basis: 100%; list-style: none; margin: 0.75rem 0 0; padding: 0; }
 .add-line {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -399,7 +405,10 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
 .add-lines, .add-service { max-width: 48rem; overflow-wrap: anywhere; }
 .add-line p { margin: 0.25rem 0; }
 .add-line button { min-height: 44px; margin-top: 0.35rem; }
-.add-service summary { cursor: pointer; min-height: 44px; line-height: 44px; }
+.add-service[open] { flex-basis: 100%; }
+.add-service summary { cursor: pointer; width: fit-content; min-height: 44px; line-height: 44px; margin-left: auto; padding: 0 1rem; list-style: none; border-radius: var(--radius); background: var(--accent); color: var(--accent-text); }
+.add-service summary::-webkit-details-marker { display: none; }
+.add-service[open] summary { margin-bottom: 0.75rem; }
 .add-service .panel { margin-top: 0; padding-top: 0.75rem; }
 .add-service .panel p { margin: 0; }
 .add-service input:not([type="radio"], [type="checkbox"]), .add-service select, .add-service button { min-height: 44px; }
@@ -1010,17 +1019,21 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
 .score-job details { margin-top: 0.5rem; }
 .score-job summary { cursor: pointer; padding: 0.25rem 0; }
 .score-sent { overflow-wrap: anywhere; }
-.offer { margin: 0 0 1.5rem; }
-.offer h3, .offer p, .offer-from { overflow-wrap: anywhere; }
-.offer h3 { margin: 0 0 0.25rem; }
-.offer p { margin: 0 0 0.5rem; }
 .offer-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .offer-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1rem; padding: 0.4rem 0.9rem; }
 .offer-row + .offer-row { border-top: 1px solid var(--line); }
 .offer-id { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
 .offer-row .tag { white-space: nowrap; }
-.offer details { margin-top: 0.5rem; }
-.offer summary { cursor: pointer; padding: 0.25rem 0; }
+/* A service's models, under the rest of its card (S-245): one line each. */
+.card-models { border-top: 1px solid var(--line); margin-top: 0.75rem; padding-top: 0.5rem; }
+p.card-models { padding-top: 0.75rem; }
+.card-models .offer-list { border: 0; background: none; }
+.card-models .offer-row, .pay-card > .offer-list .offer-row { padding: 0; border-top: 1px solid var(--line); }
+.card-models .offer-row .model-note { padding-bottom: 0.35rem; }
+.pay-card > .offer-list { border: 0; background: none; }
+.more-models summary { cursor: pointer; min-height: 44px; line-height: 44px; border-top: 1px solid var(--line); color: var(--accent); }
+/* A press comes back to its switch: leave some of the card above it. */
+.model-switch { scroll-margin-top: 8rem; }
 /* A model's switch (S-243): a button, so a press sends the form with no
    script. The words are one width, so the switches line up. What is said of
    the model takes lines of its own under its name. */
@@ -1037,7 +1050,6 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
 .model-notes { flex-basis: 100%; min-width: 0; font-size: 0.9rem; color: var(--muted); overflow-wrap: anywhere; }
 .model-note { display: block; padding-bottom: 0.25rem; }
 .model-warning { color: var(--warn); }
-.service-models { overflow-wrap: anywhere; }
 /* On a phone the word goes under its track, to leave the name its room. */
 @media (max-width: 640px) {
   .offer-row { column-gap: 0.6rem; }

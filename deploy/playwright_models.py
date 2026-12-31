@@ -24,23 +24,26 @@ you" or "Not reachable" and its reason, "Allowance used up", or "Closed" and
 any reason, on a line of their own. A "Needs you" line is a link to the
 Services page, where Try again now is (deploy/playwright_services.py).
 
-Then each service's whole list of models: a section a service, with when it
-was checked, the models in use and new marked in their colours, the unused ones
-folded away until opened, a service that couldn't be asked with its reason and
-last list, and one with no list saying its models are typed in. It is painted
-on its own and under a scorecard.
+Then, on the Services page, each service's whole list of models on its card
+(S-245): how many are on and when it was checked, those on first, those past
+twelve folded away until opened, the new ones marked, a service that couldn't
+be asked with its reason and last list, and one with no list saying its models
+are typed in. It is painted with no scorecard and with one, and the Models page
+has no switches.
 
-Last, the switches (S-243): on and off painted beside each name, the warning
+Last, the switches on those cards (S-243): on and off painted beside each name, the warning
 for a job's last model, and each switch really pressed, by mouse, by keyboard
 and with scripts off: asked with no engine, sent when one holds the job stream
 open (in a workspace the run makes, "switched"), still asked of an engine that
 ignores it, confirmed by its report, gone from its list, sold by two services,
-and with only a scorecard. Choices cannot be cleared, so these run after both
+with only a scorecard, a choice for a service no longer reported, and a press
+far down a long list. Choices cannot be cleared, so these run after both
 widths, under names of their own. SHOTS, when set, gets the screenshots.
 """
 import http.client
 import json
 import os
+import re
 import socket
 import sys
 import threading
@@ -407,6 +410,12 @@ def shot(page, name):
         page.screenshot(path=os.path.join(SHOTS, name + ".png"), full_page=True)
 
 
+def view_shot(page, name):
+    """What is on screen, where the whole page would not show where the person is."""
+    if SHOTS:
+        page.screenshot(path=os.path.join(SHOTS, name + ".png"))
+
+
 def no_sideways_scroll(page, what):
     over = page.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
     if over > 0:
@@ -507,12 +516,12 @@ def catalogue():
     ]
 
 
-# Each service's section as painted.
-OFFER_JS = """() => [...document.querySelectorAll('.offer')].map(s => {
+# Each service's card and its models as painted.
+CARDS_JS = """() => [...document.querySelectorAll('.pay-card')].filter(c => c.querySelector('.card-models')).map(c => {
     const box = e => { const b = e.getBoundingClientRect();
         return {x: b.left, y: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height}; };
-    const d = s.querySelector('details'), tag = s.querySelector('.tag.warn');
-    const rows = [...s.querySelectorAll('.offer-row')].filter(r => r.checkVisibility()).map(r => {
+    const m = c.querySelector('.card-models'), d = m.querySelector('details');
+    const rows = [...m.querySelectorAll('.offer-row')].filter(r => r.checkVisibility()).map(r => {
         const id = r.querySelector('.offer-id'), t = r.querySelector('.tag');
         const sw = r.querySelector('[role=switch]');
         return {id: id.innerText, mark: t ? t.innerText.trim() : '', color: t && getComputedStyle(t).color,
@@ -520,78 +529,56 @@ OFFER_JS = """() => [...document.querySelectorAll('.offer')].map(s => {
                 sw: box(sw), on: sw.getAttribute('aria-checked') === 'true',
                 clipped: id.scrollWidth > id.clientWidth + 1 && getComputedStyle(id).display !== 'inline'};
     });
-    return {name: s.querySelector('h3').innerText, text: s.innerText, box: box(s), rows,
-            problem: tag && tag.checkVisibility() ? tag.innerText.trim() : '',
+    const head = m.querySelector('.models-head');
+    return {name: c.querySelector('.pay-head strong').innerText, head: head ? head.innerText.trim() : '',
+            text: m.innerText, box: box(c), rows,
             fold: d && {h: d.getBoundingClientRect().height,
                         summary: d.querySelector('summary').getBoundingClientRect().height,
-                        words: d.querySelector('summary').innerText}};
+                        words: d.querySelector('summary').innerText.trim()}};
 })"""
 
 
-def check_offer(page, width, opened, scores):
-    sections = page.evaluate(OFFER_JS)
-    want = {s["name"]: [m["id"] for m in s["models"]] for s in catalogue()}
-    names = [s["name"] for s in sections]
-    # Under the lists come the services only the scorecard names, by name.
-    others = sorted({r["source"] for r in scores} - set(want))
-    if names != list(want) + others:
-        fail("%d px: the services paint as %r, want %r" % (width, names, list(want) + others))
-    for i, s in enumerate(sections):
-        if s["box"]["w"] <= 0 or s["box"]["r"] > width or (i and s["box"]["y"] < sections[i - 1]["box"]["b"]):
-            fail("%d px: the section of %s paints at %r" % (width, s["name"], s["box"]))
-        for r in s["rows"]:
-            who = "%d px, %s / %s" % (width, s["name"], r["id"][:30])
+def check_offer(page, width, opened, scored):
+    got = page.evaluate(CARDS_JS)
+    names = [c["name"] for c in got]
+    if names != sorted(s["name"] for s in catalogue()):
+        fail("%d px: the cards with models paint as %r" % (width, names))
+    for i, c in enumerate(got):
+        if c["box"]["r"] > width or (i and c["box"]["y"] < got[i - 1]["box"]["b"]):
+            fail("%d px: the card of %s paints at %r" % (width, c["name"], c["box"]))
+        for r in c["rows"]:
+            who = "%d px, %s / %s" % (width, c["name"], r["id"][:30])
             check_switch_box(r, who)
             if r["clipped"] or r["idBox"]["x"] < r["row"]["x"] - 0.5:
                 fail("%s: something runs out of its row" % who)
-            # A mark is of a list, so only a listed service has them.
-            if s["name"] not in want:
-                if r["mark"]:
-                    fail("%s: is marked %r with no list" % (who, r["mark"]))
-                continue
-            if r["tagBox"]["h"] < 15 or r["tagBox"]["w"] < 30 or r["idBox"]["r"] > r["tagBox"]["x"] + 0.5:
-                fail("%s: the mark is not painted beside the name: %r %r" % (who, r["idBox"], r["tagBox"]))
-            want_color = {"In use": GOOD, "New": ACCENT}.get(r["mark"])
-            if want_color and r["color"] != want_color:
-                fail("%s: %s is painted %s" % (who, r["mark"], r["color"]))
-            if r["mark"] == "Not used" and r["color"] in (GOOD, ACCENT):
-                fail("%s: Not used is painted %s" % (who, r["color"]))
-            if r["on"] != (r["mark"] == "In use"):
-                fail("%s: marked %s with the switch %r" % (who, r["mark"], r["on"]))
-    # The rows the lists themselves name; the scorecard adds the rest.
-    extra = 0
-    for s in sections[:len(want)]:
-        more = [r for r in s["rows"] if r["id"] not in want[s["name"]]]
-        if s["name"] == "service-a":
-            extra = len({r["model"] for r in scores if r["source"] == "service-a"}
-                        - set(want["service-a"])
-                        - {r["model"] for r in scores if r["source"] == "service-a" and r["in_use"]})
-        elif more:
-            fail("%d px: %s has rows of its own: %r" % (width, s["name"], more))
-        s["rows"] = [r for r in s["rows"] if r["id"] in want[s["name"]]]
-    a, b, typed, never = sections[:len(want)]
-    shown = [(r["id"], r["mark"]) for r in a["rows"] if not r["folded"]]
-    if shown != [("vendor/model-a", "In use"), ("vendor/model-new", "New"), (LONG, "New"), (BARE_ID, "In use")]:
-        fail("%d px: the models showing are %r" % (width, shown))
-    long_rows = [r for r in a["rows"] if r["id"] in (LONG, BARE_ID)]
-    if any(r["idBox"]["h"] < 40 for r in long_rows):
+            if r["mark"] and (r["mark"] != "New" or r["color"] != ACCENT or r["on"]
+                              or r["idBox"]["r"] > r["tagBox"]["x"] + 0.5):
+                fail("%s: the mark paints %r %r" % (who, r["mark"], r["color"]))
+    by = {c["name"]: c for c in got}
+    a, b = by["service-a"], by["service-b"]
+    typed, never = by["service-typed"], by["a-service-with-a-very-long-name-xxxxxxxx"]
+    on, total = (4, 47) if scored else (2, 45)
+    want = r"Models: %d of %d on \u00b7 checked 12m ago, \d{4}-\d\d-\d\d \d\d:\d\d" % (on, total)
+    if not re.fullmatch(want, a["head"]):
+        fail("%d px: service-a says %r" % (width, a["head"]))
+    if [r["on"] for r in a["rows"]] != [True] * on + [False] * (len(a["rows"]) - on):
+        fail("%d px: the models that are on do not come first" % width)
+    if not any(r["id"] == BARE_ID and r["idBox"]["h"] >= 40 for r in a["rows"]):
         fail("%d px: a very long id does not wrap" % width)
     folded = [r for r in a["rows"] if r["folded"]]
-    if a["fold"]["words"] != "Not used (%d)" % (41 + extra):
+    if a["fold"]["words"] != "Show all (%d)" % total or a["fold"]["summary"] < 44:
         fail("%d px: the fold says %r" % (width, a["fold"]["words"]))
     if opened:
-        if len(folded) != 41 or {r["mark"] for r in folded} != {"Not used"} or a["fold"]["h"] < 41 * 20:
+        if len(a["rows"]) != total or len(folded) != total - 12 or sum(r["mark"] == "New" for r in folded) != 2:
             fail("%d px: the opened fold paints %d rows" % (width, len(folded)))
-    elif folded or abs(a["fold"]["h"] - a["fold"]["summary"]) > 1:
-        fail("%d px: the fold is not closed at first: %r" % (width, a["fold"]))
-    if "Last checked" not in a["text"] or "12m ago" not in a["text"] or a["problem"]:
-        fail("%d px: service-a says %r" % (width, a["text"][:200]))
-    for part in ("Couldn't be asked", BAD_NEWS, "Last asked", "3h ago", "This is the list from when it last answered."):
-        if part not in b["text"]:
+    elif folded or len(a["rows"]) != 12 or abs(a["fold"]["h"] - a["fold"]["summary"]) > 2:
+        fail("%d px: the fold is not closed at first: %d rows, %r" % (width, len(a["rows"]), a["fold"]))
+    for part in ("Couldn't be asked", BAD_NEWS, "asked 3h ago", "Showing the last list."):
+        if part not in b["head"] + b["text"]:
             fail("%d px: the failed service does not paint %r" % (width, part))
-    if b["problem"] != "Couldn't be asked" or [r["id"] for r in b["rows"] if not r["folded"]] != ["vendor/model-b"]:
+    if [r["id"] for r in b["rows"]] != ["vendor/model-b", "vendor/model-b-old"]:
         fail("%d px: the failed service does not keep its list: %r" % (width, b["rows"]))
-    if "its models are typed in by hand" not in typed["text"] or typed["rows"] or typed["fold"] or "Last " in typed["text"]:
+    if "gives no list" not in typed["text"] or typed["rows"] or typed["fold"] or "checked" in typed["head"]:
         fail("%d px: the service with no list says %r" % (width, typed["text"]))
     if "There is no list from it yet." not in never["text"] or never["rows"] or never["fold"]:
         fail("%d px: the service never listed says %r" % (width, never["text"]))
@@ -606,24 +593,51 @@ def check_switch_box(r, who):
         fail("%s: the switch is painted at %r in %r" % (who, sw, r["row"]))
 
 
+def sources_named(*names):
+    put("sources", {"sources": [source(n) for n in names]})
+
+
 def check_lists(page, width, scores, name):
     send(scores)
+    sources_named(*[s["name"] for s in catalogue()])
     put("models", {"services": catalogue()})
     page.goto(URL + "/models")
-    if page.get_by_text(EMPTY).count():
-        fail("%d px: a page with lists says nothing was sent" % width)
-    if not page.get_by_role("heading", name="Models on offer").is_visible():
-        fail("%d px: the lists have no heading" % width)
-    if bool(scores) != bool(page.locator(".score-job").count()) or (not scores and page.locator(".score-sent").count()):
-        fail("%d px: the scorecard part is wrong for %s" % (width, name))
-    check_offer(page, width, False, scores)
+    if page.get_by_role("switch").count() or page.locator(".offer-row").count():
+        fail("%d px: the Models page still has switches" % width)
+    page.goto(URL + "/services")
+    check_offer(page, width, False, bool(scores))
     no_sideways_scroll(page, "%d px: %s" % (width, name))
     shot(page, "%s-%d" % (name, width))
-    page.locator(".offer summary").first.click()
-    check_offer(page, width, True, scores)
+    page.locator(".more-models summary").first.click()
+    check_offer(page, width, True, bool(scores))
     no_sideways_scroll(page, "%d px: %s opened" % (width, name))
     shot(page, "%s-open-%d" % (name, width))
     print("ok at %d px: %s" % (width, name))
+
+
+def check_long_press(page, width):
+    """A press far down a long list comes back to it, still open."""
+    name = "sw-long-%d" % width
+    sources_named(name)
+    send([])
+    put("models", {"services": [offered(name, models=[model("vendor/m-%02d" % i) for i in range(20)])]})
+    # A press of the scorecard's own second to turn one off would be confirmed at once.
+    time.sleep(CLOCK)
+    page.goto(URL + "/services")
+    page.locator(".more-models summary").click()
+    press(page, name, "vendor/m-17")
+    r = painted(page, name, "vendor/m-17", "Asked on", True, True,
+                notes=["Will be sent when the engine connects."])
+    view_shot(page, "long-press-on-%d" % width)
+    if not page.locator(".more-models").evaluate("d => d.open") or r["folded"]:
+        fail("%d px: the list is not open, or the model turned on is folded" % width)
+    press(page, name, "vendor/m-17")
+    r = painted(page, name, "vendor/m-17", "Asked off", False, True,
+                notes=["Will be sent when the engine connects."])
+    # A model a person has switched stays above the fold, on or off.
+    if r["folded"] or not page.locator(".more-models").evaluate("d => d.open && d.getBoundingClientRect().height > 100"):
+        fail("%d px: turned off again, it is folded away or the list is shut" % width)
+    view_shot(page, "long-press-off-%d" % width)
 
 
 class Engine:
@@ -739,7 +753,7 @@ def press(page, source, model, key=None):
             button.press(key)
         else:
             button.click()
-    if not page.url.startswith(URL + "/models#m-"):
+    if not page.url.startswith(URL + "/services?open=svc-") or "#m-" not in page.url:
         fail("after pressing, the person is at " + page.url)
     box = the_switch(page, source, model).bounding_box()
     if not box or box["y"] < -1 or box["y"] + box["height"] > page.viewport_size["height"] + 1:
@@ -763,16 +777,14 @@ def check_switches(page, width, plain):
             model(m, jobs=list(on)) for (source, m), on in jobs.items()
             if source == name and (source, m) not in drop]) for name in (one, two)]})
 
-    put("sources", {"sources": []})
+    sources_named(one, two, typed)
     report()
-    page.goto(URL + "/models")
+    page.goto(URL + "/services")
     warning = "Turning this off leaves no model for the Write tests job."
-    r = painted(page, one, used, "On", True, mark="In use", notes=[warning])
+    r = painted(page, one, used, "On", True, mark="", notes=[warning])
     if r["warnColor"] != WARN:
         fail("%d px: the warning is painted %s" % (width, r["warnColor"]))
-    fold = page.locator("section.offer").filter(has=page.locator("h3", has_text=one)).locator("summary")
-    fold.click()
-    painted(page, one, listed, "Off", False, mark="Not used")
+    painted(page, one, listed, "Off", False, mark="")
     painted(page, one, shared, "On", True, notes=["Also on at %s." % two])
     built = "Turning this off leaves no model for the Build job."
     r = painted(page, one, long, "On", True, notes=[built])
@@ -783,70 +795,67 @@ def check_switches(page, width, plain):
 
     # No engine: pressed, kept and said to be sent.
     press(page, one, used)
-    asked = "Asked the engine to turn this off (by ui-check, "
-    r = painted(page, one, used, "Asked off", False, True, "In use", [asked])
-    if "It will be sent when it connects." not in r["notes"][0]:
+    asked = "Asked by ui-check, "
+    r = painted(page, one, used, "Asked off", False, True, "", [asked])
+    if "Will be sent when the engine connects." not in r["notes"][0]:
         fail("%d px: offline, says %r" % (width, r["notes"]))
     shot(page, "switch-offline-%d" % width)
 
     engine = Engine()
     ref = {"source": one, "model": used}
     engine.wait(lambda: ref in engine.off, "the kept choice on a new connection")
-    page.goto(URL + "/models")
-    r = painted(page, one, used, "Asked off", False, True, "In use", [asked])
+    page.goto(URL + "/services")
+    r = painted(page, one, used, "Asked off", False, True, "", [asked])
     if "connects" in r["notes"][0]:
         fail("%d px: connected, says %r" % (width, r["notes"]))
     report()  # an engine that ignores the choice
-    page.goto(URL + "/models")
-    painted(page, one, used, "Asked off", False, True, "In use", [asked])
+    page.goto(URL + "/services")
+    painted(page, one, used, "Asked off", False, True, "", [asked])
     shot(page, "switch-asked-%d" % width)
     time.sleep(CLOCK)
     report(used_jobs=())
-    page.goto(URL + "/models")
-    painted(page, one, used, "Off", False, mark="Not used", notes=["Turned off by ui-check on 2"])
+    page.goto(URL + "/services")
+    painted(page, one, used, "Off", False)
     if the_switch(page, one, used).evaluate("e => !!e.closest('details')"):
         fail("%d px: the model turned off is folded away" % width)
     shot(page, "switch-confirmed-%d" % width)
 
     # A listed one turned on, by the keyboard.
-    fold.click()
     press(page, one, listed, "Space")
     engine.wait(lambda: {"source": one, "model": listed} in engine.on, "the turn on on the stream")
-    painted(page, one, listed, "Asked on", True, True, "Not used", ["Asked the engine to turn this on (by ui-check, "])
+    painted(page, one, listed, "Asked on", True, True, "", ["Asked by ui-check, "])
     shot(page, "switch-asked-on-%d" % width)
     report(used_jobs=(), listed_jobs=("decide",))
-    page.goto(URL + "/models")
-    painted(page, one, listed, "On", True, mark="In use", notes=["Turned on by ui-check on 2"])
+    page.goto(URL + "/services")
+    painted(page, one, listed, "On", True)
     shot(page, "switch-on-%d" % width)
 
     # Sold by two services: off at one says it is still on at the other.
     press(page, one, shared)
     painted(page, two, shared, "On", True, notes=["Also on at %s." % one])
-    painted(page, one, shared, "Asked off", False, True, "In use", [asked, "Also on at %s." % two])
+    painted(page, one, shared, "Asked off", False, True, "", [asked, "Also on at %s." % two])
     time.sleep(CLOCK)
     report(used_jobs=(), listed_jobs=("decide",), ignore=[(one, shared)])
-    page.goto(URL + "/models")
+    page.goto(URL + "/services")
     painted(page, two, shared, "On", True)
-    painted(page, one, shared, "Off", False, mark="Not used",
-            notes=["Turned off by ui-check on 2", "Also on at %s." % two])
+    painted(page, one, shared, "Off", False, notes=["Also on at %s." % two])
     shot(page, "switch-two-services-%d" % width)
 
     # Gone from its list, and still to be changed.
     report(used_jobs=(), listed_jobs=("decide",), ignore=[(one, shared)], drop=[(one, used)])
-    page.goto(URL + "/models")
-    painted(page, one, used, "Off", False, mark="Not used",
-            notes=["Turned off by ui-check on 2", "Gone: %s no longer lists it." % one])
+    page.goto(URL + "/services")
+    painted(page, one, used, "Off", False, notes=["Gone: %s no longer lists it." % one])
     shot(page, "switch-gone-%d" % width)
     engine.close()
-    page.goto(URL + "/models")
+    page.goto(URL + "/services")
     press(page, one, used)
-    painted(page, one, used, "Asked on", True, True, "Not used",
-            ["It will be sent when it connects.", "Gone: %s no longer lists it." % one])
+    painted(page, one, used, "Asked on", True, True, "",
+            ["Will be sent when the engine connects.", "Gone: %s no longer lists it." % one])
 
     # Scripts off: the same press works. The model is in no scorecard now, so
     # one of the press's own second would confirm it: the last one is made older.
     time.sleep(CLOCK)
-    plain.goto(URL + "/models")
+    plain.goto(URL + "/services")
     press(plain, one, used)
     painted(plain, one, used, "Asked off", False, True,
             notes=[asked, "Gone: %s no longer lists it." % one])
@@ -854,13 +863,21 @@ def check_switches(page, width, plain):
     # Only a scorecard: switches, with no list claimed.
     report(used_jobs=("write_tests",))
     put("models", {"services": []})
-    page.goto(URL + "/models")
-    if page.get_by_role("heading", name="Models on offer").count() or \
-            not page.get_by_role("heading", name="Turn models on or off").is_visible():
-        fail("%d px: with only a scorecard the heading is wrong" % width)
+    page.goto(URL + "/services")
+    if not page.get_by_text("No list sent: these are the ones it has used.").first.is_visible():
+        fail("%d px: with only a scorecard a card does not say so" % width)
     painted(page, typed, "typed-%d" % width, "On", True, mark="")
     painted(page, one, long, "On", True, mark="", notes=[built])
     shot(page, "switch-scorecard-only-%d" % width)
+    # A service no longer reported keeps its choices in sight.
+    sources_named(two)
+    page.goto(URL + "/services")
+    if not page.get_by_text("ui-check does not report this service. Your choice is kept.").first.is_visible() \
+            or not the_switch(page, one, used).is_visible():
+        fail("%d px: a choice for a service with no card is out of sight" % width)
+    no_sideways_scroll(page, "%d px: choices with no card" % width)
+    shot(page, "switch-no-card-%d" % width)
+    check_long_press(page, width)
     print("ok at %d px: the switches" % width)
 
 
@@ -954,8 +971,8 @@ def main():
             print("ok at %d px: the models that are away" % width)
             check_needs_you_leads_to_services(page, width)
             print("ok at %d px: Needs you leads to the services" % width)
-            check_lists(page, width, [], "models-lists")
-            check_lists(page, width, SCORES, "models-lists-scored")
+            check_lists(page, width, [], "services-lists")
+            check_lists(page, width, SCORES, "services-lists-scored")
             page.close()
         for width, height in ((1280, 900), (390, 844)):
             page = browser.new_page(viewport={"width": width, "height": height})

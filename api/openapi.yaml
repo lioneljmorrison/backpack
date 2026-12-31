@@ -155,7 +155,7 @@ paths:
         twice, a count that cannot be true, two rows of a job in one place, a
         place on a row not in use, or some of risk, time and cost without the
         others. There is no read-back route: the Models page
-        reads it board-side.
+        reads it board-side, and the Services page for its switches.
       requestBody:
         required: true
         content:
@@ -183,7 +183,7 @@ paths:
         half-sent body and content after the services object are refused with a
         400 naming the field where there is one, as are a service named twice,
         a model listed twice by a service and a job given twice to a model.
-        There is no read-back route: the Models page reads it board-side.
+        There is no read-back route: the Services page reads it board-side.
       requestBody:
         required: true
         content:
@@ -484,7 +484,7 @@ paths:
         running finishes. Use a model in `models_on` as a candidate. A name
         stays in its list even when the program no longer reports the model.
         Nothing is sent back to confirm: the next `PUT /v1/programs/scorecard`
-        is the answer the Models page reads: off once no row of the model is
+        is the answer the Services page reads: off once no row of the model is
         `in_use`; on once some row is, or `PUT /v1/programs/models` gives the
         model a job.
 
@@ -3267,7 +3267,7 @@ components:
           pattern: '^[^\r\n]*$'
           description: >-
             Why it could not be asked. Required for failed, empty for listed,
-            optional for no_list, where the Models page does not show it.
+            optional for no_list, where the Services page does not show it.
           example: ""
         checked_at:
           type: string

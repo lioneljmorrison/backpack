@@ -25,9 +25,10 @@ import (
 // watches: the readings change only when a program sends them, and a reload
 // shows the latest.
 //
-// Under the cards a person asks a program to add a service (S-241): a form for
+// Above the cards a person asks a program to add a service (S-241): a form for
 // the programs that said they can, and a line for each request still waiting
-// or refused. An added one has no line, as its own card says the rest.
+// or refused. An added one has no line, as its own card says the rest. Each
+// card ends with its service's models and their switches (S-245).
 
 // serviceCard is one source of one program, as its card shows it.
 type serviceCard struct {
@@ -51,9 +52,8 @@ type serviceCard struct {
 	Paused bool
 	Choice *board.SourceChoice
 	Leaves string
-	// Models is where the Models page has the service's models, empty when
-	// it has none.
-	Models string
+	// Models is the service's models, nil when the program has said of none.
+	Models *offerService
 }
 
 // healthOrder is the order the cards come in: those that need the person
@@ -172,11 +172,59 @@ func windowRows(src board.Source, choices map[string]board.LimitChoice, now time
 	return rows
 }
 
+// looseService is a service with no card that a person has switched a model
+// of: the choice is shown until the program reports the service.
+type looseService struct {
+	Actor string
+	offerService
+}
+
+// cardModels puts each card's models on it, the list of the one named open
+// already unfolded, and answers the services left over that hold a choice. A
+// removed service's models are not shown.
+func (s *site) cardModels(cards []serviceCard, open string, now time.Time) ([]looseService, error) {
+	paused, err := s.board.SourceChoices()
+	if err != nil {
+		return nil, err
+	}
+	offers, err := s.modelOffers(now, paused)
+	if err != nil {
+		return nil, err
+	}
+	for i := range cards {
+		key := [2]string{cards[i].Actor, cards[i].Name}
+		if o, ok := offers[key]; ok {
+			delete(offers, key)
+			o.arrange()
+			o.Open = o.Anchor == open
+			cards[i].Models = &o
+		}
+	}
+	var loose []looseService
+	for key, o := range offers {
+		if paused[key[0]][key[1]].Removed {
+			continue
+		}
+		o.Rows = slices.DeleteFunc(o.Rows, func(r offerRow) bool { return r.Switch.Choice == nil })
+		for i := range o.Rows {
+			o.Rows[i].Switch.Gone = "" // the block says it once, for them all
+		}
+		if len(o.Rows) > 0 {
+			loose = append(loose, looseService{key[0], o})
+		}
+	}
+	slices.SortFunc(loose, func(a, b looseService) int {
+		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Actor, b.Actor))
+	})
+	return loose, nil
+}
+
 // servicesData is the Services page: the cards in use, the services a person
 // removed, whether any bar is painted for the legend to explain, the programs
 // that can add a service, the requests not yet added and the form.
 type servicesData struct {
 	Cards, Removed []serviceCard
+	Loose          []looseService
 	Legend         bool
 	Adders         []string
 	Requests       []addLine
@@ -267,10 +315,6 @@ func (s *site) serviceCards(now time.Time) ([]serviceCard, error) {
 	if err != nil {
 		return nil, err
 	}
-	sections, err := s.modelSections()
-	if err != nil {
-		return nil, err
-	}
 	var cards []serviceCard
 	for _, p := range list {
 		connected := s.programs != nil && s.programs.Connected(p.Actor)
@@ -290,7 +334,6 @@ func (s *site) serviceCards(now time.Time) ([]serviceCard, error) {
 			if c, ok := choices[p.Actor][src.Name]; ok {
 				card.Choice = &c
 			}
-			card.Models = sections[[2]string{p.Actor, src.Name}]
 			card.Health, card.Tone = serviceHealth(src, connected, readAgo, now)
 			cards = append(cards, card)
 		}
@@ -317,6 +360,10 @@ func (s *site) renderServices(w http.ResponseWriter, r *http.Request, status int
 		return
 	}
 	data := servicesData{Add: form}
+	if data.Loose, err = s.cardModels(cards, r.URL.Query().Get("open"), deskNow(r)); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	if data.Adders, data.Requests, err = s.adding(); err != nil {
 		s.fail(w, r, err)
 		return
@@ -385,7 +432,7 @@ func (s *site) addSource(w http.ResponseWriter, r *http.Request) {
 }
 
 // addedAt is where the browser lands after a request is sent or taken back:
-// at the lines and the form, which are under every card.
+// at the lines and the form, at the top of the page.
 const addedAt = "/services#add-service"
 
 // cancelAdd withdraws a waiting request, or dismisses a refused one.
