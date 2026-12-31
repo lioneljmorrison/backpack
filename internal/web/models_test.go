@@ -1,6 +1,7 @@
 package web
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -233,8 +234,11 @@ func withPlace(s board.Score, place, risk, spent, cost int, note string) board.S
 
 const (
 	oldOrder = "Among models marked the same, free ones are asked first"
-	newOrder = "Where models have a place, the fewest points goes first: risk (double on a hard story), time and cost. " +
-		"A failing model goes last. A new one gets a turn, even with more points. The order shown is for a small story."
+	newOrder = "Where models have a place, they are asked in that order. " +
+		"A new model may get an early turn on a job that isn’t hard, except at Decide. " +
+		"Proven models (3 or more tries, at least one accepted) go quickest first, by the time they take for accepted work: " +
+		"free and spare allowance count as a help, a plan used too fast counts against. " +
+		"Then come others with only a few tries, and last those with nothing accepted. The order shown is for a small story."
 )
 
 func TestModelsWithPlacesAreShownInThatOrderAndSayWhy(t *testing.T) {
@@ -248,7 +252,7 @@ func TestModelsWithPlacesAreShownInThatOrderAndSayWhy(t *testing.T) {
 	)
 	wantOrder(t, page, ">new-one<", ">second-one<", ">failing-one<", ">no-place<")
 	wantAll(t, page,
-		`<span class="score-place">#1</span> <span class="tag">Gets a turn</span>`,
+		`<span class="score-place">#1</span></span>`,
 		`<span class="score-place">#2</span></span>`,
 		`<span class="score-place">#3</span> <span class="tag bad">Asked last</span>`,
 		"New, so it gets a turn.", "Free and quick.", "Failing, so it goes last.",
@@ -279,14 +283,58 @@ func TestAPlaceAPointsSumAndANoteEachShowAlone(t *testing.T) {
 	noted := tried("decide", "s", "m")
 	noted.Note = "<b>why</b>"
 	page = modelsPage(t, noted)
-	wantAll(t, page, "&lt;b&gt;why", "Asked first", oldOrder)
-	wantNone(t, page, "<b>why", "points:")
+	wantAll(t, page, "&lt;b&gt;why", oldOrder)
+	wantNone(t, page, "<b>why", "points:", "Asked first")
 }
 
 func TestAScorecardWithoutPlacesReadsAsBefore(t *testing.T) {
 	page := modelsPage(t, tried("decide", "s", "m"))
 	wantAll(t, page, oldOrder, `<span class="score-when tag good">Asked first</span>`)
-	wantNone(t, page, "score-place", "score-why", "fewest points")
+	wantNone(t, page, "score-place", "score-why", "asked in that order")
+}
+
+// A placed model that is not proven may get an early turn or go after the
+// proven ones, so no tag says which: its place and note do (S-242).
+func TestAPlacedUnprovenModelHasNoTagToContradictItsNote(t *testing.T) {
+	note := func(s board.Score, place int, note string) board.Score {
+		s.Place, s.Note, s.Group = &place, note, "unproven"
+		return s
+	}
+	for _, c := range []struct {
+		name string
+		row  board.Score
+	}{
+		{"an early turn", note(untried("check_tests", "s", "m", ""), 1, "It gets an early turn.")},
+		{"new at decide", note(untried("decide", "s", "m", ""), 2, "It goes after the proven models.")},
+		{"a success and a failure", note(tried("check_tests", "s", "m"), 3, "It goes after the proven models.")},
+		{"an older engine's points", withPlace(untried("decide", "s", "m", "unproven"), 2, 3, 2, 0, "It goes after the proven models.")},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			page := modelsPage(t, c.row)
+			wantAll(t, page, `<span class="score-place">#`+strconv.Itoa(*c.row.Place)+`</span></span>`, c.row.Note)
+			wantNone(t, page, "Gets a turn", "Asked next", `class="tag`)
+		})
+	}
+}
+
+// A row in use that the program gave no place says why in its note, so no tag
+// says it is asked first, next or last (S-242). A row not used keeps its tag.
+func TestARowInUseWithANoteAndNoPlaceDoesNotSayWhenItIsAsked(t *testing.T) {
+	for _, why := range []string{
+		"No place: its service is closed to the engine just now.",
+		"Nothing has been tried yet, so models are not compared.",
+	} {
+		for _, group := range []string{"ok", "unproven", "unreliable"} {
+			s := tried("decide", "s", "m")
+			s.Group, s.Note = group, why
+			page := modelsPage(t, s)
+			wantAll(t, page, `<span class="score-when"></span>`, why)
+			wantNone(t, page, "Asked first", "Asked next", "Asked last")
+		}
+	}
+	old := tried("decide", "s", "old-model")
+	old.InUse, old.Note = false, "Taken out of the list."
+	wantAll(t, modelsPage(t, old), `<span class="score-when tag">Not used</span>`, old.Note)
 }
 
 // A row in use says when the model can't be asked now (S-194), from the

@@ -89,15 +89,13 @@ func modelRow(s board.Score) modelsRow {
 	if s.RecentTries > 0 {
 		r.Percent = float64(s.RecentUsable) / float64(s.RecentTries) * 100
 	}
-	// A placed model's number says when it is asked, so it is tagged only
-	// when its group is worth saying beside it.
-	if s.Place != nil {
-		switch s.Group {
-		case "unproven":
-			r.When = "Gets a turn"
-		case "ok":
-			r.When, r.Tone = "", ""
-		}
+	// The program's own order wins over the group's tag, which could
+	// contradict it. A placed model's number says when it is asked, so only a
+	// failing one keeps its tag: an unproven one may get an early turn or go
+	// after the proven ones, which its note says. A row in use with no place
+	// and a note says in the note why.
+	if s.InUse && (s.Place != nil && s.Group != "unreliable" || s.Place == nil && s.Note != "") {
+		r.When, r.Tone = "", ""
 	}
 	if s.Risk != nil && s.Time != nil && s.Cost != nil {
 		// The total for a small story: a hard one counts the risk twice.

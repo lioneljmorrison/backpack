@@ -39,8 +39,8 @@ type Score struct {
 
 	// The rest is what the program's order says of the row, each optional.
 	// Place is where the order puts a model in use, 1 first, one row to a
-	// place in each job. Risk, Time and Cost are its points, fewest first,
-	// all set or none. Note is why, in words.
+	// place in each job. Risk, Time and Cost are its points, all set or
+	// none; they are shown and order nothing here. Note is why, in words.
 	Place *int   `json:"place,omitempty"`
 	Risk  *int   `json:"risk,omitempty"`
 	Time  *int   `json:"time,omitempty"`

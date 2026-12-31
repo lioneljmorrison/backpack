@@ -1,7 +1,7 @@
 {{define "content"}}
 <p class="muted"><a href="/">← The floor</a></p>
 <h1>Models</h1>
-<p class="muted">How each model has done at each job, from its last 10 tries. “Usable” means the answer could be read, not that it was right. {{if .Data.Placed}}Where models have a place, the fewest points goes first: risk (double on a hard story), time and cost. A failing model goes last. A new one gets a turn, even with more points. The order shown is for a small story.{{else}}Among models marked the same, free ones are asked first, then whoever has the most allowance to spare.{{end}} A model never checks its own work.</p>
+<p class="muted">How each model has done at each job, from its last 10 tries. “Usable” means the answer could be read, not that it was right. {{if .Data.Placed}}Where models have a place, they are asked in that order. A new model may get an early turn on a job that isn’t hard, except at Decide. Proven models (3 or more tries, at least one accepted) go quickest first, by the time they take for accepted work: free and spare allowance count as a help, a plan used too fast counts against. Then come others with only a few tries, and last those with nothing accepted. The order shown is for a small story.{{else}}Among models marked the same, free ones are asked first, then whoever has the most allowance to spare.{{end}} A model never checks its own work.</p>
 {{range .Data.Programs}}
 {{range .Jobs}}
 <section class="score-job">

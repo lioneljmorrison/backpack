@@ -370,8 +370,9 @@ is at its stop; and "Closed", with the source's reason, when it is closed for
 another cause. Such a row with no place says nothing of
 when it is asked. "Usable" means the answer could be read, not that
 it was right. Where a program also sends its order, the models come in it, each
-with its place, the reason and its points for risk, time and cost (fewest goes
-first, for a small story). A program sends the list with `PUT /v1/programs/scorecard`, and
+with its place and the reason, and the words at the top say how the order is
+made. Only a failing model keeps a tag beside its place. A program that sends
+points for risk, time and cost still has them shown. A program sends the list with `PUT /v1/programs/scorecard`, and
 the page reloads for the latest.
 A link in the header (an icon named "Activity", beside "Projects") leads
 to `/activity`: the latest notable events across the workspaces — stories
