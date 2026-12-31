@@ -51,6 +51,9 @@ type serviceCard struct {
 	Paused bool
 	Choice *board.SourceChoice
 	Leaves string
+	// Models is where the Models page has the service's models, empty when
+	// it has none.
+	Models string
 }
 
 // healthOrder is the order the cards come in: those that need the person
@@ -264,6 +267,10 @@ func (s *site) serviceCards(now time.Time) ([]serviceCard, error) {
 	if err != nil {
 		return nil, err
 	}
+	sections, err := s.modelSections()
+	if err != nil {
+		return nil, err
+	}
 	var cards []serviceCard
 	for _, p := range list {
 		connected := s.programs != nil && s.programs.Connected(p.Actor)
@@ -283,6 +290,7 @@ func (s *site) serviceCards(now time.Time) ([]serviceCard, error) {
 			if c, ok := choices[p.Actor][src.Name]; ok {
 				card.Choice = &c
 			}
+			card.Models = sections[[2]string{p.Actor, src.Name}]
 			card.Health, card.Tone = serviceHealth(src, connected, readAgo, now)
 			cards = append(cards, card)
 		}

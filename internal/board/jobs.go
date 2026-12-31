@@ -52,6 +52,11 @@ type JobList struct {
 	// AddSources is every service a person has asked this program to add and
 	// it has not answered for. Always present, empty when nothing waits.
 	AddSources []SourceAdd `json:"add_sources"`
+	// ModelsOff and ModelsOn are the models a person turned off or on for this
+	// program, by service and then model. Always present, empty when none: a
+	// program reads their absence as a Backpack that cannot switch models.
+	ModelsOff []ModelRef `json:"models_off"`
+	ModelsOn  []ModelRef `json:"models_on"`
 }
 
 // queuedStories is the backlog stories marked for automatic building: those a
@@ -140,6 +145,9 @@ func (b *Board) Jobs(ws, program string) (JobList, error) {
 		return JobList{}, err
 	}
 	if out.AddSources, err = b.sourceAdds(program); err != nil {
+		return JobList{}, err
+	}
+	if out.ModelsOff, out.ModelsOn, err = b.switchedModels(program); err != nil {
 		return JobList{}, err
 	}
 	// The waiting questions of the company conversation, for programs that

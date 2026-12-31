@@ -35,7 +35,7 @@ func offerPage(t *testing.T, scores []board.Score, services ...board.CatalogueSe
 
 // offerRowHTML is a model's painted row with its mark.
 func offerRowHTML(id, class, mark string) string {
-	return `<li class="offer-row"><span class="offer-id">` + id + `</span> <span class="` + class + `">` + mark + `</span></li>`
+	return `<li class="offer-row"><span class="offer-id">` + id + `</span> <span class="` + class + `">` + mark + `</span>`
 }
 
 func inUseRow(id string) string   { return offerRowHTML(id, "tag good", "In use") }

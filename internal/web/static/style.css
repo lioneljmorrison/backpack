@@ -1015,12 +1015,39 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
 .offer h3 { margin: 0 0 0.25rem; }
 .offer p { margin: 0 0 0.5rem; }
 .offer-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
-.offer-row { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.4rem 0.9rem; }
+.offer-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1rem; padding: 0.4rem 0.9rem; }
 .offer-row + .offer-row { border-top: 1px solid var(--line); }
-.offer-id { min-width: 0; overflow-wrap: anywhere; }
+.offer-id { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
 .offer-row .tag { white-space: nowrap; }
 .offer details { margin-top: 0.5rem; }
 .offer summary { cursor: pointer; padding: 0.25rem 0; }
+/* A model's switch (S-243): a button, so a press sends the form with no
+   script. The words are one width, so the switches line up. What is said of
+   the model takes lines of its own under its name. */
+.model-switch button { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; padding: 0 0.25rem; background: none; border: 0; color: var(--text); }
+.switch-track { flex: none; position: relative; width: 36px; height: 20px; border-radius: 10px; border: 2px solid var(--muted); }
+.switch-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); }
+.model-switch [aria-checked="true"] .switch-track { background: var(--good); border-color: var(--good); }
+.model-switch [aria-checked="true"] .switch-track::after { left: 18px; background: var(--surface); }
+/* Asked, not yet confirmed: the track is only outlined, and dashed. */
+.model-switch .asked .switch-track { border-style: dashed; }
+.model-switch [aria-checked="true"].asked .switch-track { background: none; }
+.model-switch [aria-checked="true"].asked .switch-track::after { background: var(--good); }
+.switch-word { width: 5.5em; text-align: left; white-space: nowrap; }
+.model-notes { flex-basis: 100%; min-width: 0; font-size: 0.9rem; color: var(--muted); overflow-wrap: anywhere; }
+.model-note { display: block; padding-bottom: 0.25rem; }
+.model-warning { color: var(--warn); }
+.service-models { overflow-wrap: anywhere; }
+/* On a phone the word goes under its track, to leave the name its room. */
+@media (max-width: 640px) {
+  .offer-row { column-gap: 0.6rem; }
+  .model-switch button { flex-direction: column; justify-content: center; gap: 0.15rem; }
+  .switch-word { text-align: center; font-size: 0.8rem; }
+}
+@media (forced-colors: active) {
+  .switch-track::after { forced-color-adjust: none; background: CanvasText; }
+  .model-switch [aria-checked="true"] .switch-track, .model-switch [aria-checked="true"] .switch-track::after { forced-color-adjust: none; }
+}
 @media (max-width: 640px) {
   .score-row { grid-template-columns: minmax(0, 1fr) auto; }
   .score-model { grid-column: 1; }

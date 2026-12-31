@@ -294,6 +294,7 @@ def check_pause(page, width, engine):
     put("sources", {"sources": USED})
     put("scorecard", {"scores": SCORES})
     page.goto(URL + "/services")
+    check_models_link(page, width, "fine-service")
     fine = card(page, width, "fine-service")
     want = "Pausing this leaves no unpaused service for the Decide job or Ada."
     if fine["warning"] != want or fine["warningColor"] != WARN or not 0 <= fine["warningGap"] <= 24:
@@ -349,6 +350,24 @@ def check_pause(page, width, engine):
     page.goto(URL + "/services")
     if any(c["state"] or c["start"] for c in cards(page, width)):
         fail("%d px: something is still said to be paused" % width)
+
+
+def check_models_link(page, width, name):
+    """A card's link is painted inside it and leads to the service's models."""
+    link = one_card(page, name).first.get_by_role("link", name="Models of " + name)
+    box, card_box = link.bounding_box(), one_card(page, name).first.bounding_box()
+    if not link.is_visible() or box["x"] < card_box["x"] or box["x"] + box["width"] > card_box["x"] + card_box["width"]:
+        fail("%d px: the models link of %s paints at %r" % (width, name, box))
+    if SHOTS:
+        one_card(page, name).first.screenshot(path=os.path.join(SHOTS, "models-link-%d.png" % width))
+    link.click()
+    page.wait_for_url(URL + "/models#svc-*")
+    section = page.locator("section.offer:target")
+    if section.count() != 1 or section.locator("h3").inner_text() != name or \
+            not 0 <= section.bounding_box()["y"] < page.viewport_size["height"]:
+        fail("%d px: the link of %s does not lead to its models" % (width, name))
+    shot(page, "models-linked-%d" % width)
+    page.goto(URL + "/services")
 
 
 def check_pause_away(page, width):

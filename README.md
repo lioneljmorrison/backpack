@@ -380,6 +380,21 @@ days before the service was checked) or **Not used**, with the unused ones
 folded away, and when it was last checked. A service that couldn't be asked
 says why and keeps its last list; one with no list to give says its models are
 typed in by hand. A program sends the lists with `PUT /v1/programs/models`.
+Each model there has an **On/Off** switch that says whether the engine may use
+it at all, for any job, for a signed-in browser only; there is no API route or
+agent tool. A model nobody has switched is on if the engine uses it and off if
+it is only listed. After a press the switch reads "Asked off" or "Asked on",
+with who and when, until the engine's own report agrees; an engine that is not
+connected is sent the choice when it connects, and one that does not know the
+switch leaves it saying asked. Work already running finishes. Before you turn
+off the last model in use for a job, the row says which job. A model sold by
+two services has a switch at each, and the row says where else it is on. A
+switched model that leaves its service's list keeps its choice and can still be
+changed. Models on the scorecard have switches even where no list is sent, and
+each service's card on the Services page links to its models. It needs an
+engine that answers it (see `models_off` and `models_on` in
+`api/openapi.yaml`); turning on a model the engine does not already use also
+waits for the engine to learn to do so.
 A link in the header (an icon named "Activity", beside "Projects") leads
 to `/activity`: the latest notable events across the workspaces — stories
 moving to review or merged, questions asked and answered, program

@@ -20,6 +20,7 @@
   <p class="muted service-read">Last report <time datetime="{{.ReadAt}}">{{when .ReadAt}}</time>
     {{- if .Connected}}{{with .ReadAgo}} · {{.}}{{end}}
     {{- else}}. {{.Actor}} is not connected: this is its reading from {{with .ReadAgo}}{{.}}{{else}}an unknown time{{end}}.{{end}}</p>
+  {{$name := .Name}}{{with .Models}}<p class="service-models"><a href="/models#{{.}}">Models of {{$name}}</a></p>{{end}}
   {{with .Agents}}<p class="muted">Used by {{range $i, $a := .}}{{if $i}}, {{end}}{{$a}}{{end}}</p>{{end}}
   {{if .Windows}}
   <ul class="pay-windows">
