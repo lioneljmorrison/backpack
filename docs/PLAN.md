@@ -747,7 +747,13 @@ other agents did its work is timed from the stage line to the failure, unlike
 in the run view, where it is a moment with no length. The summary says
 models are not recorded on work lines only when no attempt names one; a
 record that is missing or broken never stops a story completing: the summary
-then says so. The story's
+then says so. The same query keeps the run's list of tries on the story
+(S-223), as the run view reads it: each try's agent, job, model, times and
+outcome, with the failure's reason, the newest 200, marked incomplete when
+older ones or older lines were dropped. The finished story's page shows that
+list; a story finished before it was kept points to its log instead. While a
+story finishes no batch of its lines is accepted, so a late one is in what is
+kept or refused with a 409, never lost. The story's
 files are then removed; a removal that fails is left for the next start,
 which removes the files of every completed story. The lines are kept
 through a hold and a return to the backlog, and a later merge into main

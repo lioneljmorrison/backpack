@@ -171,47 +171,8 @@ func (b *Board) PostWorkLines(ws, actor, id string, body []byte) error {
 	if len(body) > MaxStreamBatch {
 		return refuse(TooLarge, "a batch is at most %d KiB", MaxStreamBatch>>10)
 	}
-	g, err := b.workspace(ws)
+	lines, roster, at, err := b.keepWorkLines(ws, actor, id, body)
 	if err != nil {
-		return err
-	}
-	res, err := g.ROQuery(`MATCH (s:Story {id: $id}) RETURN s.taken_by AS holder, s.status AS status, s.moved_by AS moved_by`,
-		map[string]any{"id": id}, nil)
-	if err != nil {
-		return fmt.Errorf("look up story: %w", err)
-	}
-	if !res.Next() {
-		return refuse(NotFound, "no story %q", id)
-	}
-	r := res.Record()
-	// A program posts for a story it holds, or one it sent to review: the
-	// holder is cleared on any move out of progress, so in review the move
-	// into review (moved_by) is what the program sent it.
-	if holder, status, movedBy := str(r, "holder"), str(r, "status"), str(r, "moved_by"); holder != actor &&
-		!(status == InReview && movedBy == actor) {
-		return refuse(Conflict, "%s is not held by %s", id, actor)
-	}
-	roster, err := b.roster(actor)
-	if err != nil {
-		return err
-	}
-	staff := make(map[string]bool, len(roster))
-	for _, a := range roster {
-		staff[a.ID] = true
-	}
-	lines, err := parseStreamBatch(body, staff, b.telegramToken)
-	if err != nil {
-		return err
-	}
-	if b.files == nil {
-		return fmt.Errorf("post work lines: no files directory")
-	}
-	at := now()
-	buf, err := encodeStreamLines(lines, actor, at)
-	if err != nil {
-		return err
-	}
-	if err := b.files.AppendWorkLines(ws, id, buf); err != nil {
 		return err
 	}
 	// Every kept line is its agent's heartbeat. A refused batch never got
@@ -226,6 +187,58 @@ func (b *Board) PostWorkLines(ws, actor, id string, body []byte) error {
 		b.onWorkLines(ws, id, lines)
 	}
 	return nil
+}
+
+// keepWorkLines checks a batch and appends it to the story's file, answering
+// the lines kept, the program's roster and the time they carry. The story
+// cannot finish between the check and the append (see Board.finishing).
+func (b *Board) keepWorkLines(ws, actor, id string, body []byte) ([]WorkLine, []Agent, string, error) {
+	b.finishing.RLock()
+	defer b.finishing.RUnlock()
+	g, err := b.workspace(ws)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	res, err := g.ROQuery(`MATCH (s:Story {id: $id}) RETURN s.taken_by AS holder, s.status AS status, s.moved_by AS moved_by`,
+		map[string]any{"id": id}, nil)
+	if err != nil {
+		return nil, nil, "", fmt.Errorf("look up story: %w", err)
+	}
+	if !res.Next() {
+		return nil, nil, "", refuse(NotFound, "no story %q", id)
+	}
+	r := res.Record()
+	// A program posts for a story it holds, or one it sent to review: the
+	// holder is cleared on any move out of progress, so in review the move
+	// into review (moved_by) is what the program sent it.
+	if holder, status, movedBy := str(r, "holder"), str(r, "status"), str(r, "moved_by"); holder != actor &&
+		!(status == InReview && movedBy == actor) {
+		return nil, nil, "", refuse(Conflict, "%s is not held by %s", id, actor)
+	}
+	roster, err := b.roster(actor)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	staff := make(map[string]bool, len(roster))
+	for _, a := range roster {
+		staff[a.ID] = true
+	}
+	lines, err := parseStreamBatch(body, staff, b.telegramToken)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	if b.files == nil {
+		return nil, nil, "", fmt.Errorf("post work lines: no files directory")
+	}
+	at := now()
+	buf, err := encodeStreamLines(lines, actor, at)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	if err := b.files.AppendWorkLines(ws, id, buf); err != nil {
+		return nil, nil, "", err
+	}
+	return lines, roster, at, nil
 }
 
 // ReadWorkLines answers a story's kept work lines, oldest first. A line that

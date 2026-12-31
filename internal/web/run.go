@@ -140,6 +140,12 @@ func runActor(s board.Story, h board.RunHistory, unread bool) (string, bool) {
 	return "", false
 }
 
+// finished says whether a story's work is over: its lines are gone, and what
+// is left of its run is kept with it.
+func finished(s board.Story) bool {
+	return s.Status == board.Merged || s.Status == board.Released || s.Status == board.Closed
+}
+
 // buildRun tells the run, and when its words next change without an event: the
 // moment a quiet run counts as silent. The zero time means never.
 func buildRun(in runInput) (runView, time.Time) {
@@ -302,9 +308,9 @@ func buildRun(in runInput) (runView, time.Time) {
 
 	switch {
 	case s.Status == board.Merged || s.Status == board.Released:
-		v.Now, v.Detail = "Merged", "Its work lines are no longer kept."
+		v.Now = "Merged"
 	case s.Status == board.Closed:
-		v.Now, v.Detail = "Closed", "Its work lines are no longer kept."
+		v.Now = "Closed"
 	case s.Status == board.Backlog || s.Status == board.Proposed:
 		v.Now = "In the backlog, no run going"
 	case s.Question != nil && s.Question.State == board.QuestionOpen:
@@ -423,13 +429,16 @@ func buildRun(in runInput) (runView, time.Time) {
 	if paused && open && silent && in.pause == nil && in.connected {
 		add("Paused" + by + ".")
 	}
+	if finished(s) && last == nil && !in.unread {
+		v.Detail = "Its list of tries was not kept. The log below has a summary of the work."
+	}
 	if in.unread {
 		v.Detail = strings.TrimSpace("This run's history could not be read. Reload to try again. " + v.Detail)
 	}
 
 	// idle is a story with no run going: its bar keeps what was done and marks
 	// nothing as current.
-	idle := s.Status == board.Backlog || s.Status == board.Proposed
+	idle := s.Status == board.Backlog || s.Status == board.Proposed || finished(s)
 	if h.First != "" && !idle {
 		v.Started, v.StartedAgo = h.First, since2(h.First)
 	}
@@ -736,7 +745,11 @@ func (s *site) runReader(now time.Time, viewer string) (func(ws board.Workspace,
 	}
 	return func(ws board.Workspace, story board.Story) (runView, bool, time.Time) {
 		in := runInput{ws: ws.Slug, wsName: ws.Name, story: story, names: names, now: now, connected: true, viewer: viewer}
-		h, err := s.board.Run(ws.Slug, story.ID)
+		readRun := s.board.Run
+		if finished(story) {
+			readRun = s.board.FinishedRun
+		}
+		h, err := readRun(ws.Slug, story.ID)
 		if err != nil {
 			log.Printf("web: read the run of %s in %s: %v", story.ID, ws.Slug, err)
 			in.unread = true
@@ -867,7 +880,7 @@ func (s *site) lastMerged(open []openWorkspace, now time.Time) *lastMerged {
 
 // storyRun is the panel on a story's own page, nil when the story has none:
 // no run, and no lines of one that stopped. Its question is left to the page.
-func (s *site) storyRun(ws board.Workspace, story board.Story, finished bool, now time.Time, viewer string) (*runView, time.Time, error) {
+func (s *site) storyRun(ws board.Workspace, story board.Story, hadRun bool, now time.Time, viewer string) (*runView, time.Time, error) {
 	read, _, err := s.runReader(now, viewer)
 	if err != nil {
 		return nil, time.Time{}, err
@@ -876,7 +889,7 @@ func (s *site) storyRun(ws board.Workspace, story board.Story, finished bool, no
 	switch {
 	case is:
 	case story.Status == board.Backlog && len(v.Rows) > 0:
-	case finished && (story.Status == board.Merged || story.Status == board.Released || story.Status == board.Closed):
+	case hadRun && finished(story):
 	default:
 		return nil, time.Time{}, nil
 	}
@@ -932,15 +945,15 @@ func (s *site) storyPush(ws board.Workspace, id string, now time.Time, viewer st
 	if err != nil {
 		return nil, time.Time{}, err
 	}
-	finished := false
-	if story.Status == board.Merged || story.Status == board.Closed {
+	hadRun := false
+	if finished(story) {
 		entries, err := s.board.Log(ws.Slug, id)
 		if err != nil {
 			return nil, time.Time{}, err
 		}
-		finished = worked(entries)
+		hadRun = worked(entries)
 	}
-	v, next, err := s.storyRun(ws, story, finished, now, viewer)
+	v, next, err := s.storyRun(ws, story, hadRun, now, viewer)
 	if err != nil {
 		return nil, time.Time{}, err
 	}

@@ -178,8 +178,8 @@ func (c StatusChange) check() error {
 // never merged. A story is closed only when nothing depends on it. A move
 // that first completes the story (merged or closed, and not already
 // complete) summarises its work lines in the log — one note by Backpack, in
-// the same query as the move — and removes the story's files after the move
-// commits; a delete that fails is left for the next start. A read of the
+// the same query as the move, which also keeps its list of tries on the story
+// (FinishedRun) — and removes the story's files after the move commits; a delete that fails is left for the next start. A read of the
 // lines or their record that fails never stops the story completing.
 func (b *Board) SetStatus(ws, actor, id string, c StatusChange) (_ Story, err error) {
 	defer func() { b.changed(err, Change{ws, KindStory, id}) }()
@@ -194,9 +194,11 @@ func (b *Board) SetStatus(ws, actor, id string, c StatusChange) (_ Story, err er
 	// query below, when it has any. The lines and their record are read before
 	// the query: a refused move is read-only here, and its files and log stay
 	// untouched.
-	var summary string
+	var summary, run string
 	remove := false
 	if (c.To == Merged || c.To == Closed) && b.files != nil {
+		b.finishing.Lock()
+		defer b.finishing.Unlock()
 		if data, err := b.files.ReadWorkLines(ws, id); err == nil && len(data) > 0 {
 			remove = true
 			appended, recordOK := 0, true
@@ -206,6 +208,9 @@ func (b *Board) SetStatus(ws, actor, id string, c StatusChange) (_ Story, err er
 				recordOK = false
 			}
 			summary = buildStreamSummary(data, appended, recordOK)
+			if run, err = encodeKeptRun(data, appended, recordOK); err != nil {
+				return Story{}, fmt.Errorf("keep the run: %w", err)
+			}
 		}
 	}
 	res, err := g.Query(`
@@ -264,6 +269,7 @@ func (b *Board) SetStatus(ws, actor, id string, c StatusChange) (_ Story, err er
 				s.waiting_until = null,
 				s.branch = coalesce($branch, s.branch),
 				s.into = CASE WHEN $to = 'merged' THEN target ELSE s.into END,
+				s.run = CASE WHEN summarise THEN $run ELSE s.run END,
 				s.pr_url = coalesce($pr, s.pr_url),
 				s.upstream_id = CASE WHEN $to IN ['merged', 'closed'] THEN null ELSE s.upstream_id END,
 				s.upstream_at = CASE WHEN $to IN ['merged', 'closed'] THEN null ELSE s.upstream_at END,
@@ -291,7 +297,7 @@ func (b *Board) SetStatus(ws, actor, id string, c StatusChange) (_ Story, err er
 			"id": id, "to": c.To, "moves": moves, "complete": complete, "actor": actor, "now": now(),
 			"reason": orNull(c.Reason), "branch": orNull(c.Branch), "pr": orNull(c.PRURL), "commit": orNull(c.Commit), "into": orNull(c.Into),
 			"workaround": c.Workaround, "take": c.Take, "expect_pr": orNull(c.expectPR),
-			"summary": orNull(summary),
+			"summary": orNull(summary), "run": orNull(run),
 		}, nil)
 	if err != nil {
 		return Story{}, fmt.Errorf("set status: %w", err)
