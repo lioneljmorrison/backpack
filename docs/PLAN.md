@@ -1322,6 +1322,15 @@ for a small story; a hard one counts risk twice, and the page says so above.
 A scorecard without places looks as it did. Builds send no points. Moving a
 model by hand is another story.
 
+**Models: the words follow the engine's order** (2026-12-31, S-242). The engine
+no longer orders by points: proven models go by their time for accepted work,
+weighed by what asking costs, and it sends a place and a note. The words at the
+top say that, and do not mention points, which an older engine still sends and
+the rows still show. "Gets a turn" is gone, superseding S-191 above: an unproven
+model may get an early turn or go after the proven ones, and the page cannot
+tell which, so its place and note say it. A model in use with a note but no place
+says nothing of when it is asked: the note says why.
+
 **Models: cut off, used up, closed or not used** (2026-12-30, S-194, S-205). A disconnected
 model used to read only "No tries recorded", like one nobody had tried. A row
 in use now takes a line from the sources the same program reports, joined by

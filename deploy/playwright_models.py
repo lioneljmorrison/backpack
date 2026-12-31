@@ -15,8 +15,10 @@ at the left, the bar filled to its share, green when asked first and red when
 asked last; at 390 px model and label on one line with the bar and details
 under them; the fold closed at first; a very long model name wrapping inside
 its row; and no sideways scrolling at either width. Then a scorecard that says
-where each model comes: the rows painted in that order, each with its place,
-its reason and its points unclipped. Last, sources that can't be reached, are
+where each model comes: the rows painted in that order, each with its place
+and reason unclipped, under words that say how the order is made, and no tag
+but on a failing model. It is sent twice: with points, as an older engine
+sends it, and without. Last, sources that can't be reached, are
 at their stop, are closed or refused the program: the rows painted with "Needs
 you" or "Not reachable" and its reason, "Allowance used up", or "Closed" and
 any reason, on a line of their own. A "Needs you" line is a link to the
@@ -86,8 +88,9 @@ def placed(job, source, model, place, points, note, **kw):
 NOTE = "A long reason: " + "unbroken" * 12 + " and then ordinary words " + "to the end " * 8
 NOTE = NOTE[:200]
 
-# Sent out of order: the page is to put them in their places. The new model has
-# more points than the one after it, because it gets a turn.
+# Sent out of order: the page is to put them in their places. It carries the
+# points an older engine sends; the new model has more than the one after it,
+# because it gets a turn.
 PLACED = [
     placed("check_tests", "service-d-free", "vendor/model-d-free", 4, (2, 3, 0),
            "Failing at this job, so it is asked only when nothing else can be.",
@@ -101,6 +104,14 @@ PLACED = [
     placed("decide", "service-a", "model-a", 1, None, "The only one offered.", recent=(4, 4), seconds=20),
     row("build", "service-a", "model-a", (7, 9), "", seconds=400),
 ]
+
+# The same from an engine that sends no points, with a new model at decide,
+# which goes after the proven ones.
+AFTER = "Not tried enough at this job to judge, so it goes after the proven models."
+NO_POINTS = [{k: v for k, v in r.items() if k not in ("risk", "time", "cost")} for r in PLACED]
+NO_POINTS.append(placed("decide", "service-b", "vendor/model-new", 2, None, AFTER, group="unproven"))
+
+ORDER_WORDS = "Where models have a place, they are asked in that order."
 
 # Each used row of a block, as painted, top to bottom.
 PLACED_JS = """job => {
@@ -129,13 +140,21 @@ PLACED_JS = """job => {
 }"""
 
 
-def check_placed(page, width):
+def check_placed(page, width, points):
+    intro = page.locator("h1 + p")
+    words, box = intro.inner_text(), intro.bounding_box()
+    if ORDER_WORDS not in words or "points" in words or "free ones are asked first" in words:
+        fail("%d px: the page with places says %r" % (width, words))
+    if not intro.is_visible() or box["x"] + box["width"] > width or intro.evaluate("e => e.scrollWidth > e.clientWidth + 1"):
+        fail("%d px: the words at the top are not painted whole: %r" % (width, box))
     rows = page.evaluate(PLACED_JS, "Check tests")
     got = [(r["name"], r["place"], r["tag"], r["points"]) for r in rows]
-    want = [("model-c", "#1", "Gets a turn", "5 points: risk 3, time 2, cost 0"),
+    want = [("model-c", "#1", "", "5 points: risk 3, time 2, cost 0"),
             ("model-b", "#2", "", "2 points: risk 1, time 1, cost 0"),
             ("model-a", "#3", "", "5 points: risk 1, time 2, cost 2"),
             ("model-d", "#4", "Asked last", "5 points: risk 2, time 3, cost 0")]
+    if not points:
+        want = [w[:3] + ("",) for w in want]
     if got != want:
         fail("%d px: the placed rows paint as %r, want %r" % (width, got, want))
     for i, r in enumerate(rows):
@@ -157,9 +176,12 @@ def check_placed(page, width):
                 fail("%s: the %s runs out of its column: %r" % (who, part, b))
     if rows[3]["tagColor"] != BAD:
         fail("%d px: the failing model's tag is %s" % (width, rows[3]["tagColor"]))
-    only = page.evaluate(PLACED_JS, "Decide")
-    if [(r["place"], r["tag"], r["points"], r["note"]) for r in only] != [("#1", "", "", "The only one offered.")]:
-        fail("%d px: a placed row without points paints as %r" % (width, only))
+    decide = page.evaluate(PLACED_JS, "Decide")
+    want = [("#1", None, "", "The only one offered.")]
+    if not points:
+        want.append(("#2", None, "", AFTER))
+    if [(r["place"], r["tagBox"], r["points"], r["note"]) for r in decide] != want:
+        fail("%d px: the rows at decide paint as %r" % (width, decide))
     build = page.evaluate(PLACED_JS, "Build")
     if len(build) != 1 or build[0]["place"] or build[0]["tag"] or build[0]["noteBox"]:
         fail("%d px: the build block changed: %r" % (width, build))
@@ -200,6 +222,9 @@ AWAY = [
     row("write_tests", "fine-service", "model-fine", (10, 10), seconds=240),
     row("write_tests", "shut-service", "model-shut", (3, 4), seconds=30),
     row("write_tests", "unreported-service", "model-unreported", group="unproven"),
+    # No place and nothing marked away: the note alone says why.
+    dict(row("write_tests", "fine-service", "model-waiting", group="unproven"),
+         note="Nothing has been tried yet, so models are not compared."),
     row("write_tests", "quiet-service", "model-quiet", (5, 6), seconds=45),
     # No place, with the words a program sends for a source it has closed.
     dict(row("write_tests", "drained-service", "model-drained", (2, 2), seconds=20),
@@ -225,6 +250,7 @@ MARKS = {
     ("Write tests", "model-quiet"): ("Closed", ""),
     ("Write tests", "model-drained"): ("Allowance used up", ""),
     ("Write tests", "model-unreported"): None,
+    ("Write tests", "model-waiting"): None,
     ("Write tests", "model-locked"): ("Needs you", "Not signed in."),
     ("Check tests", "model-barred"): ("Needs you", LONG_REASON),
     ("Check tests", "model-spent"): ("Allowance used up", ""),
@@ -285,15 +311,19 @@ def check_away(page, width):
             fail("%s: %r is painted %s" % (who, r["tag"], r["tagColor"]))
     # The place, the tag and the note of a marked row still paint.
     spent = used[("Check tests", "model-spent")]
-    if "#1" not in spent["label"] or "Gets a turn" not in spent["label"] or not spent["note"]:
-        fail("%d px: the mark took the place, tag or note away: %r" % (width, spent))
+    if spent["label"] != "#1" or not spent["note"]:
+        fail("%d px: the mark took the place or note away: %r" % (width, spent))
     # With no place, a marked row does not also say when it is asked.
     for key, label in ((("Write tests", "model-shut"), ""), (("Write tests", "model-quiet"), ""),
                        (("Write tests", "model-drained"), ""), (("Write tests", "model-locked"), ""),
                        (("Write tests", "model-fine"), "Asked first"),
-                       (("Write tests", "model-unreported"), "Asked next")):
+                       (("Write tests", "model-unreported"), "Asked next"),
+                       (("Write tests", "model-waiting"), "")):
         if used[key]["label"] != label:
             fail("%d px: %s is labelled %r, want %r" % (width, key[1], used[key]["label"], label))
+    waiting = used[("Write tests", "model-waiting")]
+    if not waiting["note"].startswith("Nothing has been tried yet") or not waiting["why"] or waiting["why"]["h"] < 15:
+        fail("%d px: the unplaced row's note is not painted: %r" % (width, waiting))
     xs = {round(r["model"]["x"]) for r in rows}
     if len(xs) != 1:
         fail("%d px: the model column starts at %s" % (width, sorted(xs)))
@@ -488,16 +518,13 @@ def main():
 
             if not page.get_by_text("free ones are asked first").is_visible():
                 fail("%d px: the page without places does not say how models are asked" % width)
-            send(PLACED)
-            page.goto(URL + "/models")
-            if not page.get_by_text("the fewest points goes first").is_visible():
-                fail("%d px: the page with places does not say fewest points goes first" % width)
-            if page.get_by_text("free ones are asked first").count():
-                fail("%d px: the page with places still says the old order" % width)
-            check_placed(page, width)
-            no_sideways_scroll(page, "%d px: the placed page" % width)
-            shot(page, "models-placed-%d" % width)
-            print("ok at %d px: the placed page" % width)
+            for scores, points, name in ((NO_POINTS, False, "models-placed"), (PLACED, True, "models-points")):
+                send(scores)
+                page.goto(URL + "/models")
+                check_placed(page, width, points)
+                no_sideways_scroll(page, "%d px: %s" % (width, name))
+                shot(page, "%s-%d" % (name, width))
+                print("ok at %d px: %s" % (width, name))
 
             put("sources", {"sources": SOURCES})
             send(AWAY)
