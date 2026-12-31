@@ -14,8 +14,9 @@ import (
 
 // The models page (S-190) is the scorecard each program sends: a block per
 // job, a row per service and model. The ones in use come first, in the order
-// they are asked, and the rest are folded away. Like the Services page it
-// watches nothing: a reload shows the latest list.
+// they are asked, and the rest are folded away. Under it comes each service's
+// whole list of models (S-192). Like the Services page it watches nothing: a
+// reload shows the latest lists.
 
 // modelJobNames is each job the page knows, in the order it shows them. A job
 // it doesn't know follows them under its own name.
@@ -32,12 +33,64 @@ var modelJobNames = []struct{ id, name string }{
 // buildJob is the job whose models the scorecard records but does not choose.
 const buildJob = "build"
 
-// modelsProgram is one program's scorecard and when the board received it.
+// modelsProgram is one program's scorecard, when the board received it, and
+// the models its services offer.
 type modelsProgram struct {
-	Actor   string
-	SentAt  string
-	SentAgo string
-	Jobs    []modelsJob
+	Actor    string
+	SentAt   string
+	SentAgo  string
+	Jobs     []modelsJob
+	Services []offerService
+}
+
+// offerService is one service's list: the models that show, and those folded
+// away as not used.
+type offerService struct {
+	board.CatalogueService
+	CheckedAgo    string
+	Shown, Unused []offerRow
+}
+
+// offerRow is one model a service offers, its mark and the mark's colour.
+type offerRow struct{ ID, Mark, Tone string }
+
+// newFor is how long before a service was checked a model first listed still
+// counts as new.
+const newFor = 7 * 24 * time.Hour
+
+// offerServices marks each model of a program's lists: in use when the program
+// offers it a job or its scorecard has it in use from that service, new when
+// it was first listed lately, and otherwise not used.
+func offerServices(services []board.CatalogueService, scores []board.Score, now time.Time) []offerService {
+	used := map[[2]string]bool{}
+	for _, s := range scores {
+		if s.InUse {
+			used[[2]string{s.Source, s.Model}] = true
+		}
+	}
+	out := make([]offerService, 0, len(services))
+	for _, s := range services {
+		o := offerService{CatalogueService: s}
+		// A time that is empty leaves the zero time, and no model new.
+		checked, err := time.Parse(time.RFC3339, s.CheckedAt)
+		if err == nil {
+			// The program's clock may run ahead of the board's.
+			o.CheckedAgo = heardAgo(max(0, now.Sub(checked)))
+		}
+		for _, m := range s.Models {
+			first, firstErr := time.Parse(time.RFC3339, m.FirstListed)
+			switch {
+			case len(m.Jobs) > 0 || used[[2]string{s.Name, m.ID}]:
+				o.Shown = append(o.Shown, offerRow{m.ID, "In use", "good"})
+			case err == nil && firstErr == nil && checked.Sub(first) <= newFor:
+				o.Shown = append(o.Shown, offerRow{m.ID, "New", "new"})
+			default:
+				o.Unused = append(o.Unused, offerRow{ID: m.ID, Mark: "Not used"})
+			}
+		}
+		out = append(out, o)
+	}
+	return out
 }
 
 // modelsJob is one job's block: the models in use now, and those tried before.
@@ -235,9 +288,14 @@ type modelsData struct {
 }
 
 // models renders the models page: each program's scorecard, with what its
-// sources say of the models in use.
+// sources say of the models in use, and its services' lists.
 func (s *site) models(w http.ResponseWriter, r *http.Request) {
-	list, err := s.board.ProgramScorecards()
+	scorecards, err := s.board.ProgramScorecards()
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	catalogues, err := s.board.ProgramCatalogues()
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -251,16 +309,30 @@ func (s *site) models(w http.ResponseWriter, r *http.Request) {
 	for _, p := range reported {
 		sources[p.Actor] = p.Sources
 	}
-	// The board's order is unspecified; the actor keeps the page stable.
-	slices.SortFunc(list, func(a, b board.ProgramScorecard) int { return cmp.Compare(a.Actor, b.Actor) })
-	now := deskNow(r)
-	data := modelsData{Programs: make([]modelsProgram, 0, len(list))}
-	for _, p := range list {
-		if len(p.Scores) == 0 {
-			continue
+	// A program is on the page for either list, so both are gathered by actor.
+	scored := make(map[string]board.ProgramScorecard, len(scorecards))
+	offered := make(map[string][]board.CatalogueService, len(catalogues))
+	var actors []string
+	for _, p := range scorecards {
+		if len(p.Scores) > 0 {
+			scored[p.Actor], actors = p, append(actors, p.Actor)
 		}
-		m := modelsProgram{Actor: p.Actor, SentAt: p.SentAt, Jobs: modelJobBlocks(p.Scores)}
-		markAway(m.Jobs, sources[p.Actor], now)
+	}
+	for _, p := range catalogues {
+		if len(p.Services) > 0 {
+			offered[p.Actor], actors = p.Services, append(actors, p.Actor)
+		}
+	}
+	// The board's order is unspecified; the actor keeps the page stable.
+	slices.Sort(actors)
+	actors = slices.Compact(actors)
+	now := deskNow(r)
+	data := modelsData{Programs: make([]modelsProgram, 0, len(actors))}
+	for _, actor := range actors {
+		p := scored[actor]
+		m := modelsProgram{Actor: actor, SentAt: p.SentAt, Jobs: modelJobBlocks(p.Scores),
+			Services: offerServices(offered[actor], p.Scores, now)}
+		markAway(m.Jobs, sources[actor], now)
 		if t, err := time.Parse(time.RFC3339, p.SentAt); err == nil {
 			m.SentAgo = heardAgo(now.Sub(t))
 		}

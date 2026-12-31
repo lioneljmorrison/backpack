@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """The models page, painted at desktop and phone width (S-190, S-191, S-194,
 S-203, S-204,
-S-205).
+S-205, S-192).
 
 Run against a throwaway stack with a token of its own: the run sends its own
-scorecard and source readings, which replace that token's whole lists, and it
-expects no other program to have sent one. Every name in the fixture is invented.
+scorecard, source readings and model lists, which replace that token's whole
+lists, and it expects no other program to have sent one. Every name in the fixture is invented.
 
     BACKPACK_URL=http://127.0.0.1:<port> BACKPACK_TOKEN=<token> \
         SHOTS=<folder> python3 deploy/playwright_models.py
@@ -22,8 +22,13 @@ sends it, and without. Last, sources that can't be reached, are
 at their stop, are closed or refused the program: the rows painted with "Needs
 you" or "Not reachable" and its reason, "Allowance used up", or "Closed" and
 any reason, on a line of their own. A "Needs you" line is a link to the
-Services page, where Try again now is (deploy/playwright_services.py). SHOTS,
-when set, gets the screenshots.
+Services page, where Try again now is (deploy/playwright_services.py).
+
+Then each service's whole list of models: a section a service, with when it
+was checked, the models in use and new marked in their colours, the unused ones
+folded away until opened, a service that couldn't be asked with its reason and
+last list, and one with no list saying its models are typed in. It is painted
+on its own and under a scorecard. SHOTS, when set, gets the screenshots.
 """
 import json
 import os
@@ -452,6 +457,129 @@ def folds(page):
         all: d.querySelectorAll('.score-row').length }))""")
 
 
+ACCENT = "rgb(124, 196, 255)"  # --accent #7cc4ff
+BARE_ID = "vendor/" + "y" * 193  # 200, the most, with nowhere to break
+BAD_NEWS = ("It did not answer: " + "unbroken" * 20 + " and then ordinary words " + "to the end " * 20)[:500].strip()
+
+
+def ago(**kw):
+    return (datetime.now(timezone.utc) - timedelta(**kw)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def offered(name, state="listed", models=(), reason="", checked=None):
+    return {"name": name, "state": state, "reason": reason,
+            "checked_at": ago(minutes=12) if checked is None else checked, "models": list(models)}
+
+
+def model(name, first_listed="", jobs=()):
+    return {"id": name, "first_listed": first_listed, "jobs": list(jobs)}
+
+
+def catalogue():
+    return [
+        offered("service-a", models=[
+            model("vendor/unused-%02d:free" % i) for i in range(40)
+        ] + [
+            model("vendor/model-a", jobs=["build", "decide"]),
+            model("vendor/model-new", ago(days=2)),
+            model(LONG, ago(days=1)),
+            model(BARE_ID, jobs=["build"]),
+            model("vendor/" + "long-unused-name-" * 10),
+        ]),
+        offered("service-b", "failed", [model("vendor/model-b", jobs=["build"]), model("vendor/model-b-old")],
+                BAD_NEWS, ago(hours=3)),
+        offered("service-typed", "no_list", checked=""),
+        offered("a-service-with-a-very-long-name-xxxxxxxx", "failed", reason="Not signed in."),
+    ]
+
+
+# Each service's section as painted.
+OFFER_JS = """() => [...document.querySelectorAll('.offer')].map(s => {
+    const box = e => { const b = e.getBoundingClientRect();
+        return {x: b.left, y: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height}; };
+    const d = s.querySelector('details'), tag = s.querySelector('.tag.warn');
+    const rows = [...s.querySelectorAll('.offer-row')].filter(r => r.checkVisibility()).map(r => {
+        const id = r.querySelector('.offer-id'), t = r.querySelector('.tag');
+        return {id: id.innerText, mark: t.innerText.trim(), color: getComputedStyle(t).color,
+                folded: !!r.closest('details'), row: box(r), idBox: box(id), tagBox: box(t),
+                clipped: id.scrollWidth > id.clientWidth + 1 && getComputedStyle(id).display !== 'inline'};
+    });
+    return {name: s.querySelector('h3').innerText, text: s.innerText, box: box(s), rows,
+            problem: tag && tag.checkVisibility() ? tag.innerText.trim() : '',
+            fold: d && {h: d.getBoundingClientRect().height,
+                        summary: d.querySelector('summary').getBoundingClientRect().height,
+                        words: d.querySelector('summary').innerText}};
+})"""
+
+
+def check_offer(page, width, opened):
+    sections = page.evaluate(OFFER_JS)
+    names = [s["name"] for s in sections]
+    want = [s["name"] for s in catalogue()]
+    if names != want:
+        fail("%d px: the lists paint as %r" % (width, names))
+    a, b, typed, never = sections
+    for i, s in enumerate(sections):
+        if s["box"]["w"] <= 0 or s["box"]["r"] > width or (i and s["box"]["y"] < sections[i - 1]["box"]["b"]):
+            fail("%d px: the section of %s paints at %r" % (width, s["name"], s["box"]))
+        for r in s["rows"]:
+            who = "%d px, %s / %s" % (width, s["name"], r["id"][:30])
+            if r["clipped"] or r["idBox"]["x"] < r["row"]["x"] - 0.5 or r["tagBox"]["r"] > r["row"]["r"] + 0.5:
+                fail("%s: something runs out of its row" % who)
+            if r["idBox"]["r"] > r["tagBox"]["x"] + 0.5 or r["tagBox"]["h"] < 15 or r["tagBox"]["w"] < 30:
+                fail("%s: the mark is not painted beside the name: %r %r" % (who, r["idBox"], r["tagBox"]))
+            want_color = {"In use": GOOD, "New": ACCENT}.get(r["mark"])
+            if want_color and r["color"] != want_color:
+                fail("%s: %s is painted %s" % (who, r["mark"], r["color"]))
+            if r["mark"] == "Not used" and r["color"] in (GOOD, ACCENT):
+                fail("%s: Not used is painted %s" % (who, r["color"]))
+    shown = [(r["id"], r["mark"]) for r in a["rows"] if not r["folded"]]
+    if shown != [("vendor/model-a", "In use"), ("vendor/model-new", "New"), (LONG, "New"), (BARE_ID, "In use")]:
+        fail("%d px: the models showing are %r" % (width, shown))
+    long_rows = [r for r in a["rows"] if r["id"] in (LONG, BARE_ID)]
+    if any(r["idBox"]["h"] < 40 for r in long_rows):
+        fail("%d px: a very long id does not wrap" % width)
+    folded = [r for r in a["rows"] if r["folded"]]
+    if a["fold"]["words"] != "Not used (41)":
+        fail("%d px: the fold says %r" % (width, a["fold"]["words"]))
+    if opened:
+        if len(folded) != 41 or {r["mark"] for r in folded} != {"Not used"} or a["fold"]["h"] < 41 * 20:
+            fail("%d px: the opened fold paints %d rows" % (width, len(folded)))
+    elif folded or abs(a["fold"]["h"] - a["fold"]["summary"]) > 1:
+        fail("%d px: the fold is not closed at first: %r" % (width, a["fold"]))
+    if "Last checked" not in a["text"] or "12m ago" not in a["text"] or a["problem"]:
+        fail("%d px: service-a says %r" % (width, a["text"][:200]))
+    for part in ("Couldn't be asked", BAD_NEWS, "Last asked", "3h ago", "This is the list from when it last answered."):
+        if part not in b["text"]:
+            fail("%d px: the failed service does not paint %r" % (width, part))
+    if b["problem"] != "Couldn't be asked" or [r["id"] for r in b["rows"] if not r["folded"]] != ["vendor/model-b"]:
+        fail("%d px: the failed service does not keep its list: %r" % (width, b["rows"]))
+    if "its models are typed in by hand" not in typed["text"] or typed["rows"] or typed["fold"] or "Last " in typed["text"]:
+        fail("%d px: the service with no list says %r" % (width, typed["text"]))
+    if "There is no list from it yet." not in never["text"] or never["rows"] or never["fold"]:
+        fail("%d px: the service never listed says %r" % (width, never["text"]))
+
+
+def check_lists(page, width, scores, name):
+    send(scores)
+    put("models", {"services": catalogue()})
+    page.goto(URL + "/models")
+    if page.get_by_text(EMPTY).count():
+        fail("%d px: a page with lists says nothing was sent" % width)
+    if not page.get_by_role("heading", name="Models on offer").is_visible():
+        fail("%d px: the lists have no heading" % width)
+    if bool(scores) != bool(page.locator(".score-job").count()) or (not scores and page.locator(".score-sent").count()):
+        fail("%d px: the scorecard part is wrong for %s" % (width, name))
+    check_offer(page, width, False)
+    no_sideways_scroll(page, "%d px: %s" % (width, name))
+    shot(page, "%s-%d" % (name, width))
+    page.locator(".offer summary").first.click()
+    check_offer(page, width, True)
+    no_sideways_scroll(page, "%d px: %s opened" % (width, name))
+    shot(page, "%s-open-%d" % (name, width))
+    print("ok at %d px: %s" % (width, name))
+
+
 def main():
     if not TOKEN:
         fail("set BACKPACK_TOKEN to a token of this run's own")
@@ -460,6 +588,7 @@ def main():
         for width, height in ((1280, 900), (390, 844)):
             send([])
             put("sources", {"sources": []})
+            put("models", {"services": []})
             page = browser.new_page(viewport={"width": width, "height": height})
             page.goto(URL + "/sign-in")
             page.fill("input[name=token]", TOKEN)
@@ -537,6 +666,8 @@ def main():
             print("ok at %d px: the models that are away" % width)
             check_needs_you_leads_to_services(page, width)
             print("ok at %d px: Needs you leads to the services" % width)
+            check_lists(page, width, [], "models-lists")
+            check_lists(page, width, SCORES, "models-lists-scored")
             page.close()
         browser.close()
     print("PASS")
