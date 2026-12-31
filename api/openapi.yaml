@@ -1865,7 +1865,18 @@ paths:
         kind, with one of a pair, or with a number out of range is a bad line.
         Pieces and tries are those of the step the story is on: the newest
         line of that step that carries them is what pages show, and the next
-        step starts without them. The story must be one the
+        step starts without them. A `result` or `failure`
+        line may say how each check of the work came out, in `checks`: from 1
+        to 30, each with a `name` (one line of plain text, at most 80
+        characters, not repeated in the line), `runs` (one value for each try
+        that was checked, oldest first, from 1 to 20: `passed`, `failed`,
+        `skipped` or `not_reached`) and optionally `why` (one line of plain
+        text, at most 300 characters, why it last failed). Any other field in
+        a check refuses the line, as does `checks` on another kind; the
+        refusal names the line and the field, never the text. Secrets are cut
+        from each name and reason as from the text, and a name that was
+        nothing else is kept as "Check" and its place in the list. The run
+        panel shows where each check now stands. The story must be one the
         program holds or sent to review. Before a line is kept, Backpack cuts
         the known secret shapes from its text (a credential after a Bearer
         scheme, the configured Telegram bot token, and key-shaped strings) and
@@ -1889,6 +1900,7 @@ paths:
               example: |
                 {"agent_id": "a1", "kind": "step", "text": "Read the plan"}
                 {"agent_id": "a1", "kind": "stage", "text": "Running the tests", "stage": "tests", "try": 1}
+                {"agent_id": "a1", "kind": "failure", "text": "Building the change failed after 6 min with m: the checks did not pass", "checks": [{"name": "gofmt", "runs": ["passed", "passed"]}, {"name": "go vet", "runs": ["failed", "passed"], "why": "export.go:12: unreachable code"}, {"name": "error check", "runs": ["not_reached", "failed"], "why": "export.go:31: ignored error"}, {"name": "go test", "runs": ["not_reached", "not_reached"]}]}
       responses:
         "204": { description: The batch is kept }
         "400": { $ref: "#/components/responses/Invalid" }
@@ -2885,8 +2897,28 @@ components:
         pieces_working: { type: integer, minimum: 0, maximum: 50, description: "On a stage line, with pieces: how many are being worked now; left out it means 1" }
         tries_allowed: { type: integer, minimum: 1, maximum: 20, description: "On a stage or failure line: how many tries the step allows" }
         tries_left: { type: integer, minimum: 0, maximum: 20, description: "On a stage or failure line, with tries_allowed: how many are left" }
+        checks:
+          type: array
+          minItems: 1
+          maxItems: 30
+          description: "On a result or failure line: how each check of the work came out"
+          items: { $ref: "#/components/schemas/Check" }
         actor: { type: string, description: "The program (the posting token's actor) that kept the line" }
         at: { type: string, format: date-time }
+    Check:
+      type: object
+      description: How one check of a program's work came out
+      required: [name, runs]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80, description: "One line of plain text, not repeated in its line" }
+        runs:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: "One value for each try that was checked, oldest first"
+          items: { type: string, enum: [passed, failed, skipped, not_reached] }
+        why: { type: string, maxLength: 300, description: "One line of plain text: why it last failed" }
     LogEntry:
       type: object
       required: [id, at, actor, kind]

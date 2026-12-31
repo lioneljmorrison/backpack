@@ -381,7 +381,10 @@ banner current without a reload.
 Above the desks each running story has a panel. A program that says so on its
 work lines gets more in it: a build made of several tasks fills piece by
 piece ("Building task 2 of 3", then "Checking everything together"), and hearts
-show the tries the current step has left.
+show the tries the current step has left. A program that reports its checks
+gets a "Checks" list: what passed, what is failing and why, and what it keeps
+failing, first and marked as struggling. Passes read "Not checked yet" once a
+new build starts.
 
 Clicking a desk opens its panel — a side drawer docked to the window's right
 edge, full height and overlaying the desks (a full-width sheet on phones),

@@ -1,6 +1,7 @@
 package board_test
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -33,7 +34,7 @@ func TestPiecesAndTriesAreKept(t *testing.T) {
 	if l := ls[2]; l.PiecesWorking != nil || l.TriesAllowed != nil || l.TriesLeft != nil {
 		t.Fatalf("fields left out were kept: %+v", l)
 	}
-	if l := ls[3]; l != (board.WorkLine{AgentID: "a1", Kind: "step", Text: "Read the plan", Actor: "prog", At: l.At}) {
+	if l := ls[3]; !reflect.DeepEqual(l, board.WorkLine{AgentID: "a1", Kind: "step", Text: "Read the plan", Actor: "prog", At: l.At}) {
 		t.Fatalf("a line without the fields changed: %+v", l)
 	}
 }

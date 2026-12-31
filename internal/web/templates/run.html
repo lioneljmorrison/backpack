@@ -59,6 +59,22 @@
     {{range .Steps}}<li class="{{.Class}}{{if .Pieces}} split{{end}}"{{if or (eq .Class "now") (eq .Class "ask")}} aria-current="step"{{end}}>{{if .Pieces}}<span class="run-pieces" role="img" aria-label="{{.Label}}">{{range .Pieces}}<i class="{{.}}"></i>{{end}}</span>{{end}}{{.Name}}{{with .Count}}<span class="run-count">{{.}}</span>{{end}}</li>
     {{end}}
   </ol>
+  {{with .Checks}}
+  <div class="run-checks">
+    <p class="run-checks-head">Checks</p>
+    <ul aria-label="Checks">
+      {{range .}}
+      <li class="{{.Tone}}">
+        <span class="run-mark" aria-hidden="true">{{.Mark}}</span>
+        <span class="run-check">{{.Name}}{{if .Struggling}} <span class="run-struggling">Struggling</span>{{end}}</span>
+        <span class="run-state">{{.State}}</span>
+        <span class="run-goes">{{.Goes}}</span>
+        {{with .Why}}<span class="run-why">{{.}}</span>{{end}}
+      </li>
+      {{end}}
+    </ul>
+  </div>
+  {{end}}
   {{if .Rows}}
   <ol class="run-rows" aria-label="What happened">
     {{range .Rows}}
