@@ -1395,11 +1395,11 @@ first four marks, and "Paused" since S-207, come from one rule shared with the
 Models page. "Working" is
 only said of an open source whose program is connected now; otherwise the card
 says "Last read" with the age. The engine sends `standby` both for a source it
-has not read and for a paid emergency source that is off, told apart only by
+has not read and for a paid source kept for emergencies, told apart only by
 the reason text: "no reading yet" is "Not checked yet", any other is "On
 standby", which is not counted. The time a card gives is the program's last
-report, the only time sent; there is none per source. Editing services is a
-later story.
+report, the only time sent; there is none per source. A service can be asked
+for from the page since S-241 (below); changing or deleting one is not built.
 
 **Pause and Start a service** (2026-12-30, S-207). A person keeps the engine
 from using a service without editing a file on its machine. Each card carries
@@ -1462,9 +1462,9 @@ window's own stop, so the engine sends the same value in both.
 
 **Asking the engine to add a service** (2026-12-31, S-240). Adding a service
 meant editing a file on the engine's machine. A person's request is now kept
-and passed to one program; the form on the Services page is a later story
-(S-241), and there is no API route or MCP tool, since only a signed-in person
-may ask, as for Pause.
+and passed to one program, from the form on the Services page (S-241, below).
+There is no API route or MCP tool, since only a signed-in person may ask, as
+for Pause.
 
 A request (name, address, `openai` or `anthropic`, 1 to 20 models, free or
 paid, emergency only) is one node in the system graph per program and name,
@@ -1480,6 +1480,17 @@ The engine answers in `adds` beside its sources list, `added` or `refused` with
 a reason, and the field's presence, even empty, is how it says it can add. The
 list and the answers are one query. A request can be cancelled while waiting or
 dismissed once refused; an added one stays.
+
+**The form for adding a service** (2026-12-31, S-241). The Services page has
+a folded **Add a service** form under the cards, shown only when a program's
+latest list said it can add services; one such program is named, several are a
+choice with none preselected. It is paid and kept for emergencies unless a
+person says otherwise, and a small script keeps the emergency box following
+paid or free until it is touched. A refused form is rendered again with what
+was typed, not redirected. Waiting and refused requests have a line each, with
+**Cancel** or **Dismiss**, also when their program no longer says it can add;
+an added one has none, as its own card carries the program's reason, such as
+the command that saves its key. No key is ever typed into the page.
 
 **The idle-capacity alarm** (2026-12-16, S-145). Free capacity that sits idle
 raises an alarm: a source that is open, free and not paused while none of its agents holds

@@ -345,6 +345,19 @@ bars' two lines: the white one is how much of the time has passed, and no new
 work starts past the red one. It needs an engine that answers it (see
 `source_limits` in `api/openapi.yaml`).
 
+Under the cards, **Add a service** asks an engine to add an AI service that
+speaks the OpenAI or Anthropic style of API, for a signed-in browser only. It
+takes a name, the address (with its version part, such as `/v1`), the type, the
+model names one a line, free or paid, and **Only in an emergency** (ticked for
+a paid one until you set it). The form is there only when an engine says it can
+add services; with several, you choose one. No key is typed into the page:
+once added, the service's card says how to save it on the engine's machine. A
+line says the engine was asked, and whether it is still to connect, until the
+engine answers. An added service shows as a card; a refused one gives the
+engine's reason. **Cancel** withdraws a waiting request and **Dismiss** clears
+a refused one. A service can't be edited on the page. It needs an engine that
+answers it (see `add_sources` in `api/openapi.yaml`).
+
 A models link beside it leads to `/models`: a block per job showing how each
 model from each service has done — when it is asked (first, next or last), a
 bar for its last 10 tries, the average time and the tries in all. Models not

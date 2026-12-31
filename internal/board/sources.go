@@ -65,6 +65,9 @@ type ProgramSources struct {
 	ReadAt  string   `json:"read_at"`
 	// Asked names the sources a person has asked the program to try again.
 	Asked []string `json:"-"`
+	// TakesAdds is whether the program said, with this list, that it can add
+	// services.
+	TakesAdds bool `json:"-"`
 }
 
 // ValidateSources checks a whole list of readings before it is written,
@@ -329,7 +332,7 @@ func (b *Board) announceSources(actor string, sources []Source) {
 // ProgramSources lists every actor that submitted readings, including those
 // with an empty list. The order of programs is unspecified.
 func (b *Board) ProgramSources() ([]ProgramSources, error) {
-	res, err := b.system.ROQuery(`MATCH (p:ProgramSources) RETURN p.actor AS actor, p.sources AS sources, p.read_at AS read_at, p.tries AS tries`, nil, nil)
+	res, err := b.system.ROQuery(`MATCH (p:ProgramSources) RETURN p.actor AS actor, p.sources AS sources, p.read_at AS read_at, p.tries AS tries, p.takes_adds AS takes_adds`, nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("list program sources: %w", err)
 	}
@@ -348,7 +351,7 @@ func (b *Board) ProgramSources() ([]ProgramSources, error) {
 		for _, t := range strs(r, "tries") {
 			asked = append(asked, t[tryAt:])
 		}
-		out = append(out, ProgramSources{Actor: actor, Sources: sources, ReadAt: str(r, "read_at"), Asked: asked})
+		out = append(out, ProgramSources{Actor: actor, Sources: sources, ReadAt: str(r, "read_at"), Asked: asked, TakesAdds: flag(r, "takes_adds")})
 	}
 	return out, nil
 }

@@ -394,3 +394,27 @@ func TestBadAnswersAreRefusedAndNothingIsWritten(t *testing.T) {
 	}
 	engine(t, b, board.AddAnswer{ID: id, State: "refused", Reason: strings.Repeat("é", 300)})
 }
+
+// The Services page asks only a program that said it can add services, so the
+// list of programs says which did.
+func TestTheProgramListSaysWhichCanAddServices(t *testing.T) {
+	b := newBoard(t)
+	takes := func() bool {
+		t.Helper()
+		list, err := b.ProgramSources()
+		if err != nil || len(list) != 1 {
+			t.Fatal(list, err)
+		}
+		return list[0].TakesAdds
+	}
+	engine(t, b)
+	if !takes() {
+		t.Error("a program that speaks of adds is not listed as taking them")
+	}
+	if err := b.SetSources("prog", nil); err != nil {
+		t.Fatal(err)
+	}
+	if takes() {
+		t.Error("a list without adds still says the program takes them")
+	}
+}
