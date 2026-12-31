@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"fmt"
 	"html/template"
 	"net/http"
 	"regexp"
@@ -290,8 +291,9 @@ type floorData struct {
 	// no program that can answer the chat is connected. Empty otherwise.
 	ChatWaiting string
 	// Waiting is every story across the workspaces that waits on an open
-	// question, oldest ask first; the banner above the desks shows the
-	// count and the first. WaitingJSON is the same list for the live
+	// question, the one holding up the most stories first, then the oldest
+	// ask; the banner above the desks shows the count and the first few.
+	// WaitingJSON is the same list for the live
 	// re-read, as JSON safe to place in the page's script tag.
 	Waiting     []waitingItem
 	WaitingJSON template.JS
@@ -313,11 +315,35 @@ type waitingItem struct {
 	QuestionID string   `json:"question_id"`
 	Text       string   `json:"text"`
 	Options    []string `json:"options"`
+	// Behind says how many stories wait for this one, empty when none does.
+	Behind string `json:"behind"`
 
+	// behind is that number, for the order alone.
+	behind int
 	// askedAt is when the question was asked, for the order alone. The
 	// board keeps it as a string; the floor sorts by it, never shows it.
 	askedAt time.Time
 }
+
+// waitingShown is how many waiting stories the banner shows; floor.js has the
+// same number. The rest are counted and are on the desk.
+const waitingShown = 3
+
+func behindText(n int) string {
+	switch n {
+	case 0:
+		return ""
+	case 1:
+		return "1 story waits behind it"
+	}
+	return fmt.Sprintf("%d stories wait behind it", n)
+}
+
+// WaitingTop is the waiting stories the banner shows.
+func (d floorData) WaitingTop() []waitingItem { return d.Waiting[:min(len(d.Waiting), waitingShown)] }
+
+// WaitingMore is how many more wait than the banner shows.
+func (d floorData) WaitingMore() int { return len(d.Waiting) - len(d.WaitingTop()) }
 
 // waitingListJSON is the waiting list as JSON for the floor's live
 // re-read: null when nothing waits. Go's json.Marshal already escapes <, >
@@ -412,7 +438,7 @@ type headerCounts struct {
 // floorCounts counts the header's numbers: at work from the desks as they
 // stand, the rest from every workspace the page can read. It returns the
 // counts and the waiting list — the stories that wait on an open question —
-// built from the same reads, oldest ask first.
+// built from the same reads, the one holding up the most stories first.
 func floorCounts(desks []desk, open []openWorkspace) (headerCounts, []waitingItem) {
 	c := headerCounts{}
 	for _, d := range desks {
@@ -434,6 +460,8 @@ func floorCounts(desks []desk, open []openWorkspace) (headerCounts, []waitingIte
 				QuestionID: st.Question.ID,
 				Text:       st.Question.Text,
 				Options:    st.Question.Options,
+				Behind:     behindText(w.Behind[st.ID]),
+				behind:     w.Behind[st.ID],
 				askedAt:    waitOf(st.Question.AskedAt),
 			})
 		}
@@ -447,10 +475,13 @@ func floorCounts(desks []desk, open []openWorkspace) (headerCounts, []waitingIte
 		}
 	}
 	c.Waiting += len(inPhase)
-	// The banner shows the first: the oldest ask, the desk's own order —
-	// oldest first, ties by workspace then story id, so the first never
-	// depends on the order the board read the workspaces in.
+	// The question holding up the most stories comes first, then the desk's
+	// own order: oldest first, ties by workspace then story id, so the order
+	// never depends on the one the board read the workspaces in.
 	slices.SortStableFunc(waiting, func(a, b waitingItem) int {
+		if a.behind != b.behind {
+			return b.behind - a.behind
+		}
 		if !a.askedAt.Equal(b.askedAt) {
 			if a.askedAt.Before(b.askedAt) {
 				return -1
