@@ -41,16 +41,18 @@ type switching struct {
 }
 
 // confirmed says the program's report agrees with a choice: on, once its
-// scorecard or list uses the model; off, once a scorecard received after the
-// choice uses it for no job. The times are whole seconds, so a scorecard of
-// the same second may be the older one and confirms nothing.
+// scorecard or list uses the model; off, once a scorecard received not before
+// the choice uses it for no job. The times are whole seconds, and
+// the program may answer a choice within its second with the only scorecard it
+// sends for hours, so that second counts: an older scorecard of it still shows
+// a model that was in use as in use.
 func confirmed(c board.ModelChoice, inUse, scored bool, sentAt string) bool {
 	if c.On {
 		return inUse
 	}
 	chosen, chosenErr := time.Parse(time.RFC3339, c.At)
 	sent, sentErr := time.Parse(time.RFC3339, sentAt)
-	return !scored && chosenErr == nil && sentErr == nil && sent.After(chosen)
+	return !scored && chosenErr == nil && sentErr == nil && !sent.Before(chosen)
 }
 
 // setSwitches fills in each row's switch.

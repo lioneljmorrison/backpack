@@ -794,7 +794,6 @@ def check_switches(page, width, plain):
     r = painted(page, one, used, "Asked off", False, True, "In use", [asked])
     if "connects" in r["notes"][0]:
         fail("%d px: connected, says %r" % (width, r["notes"]))
-    time.sleep(1.1)  # the board's clock counts whole seconds
     report()  # an engine that ignores the choice
     page.goto(URL + "/models")
     painted(page, one, used, "Asked off", False, True, "In use", [asked])
@@ -821,7 +820,6 @@ def check_switches(page, width, plain):
     press(page, one, shared)
     painted(page, two, shared, "On", True, notes=["Also on at %s." % one])
     painted(page, one, shared, "Asked off", False, True, "In use", [asked, "Also on at %s." % two])
-    time.sleep(1.1)
     report(used_jobs=(), listed_jobs=("decide",), ignore=[(one, shared)])
     page.goto(URL + "/models")
     painted(page, two, shared, "On", True)

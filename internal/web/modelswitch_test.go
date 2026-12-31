@@ -172,7 +172,7 @@ func TestAPressIsKeptUnderTheSignedInNameAndSaysAskedUntilTheEngineAgrees(t *tes
 	wantNone(t, row, "when it connects")
 }
 
-func TestOffIsConfirmedOnlyByALaterScorecardThatDoesNotUseTheModel(t *testing.T) {
+func TestOffIsConfirmedOnlyByAScorecardNotBeforeTheChoiceThatDoesNotUseTheModel(t *testing.T) {
 	const chosen, later = "2026-12-29T11:00:00Z", "2026-12-29T11:00:01Z"
 	for _, tc := range []struct {
 		name, sent string
@@ -181,7 +181,9 @@ func TestOffIsConfirmedOnlyByALaterScorecardThatDoesNotUseTheModel(t *testing.T)
 		confirmed  bool
 	}{
 		{"an older scorecard", "2026-12-29T10:59:59Z", []board.Score{idle("decide", "service-a", "model-a")}, nil, false},
-		{"one in the same second", chosen, []board.Score{idle("decide", "service-a", "model-a")}, nil, false},
+		// The engine's one answer to a choice may land within its second.
+		{"one in the same second", chosen, []board.Score{idle("decide", "service-a", "model-a")}, nil, true},
+		{"one in the same second still using it", chosen, []board.Score{tried("decide", "service-a", "model-a")}, nil, false},
 		{"an older engine still using it", later, []board.Score{idle("build", "service-a", "model-a"), tried("decide", "service-a", "model-a")}, nil, false},
 		// The scorecard alone says, and the list's older job marks nothing.
 		{"its list still giving it a job", later, nil, []string{"build"}, true},

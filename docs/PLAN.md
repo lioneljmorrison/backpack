@@ -874,10 +874,12 @@ Every job list carries `models_off` and `models_on`, sorted by source then
 model and always present: their absence tells the engine this server cannot
 switch models. They hold a person's choices only, never defaults, and a change
 is pushed over the open job stream. The engine sends nothing new back: **off**
-is confirmed by a scorecard received after the choice with the model in use for
-no job, **on** by a row in use or a job in the list. A confirmed off shows as
-not in use even while an older list still gives it a job. Until then the switch reads "Asked off" or "Asked on". Times are whole seconds,
-so a scorecard of the same second confirms nothing.
+is confirmed by a scorecard received at or after the choice with the model in
+use for no job, **on** by a row in use or a job in the list. A confirmed off
+shows as not in use even while an older list still gives it a job. Until then
+the switch reads "Asked off" or "Asked on". Times are whole seconds, and the
+engine answers a choice with one scorecard, often within that second, so a
+scorecard of the same second counts.
 
 The page's switches are in one place, under the scorecard, grouped by service:
 every model of the lists, the scorecard and the choices made, so no engine need
