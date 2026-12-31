@@ -670,7 +670,9 @@ class Engine:
         self.thread.join(5)
 
 
-MUTED = "rgb(169, 178, 195)"  # --muted #a9b2c3
+# Longer than a host's clock steps back when it is set right (some virtual
+# machines do by over a second), so that reports and choices keep their order.
+CLOCK = 3
 NOTHING = "rgba(0, 0, 0, 0)"
 
 # One switch's row as painted.
@@ -798,6 +800,7 @@ def check_switches(page, width, plain):
     page.goto(URL + "/models")
     painted(page, one, used, "Asked off", False, True, "In use", [asked])
     shot(page, "switch-asked-%d" % width)
+    time.sleep(CLOCK)
     report(used_jobs=())
     page.goto(URL + "/models")
     painted(page, one, used, "Off", False, mark="Not used", notes=["Turned off by ui-check on 2"])
@@ -820,6 +823,7 @@ def check_switches(page, width, plain):
     press(page, one, shared)
     painted(page, two, shared, "On", True, notes=["Also on at %s." % one])
     painted(page, one, shared, "Asked off", False, True, "In use", [asked, "Also on at %s." % two])
+    time.sleep(CLOCK)
     report(used_jobs=(), listed_jobs=("decide",), ignore=[(one, shared)])
     page.goto(URL + "/models")
     painted(page, two, shared, "On", True)
@@ -839,7 +843,9 @@ def check_switches(page, width, plain):
     painted(page, one, used, "Asked on", True, True, "Not used",
             ["It will be sent when it connects.", "Gone: %s no longer lists it." % one])
 
-    # Scripts off: the same press works.
+    # Scripts off: the same press works. The model is in no scorecard now, so
+    # one of the press's own second would confirm it: the last one is made older.
+    time.sleep(CLOCK)
     plain.goto(URL + "/models")
     press(plain, one, used)
     painted(plain, one, used, "Asked off", False, True,
