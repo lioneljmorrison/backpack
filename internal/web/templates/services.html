@@ -192,7 +192,7 @@
 <section class="card-models" id="{{.Anchor}}" aria-label="{{.Name}} models">
   <p class="models-head"><strong>Models{{if .Total}}:{{end}}</strong>
     {{- if .Total}} {{.On}} of {{.Total}} on{{end}}
-    {{- if .CheckedAgo}} <span class="muted" title="{{.CheckedAt}}">· {{if eq .State "failed"}}asked{{else}}checked{{end}} {{.CheckedAgo}}</span>{{end}}</p>
+    {{- if .CheckedAgo}} <span class="muted">· {{if eq .State "failed"}}asked{{else}}checked{{end}} {{.CheckedAgo}}, <time datetime="{{.CheckedAt}}">{{when .CheckedAt}}</time></span>{{end}}</p>
   {{if .Listless}}
   <p class="muted">No list sent{{if .Scored}}: these are the ones it has used{{end}}.</p>
   {{else if eq .State "failed"}}

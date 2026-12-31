@@ -345,18 +345,46 @@ bars' two lines: the white one is how much of the time has passed, and no new
 work starts past the red one. It needs an engine that answers it (see
 `source_limits` in `api/openapi.yaml`).
 
-Under the cards, **Add a service** asks an engine to add an AI service that
-speaks the OpenAI or Anthropic style of API, for a signed-in browser only. It
-takes a name, the address (with its version part, such as `/v1`), the type, the
-model names one a line, free or paid, and **Only in an emergency** (ticked for
-a paid one until you set it). The form is there only when an engine says it can
-add services; with several, you choose one. No key is typed into the page:
-once added, the service's card says how to save it on the engine's machine. A
-line says the engine was asked, and whether it is still to connect, until the
-engine answers. An added service shows as a card; a refused one gives the
-engine's reason. **Cancel** withdraws a waiting request and **Dismiss** clears
-a refused one. A service can't be edited on the page. It needs an engine that
-answers it (see `add_sources` in `api/openapi.yaml`).
+Each card ends with its service's models: how many are on, when the program
+last asked the service for them, and an **On/Off** switch for each. The models
+that are on come first, then those you turned off, then the rest. A card shows
+12 and folds the others under **Show all**; a model that is on, or that you
+switched, is never folded. A model not yet in use, first listed in the last 7
+days before the service was checked, is marked **New**. A service that couldn't
+be asked says why and keeps its last list, one with no list to give says its
+models are typed in by hand, and a card for a service the program sent no list
+for says so, with switches for any models on the scorecard. A removed service's
+models are not shown. A program sends the lists with `PUT /v1/programs/models`.
+
+A switch says whether the engine may use the model at all, for any job. It is
+for a signed-in browser only; there is no API route or agent tool. A model
+nobody has switched is on if the engine uses it and off if it is only listed.
+After a press you come back to the switch, with its whole list open, and it
+reads "Asked off" or "Asked on", with who and when, until the engine's own
+report agrees; an engine that is not connected is sent the choice when it
+connects, and one that does not know the switch leaves it saying asked. Work
+already running finishes. Before you turn off the last model in use for a job,
+the row says which job. A model sold by two services has a switch at each, and
+the row says where else it is on. A switched model that leaves its service's
+list is marked gone and can still be changed. A choice for a service the
+program no longer reports is shown under the cards. The switches need an engine
+that answers them (see `models_off` and `models_on` in `api/openapi.yaml`);
+turning on a model the engine does not already use also waits for the engine to
+learn to do so.
+
+At the top of the page, **Add a service** asks an engine to add an AI service
+that speaks the OpenAI or Anthropic style of API, for a signed-in browser only.
+It takes a name, the address (with its version part, such as `/v1`), the type,
+the model names one a line, free or paid, and **Only in an emergency** (ticked
+for a paid one until you set it). The button is there only when an engine says
+it can add services, and otherwise the page says none can yet; with several,
+you choose one. No key is typed into the page: once added, the service's card
+says how to save it on the engine's machine. A line says the engine was asked,
+and whether it is still to connect, until the engine answers. An added service
+shows as a card; a refused one gives the engine's reason. **Cancel** withdraws
+a waiting request and **Dismiss** clears a refused one. A service can't be
+edited on the page. It needs an engine that answers it (see `add_sources` in
+`api/openapi.yaml`).
 
 A models link beside it leads to `/models`: a block per job showing how each
 model from each service has done — when it is asked (first, next or last), a
@@ -374,27 +402,6 @@ with its place and the reason, and the words at the top say how the order is
 made. Only a failing model keeps a tag beside its place. A program that sends
 points for risk, time and cost still has them shown. A program sends the list with `PUT /v1/programs/scorecard`, and
 the page reloads for the latest.
-Under the scorecard, "Models on offer" has a section for each service: its
-whole list, each model marked **In use**, **New** (first listed in the last 7
-days before the service was checked) or **Not used**, with the unused ones
-folded away, and when it was last checked. A service that couldn't be asked
-says why and keeps its last list; one with no list to give says its models are
-typed in by hand. A program sends the lists with `PUT /v1/programs/models`.
-Each model there has an **On/Off** switch that says whether the engine may use
-it at all, for any job, for a signed-in browser only; there is no API route or
-agent tool. A model nobody has switched is on if the engine uses it and off if
-it is only listed. After a press the switch reads "Asked off" or "Asked on",
-with who and when, until the engine's own report agrees; an engine that is not
-connected is sent the choice when it connects, and one that does not know the
-switch leaves it saying asked. Work already running finishes. Before you turn
-off the last model in use for a job, the row says which job. A model sold by
-two services has a switch at each, and the row says where else it is on. A
-switched model that leaves its service's list keeps its choice and can still be
-changed. Models on the scorecard have switches even where no list is sent, and
-each service's card on the Services page links to its models. It needs an
-engine that answers it (see `models_off` and `models_on` in
-`api/openapi.yaml`); turning on a model the engine does not already use also
-waits for the engine to learn to do so.
 A link in the header (an icon named "Activity", beside "Projects") leads
 to `/activity`: the latest notable events across the workspaces — stories
 moving to review or merged, questions asked and answered, program

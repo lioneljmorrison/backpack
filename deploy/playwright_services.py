@@ -42,11 +42,13 @@ counted on the floor; and the last service of a job warns before either press.
 The run adds back everything it removed.
 
 A card ends with its service's models and their switches; the switches
-themselves are pressed in deploy/playwright_models.py. A service is really asked for, from a button above the cards: the form is not there until the program says it
-can add services, then it is filled in and sent, and the run reads add_sources
-off the stream and answers it, refused and then added with the new card. It
-checks that a refused form keeps what was typed and says why where it can be
-seen, that "Only in an emergency" follows paid and free until it is touched
+themselves are pressed in deploy/playwright_models.py.
+
+A service is really asked for, from a button above the cards: the form is not
+there until the program says it can add services, then it is filled in and
+sent, and the run reads add_sources off the stream and answers it, refused and
+then added with the new card. It checks that a refused form keeps what was
+typed and says why where it can be seen, that "Only in an emergency" follows paid and free until it is touched
 (and stays ticked without scripts), Cancel and Dismiss, two programs as a
 choice with none guessed, and long text wrapping inside its box. The run
 leaves no request waiting or refused.
@@ -364,7 +366,8 @@ def check_card_models(page, width, name):
             or sw["x"] < box["x"] or sw["x"] + sw["width"] > box["x"] + box["width"] or sw["height"] < 44 \
             or models["y"] < bar.bounding_box()["y"] + bar.bounding_box()["height"]:
         fail("%d px: the models of %s paint as %r, %r in %r" % (width, name, head.inner_text(), sw, box))
-    card_shot(page, name, "card-models-%d" % width)
+    if SHOTS:
+        one.screenshot(path=os.path.join(SHOTS, "card-models-%d.png" % width))
 
 
 def check_pause_away(page, width):
@@ -789,7 +792,7 @@ def view_shot(page, name):
 def fill_add(page, name, url="https://api.example.com/v1", models="large-1"):
     page.get_by_label("Name", exact=True).fill(name)
     page.get_by_label("Address (URL)").fill(url)
-    page.get_by_label("Models").fill(models)
+    page.get_by_role("textbox", name="Models", exact=True).fill(models)
 
 
 def send_add(page):
@@ -821,6 +824,9 @@ def check_add(page, width, engine):
     page.goto(URL + "/services")
     if adds(page, width, "no program that adds")["form"] or page.get_by_text("Add a service").count():
         fail("%d px: a form with no program that can add services" % width)
+    said = page.get_by_text("No engine here can take a new service yet.")
+    if not said.is_visible() or said.bounding_box()["y"] > page.locator(".pay-card").first.bounding_box()["y"]:
+        fail("%d px: with no program that can add, the page does not say so above the cards" % width)
     shot(page, "add-none-%d" % width)
 
     report(few)
@@ -864,7 +870,7 @@ def check_add(page, width, engine):
         fail("%d px: a refused form says nothing that shows" % width)
     in_view(page, width, alert, "the refusal")
     kept = [page.get_by_label("Name", exact=True).input_value(), page.get_by_label("Address (URL)").input_value(),
-            page.get_by_label("Models").input_value(), free.is_checked(), emergency.is_checked()]
+            page.get_by_role("textbox", name="Models", exact=True).input_value(), free.is_checked(), emergency.is_checked()]
     if kept != [name, "https://api.example.com/v1?x=1", "large-1\nvendor/small:free", True, True]:
         fail("%d px: the refused form kept %r" % (width, kept))
     view_shot(page, "add-wrong-%d" % width)

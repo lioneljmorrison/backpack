@@ -10,8 +10,9 @@ import (
 )
 
 // A person turns a model on or off for the whole engine (S-243), on its
-// service's card (S-245). The switch shows what was chosen, or, for a model nobody has switched, whether the
-// engine uses it. A choice is "asked" until the program's own report agrees.
+// service's card (S-245). The switch shows what was chosen, or, for a model
+// nobody has switched, whether the engine uses it. A choice is "asked" until
+// the program's own report agrees.
 
 // modelSwitch is one model's switch and what is said beside it.
 type modelSwitch struct {

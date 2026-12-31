@@ -43,6 +43,7 @@ widths, under names of their own. SHOTS, when set, gets the screenshots.
 import http.client
 import json
 import os
+import re
 import socket
 import sys
 import threading
@@ -409,6 +410,12 @@ def shot(page, name):
         page.screenshot(path=os.path.join(SHOTS, name + ".png"), full_page=True)
 
 
+def view_shot(page, name):
+    """What is on screen, where the whole page would not show where the person is."""
+    if SHOTS:
+        page.screenshot(path=os.path.join(SHOTS, name + ".png"))
+
+
 def no_sideways_scroll(page, what):
     over = page.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
     if over > 0:
@@ -551,7 +558,8 @@ def check_offer(page, width, opened, scored):
     a, b = by["service-a"], by["service-b"]
     typed, never = by["service-typed"], by["a-service-with-a-very-long-name-xxxxxxxx"]
     on, total = (4, 47) if scored else (2, 45)
-    if a["head"] != "Models: %d of %d on \u00b7 checked 12m ago" % (on, total):
+    want = r"Models: %d of %d on \u00b7 checked 12m ago, \d{4}-\d\d-\d\d \d\d:\d\d" % (on, total)
+    if not re.fullmatch(want, a["head"]):
         fail("%d px: service-a says %r" % (width, a["head"]))
     if [r["on"] for r in a["rows"]] != [True] * on + [False] * (len(a["rows"]) - on):
         fail("%d px: the models that are on do not come first" % width)
@@ -613,16 +621,23 @@ def check_long_press(page, width):
     sources_named(name)
     send([])
     put("models", {"services": [offered(name, models=[model("vendor/m-%02d" % i) for i in range(20)])]})
+    # A press of the scorecard's own second to turn one off would be confirmed at once.
+    time.sleep(CLOCK)
     page.goto(URL + "/services")
     page.locator(".more-models summary").click()
     press(page, name, "vendor/m-17")
     r = painted(page, name, "vendor/m-17", "Asked on", True, True,
                 notes=["Will be sent when the engine connects."])
+    view_shot(page, "long-press-on-%d" % width)
     if not page.locator(".more-models").evaluate("d => d.open") or r["folded"]:
         fail("%d px: the list is not open, or the model turned on is folded" % width)
     press(page, name, "vendor/m-17")
-    painted(page, name, "vendor/m-17", "Asked off", False, True,
-            notes=["Will be sent when the engine connects."])
+    r = painted(page, name, "vendor/m-17", "Asked off", False, True,
+                notes=["Will be sent when the engine connects."])
+    # A model a person has switched stays above the fold, on or off.
+    if r["folded"] or not page.locator(".more-models").evaluate("d => d.open && d.getBoundingClientRect().height > 100"):
+        fail("%d px: turned off again, it is folded away or the list is shut" % width)
+    view_shot(page, "long-press-off-%d" % width)
 
 
 class Engine:

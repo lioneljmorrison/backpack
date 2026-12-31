@@ -102,7 +102,7 @@ func (o *offerService) arrange() {
 	}
 }
 
-// programModels is what the models page knows of one program's services: their
+// programModels is what is known of one program's models: its services'
 // lists, its scorecard and what a person chose.
 type programModels struct {
 	program string

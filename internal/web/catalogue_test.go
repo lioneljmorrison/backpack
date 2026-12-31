@@ -142,3 +142,14 @@ func TestATimeAheadOfTheBoardsClockIsShownAsNow(t *testing.T) {
 	// First listed after the last check is as new as can be.
 	wantAll(t, page, "· checked 0s ago", newRow("vendor/just-listed"))
 }
+
+// The time of the check is in the page, not in a tooltip: a phone has no
+// pointer to hover with, and times.js puts it on the reader's clock.
+func TestWhenTheListWasCheckedIsATimeOnTheReadersClock(t *testing.T) {
+	failed := listed("service-b", offeredModel("vendor/model-b", ""))
+	failed.State = "failed"
+	page := offerPage(t, nil, listed("service-a", offeredModel("vendor/model-a", "")), failed)
+	at := `<time datetime="` + checked + `">2026-12-29 08:00</time>`
+	wantAll(t, page, "· checked 4h ago, "+at, "· asked 4h ago, "+at)
+	wantNone(t, page, `title="`+checked)
+}

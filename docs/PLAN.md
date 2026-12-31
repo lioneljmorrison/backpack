@@ -848,15 +848,16 @@ model is one `source` and `model` everywhere), `state` (`listed`, `no_list` or
 `models` (`id`, `first_listed`, empty for the first scan, and the `jobs` it is
 offered for now). A new list replaces the old one whole, so the program resends
 a failed service's last models with `failed` and the reason. It is as strict as
-the scorecard, and a refusal leaves the saved list as it was. The Models page
-marks each model **In use** (it has jobs, or the same program's scorecard has
-it in use from that service), otherwise **New** (first listed no more than 7
-days before `checked_at`), otherwise **Not used**, which is folded away. Each
-program's list is one node in the system graph; HTTP only, no MCP tool and no
-read-back route.
+the scorecard, and a refusal leaves the saved list as it was. Each model is
+shown on its service's card on the Services page (S-245), marked **New** when
+it is not in use (it has no jobs, and the program's scorecard does not have it
+in use from that service) and was first listed no more than 7 days before
+`checked_at`.
+Each program's list is one node in the system graph; HTTP only, no MCP tool and
+no read-back route.
 
 **A person turns a model on or off for the whole engine** (2026-12-31, S-243).
-Each model on the Models page has a switch. **Off** means never used for any
+Each model on a Services page card has a switch. **Off** means never used for any
 job, models built into the engine included, and wins over an order set by hand.
 A model nobody switched keeps its default: on if the engine uses it, off if it
 is only listed. Like **Pause** it is a web action only: a signed-in browser
@@ -881,12 +882,18 @@ the switch reads "Asked off" or "Asked on". Times are whole seconds, and the
 engine answers a choice with one scorecard, often within that second, so a
 scorecard of the same second counts.
 
-The page's switches are in one place, under the scorecard, grouped by service:
-every model of the lists, the scorecard and the choices made, so no engine need
-send lists. A switched model is never folded away, and one that leaves its
-service's list is marked gone and can still be changed. Beside a switch that is
-on, the row names each job it would leave with no model; where the same model
-name is on at another service, it says which.
+The switches are on each service's card on the Services page (S-245; they were
+first under the scorecard on the Models page, which now holds only the
+scorecard), for every model of the lists, the scorecard and the choices made,
+so no engine need send lists. The card says how many are on and when the
+service was checked. Models on come first, then those turned off, then the
+rest as listed; past 12 the rest fold under **Show all**, and neither of the
+first two groups is ever folded. A press returns to that switch with the
+card's fold open. A switched model that leaves its service's list is marked
+gone and can still be changed. A removed service's models are not shown, and a
+choice for a service with no card is shown under the cards. Beside a switch
+that is on, the row names each job it would leave with no model; where the same
+model name is on at another service, it says which.
 
 ## How it will be built
 
@@ -1540,10 +1547,12 @@ list and the answers are one query. A request can be cancelled while waiting or
 dismissed once refused; an added one stays.
 
 **The form for adding a service** (2026-12-31, S-241). The Services page has
-a folded **Add a service** form under the cards, shown only when a program's
-latest list said it can add services; one such program is named, several are a
-choice with none preselected. It is paid and kept for emergencies unless a
-person says otherwise, and a small script keeps the emergency box following
+an **Add a service** button at the top, above the cards (under them until
+S-245), which opens the form. It is there only when a program's latest list
+said it can add services, and otherwise the page says no engine here can take
+one yet; one such program is named,
+several are a choice with none preselected. It is paid and kept for emergencies
+unless a person says otherwise, and a small script keeps the emergency box following
 paid or free until it is touched. A refused form is rendered again with what
 was typed, not redirected. Waiting and refused requests have a line each, with
 **Cancel** or **Dismiss**, also when their program no longer says it can add;
