@@ -839,6 +839,22 @@ leaves the saved list as it was. Jobs and models are not checked against
 anything. Each program's list is one node in the system graph; HTTP only, no
 MCP tool and no read-back route.
 
+**Programs report every model each service offers** (2026-12-31, S-192). The
+scorecard holds only what the engine uses, so a program also sends each
+service's whole list with `PUT /v1/programs/models {services: [...]}`: a
+service's `name` (the source name of the sources route and the scorecard, so a
+model is one `source` and `model` everywhere), `state` (`listed`, `no_list` or
+`failed`), `reason`, `checked_at` (when last asked, answered or not) and its
+`models` (`id`, `first_listed`, empty for the first scan, and the `jobs` it is
+offered for now). A new list replaces the old one whole, so the program resends
+a failed service's last models with `failed` and the reason. It is as strict as
+the scorecard, and a refusal leaves the saved list as it was. The Models page
+marks each model **In use** (it has jobs, or the same program's scorecard has
+it in use from that service), otherwise **New** (first listed no more than 7
+days before `checked_at`), otherwise **Not used**, which is folded away. Each
+program's list is one node in the system graph; HTTP only, no MCP tool and no
+read-back route.
+
 ## How it will be built
 
 - **A Go service with three ways in:** an **MCP server** for AI agents, an
@@ -2482,6 +2498,7 @@ POST /v1/workspaces/{ws}/batch                       1–100 POST/PATCH/DELETE r
 GET  /v1/programs/staff                              every program's staff roster; PUT replaces the caller's own
 PUT  /v1/programs/sources                            replaces the calling program's source readings; 204
 PUT  /v1/programs/scorecard                          replaces the calling program's scorecard of models by job; 204
+PUT  /v1/programs/models                             replaces the calling program's list of the models each service offers; 204
 PUT  /v1/programs/pause                              says what stops the calling program, or that nothing does; 204
 ```
 

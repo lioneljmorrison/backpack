@@ -152,6 +152,7 @@ input, select, textarea {
 .tag.bad { background: var(--bad-bg); color: var(--bad); border-color: transparent; }
 .tag.warn { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
 .tag.good { background: var(--good-bg); color: var(--good); border-color: transparent; }
+.tag.new { color: var(--accent); }
 /* A status label is short: it wraps as a whole tag, never mid-word, where
    rows flex and space runs out. The long warn tags stay wrappable. */
 .tag.status, .tag.effort, .tag.ask { white-space: nowrap; }
@@ -1009,6 +1010,17 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
 .score-job details { margin-top: 0.5rem; }
 .score-job summary { cursor: pointer; padding: 0.25rem 0; }
 .score-sent { overflow-wrap: anywhere; }
+.offer { margin: 0 0 1.5rem; }
+.offer h3, .offer p, .offer-from { overflow-wrap: anywhere; }
+.offer h3 { margin: 0 0 0.25rem; }
+.offer p { margin: 0 0 0.5rem; }
+.offer-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.offer-row { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.4rem 0.9rem; }
+.offer-row + .offer-row { border-top: 1px solid var(--line); }
+.offer-id { min-width: 0; overflow-wrap: anywhere; }
+.offer-row .tag { white-space: nowrap; }
+.offer details { margin-top: 0.5rem; }
+.offer summary { cursor: pointer; padding: 0.25rem 0; }
 @media (max-width: 640px) {
   .score-row { grid-template-columns: minmax(0, 1fr) auto; }
   .score-model { grid-column: 1; }

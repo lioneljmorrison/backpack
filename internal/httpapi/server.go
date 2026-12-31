@@ -76,6 +76,7 @@ func New(checks map[string]health.Check, lookup auth.LookupFunc, b *board.Board,
 	staffRoutes(v1, b)
 	sourceRoutes(v1, b)
 	scorecardRoutes(v1, b)
+	catalogueRoutes(v1, b)
 	pauseRoutes(v1, b)
 	chatRoutes(v1, b)
 	routeBoard(v1, b, programs)

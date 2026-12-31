@@ -167,6 +167,34 @@ paths:
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/programs/models:
+    put:
+      operationId: put_program_models
+      summary: Replace the calling program's list of the models each service offers
+      description: >-
+        The token's actor names the program whose whole list is replaced in one
+        write; an empty array clears it. A service's name is the same source
+        name that the sources and scorecard routes take, so one source and
+        model mean the same everywhere. Because the whole list is replaced, a
+        program that could not ask a service resends the models it last had
+        from it, with state failed and a reason. A refused request leaves the
+        previous list intact. Every member is required at every level.
+        Unknown, null and repeated members, a missing one, an empty or
+        half-sent body and content after the services object are refused with a
+        400 naming the field where there is one, as are a service named twice,
+        a model listed twice by a service and a job given twice to a model.
+        There is no read-back route: the Models page reads it board-side.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CatalogueRequest" }
+      responses:
+        "204":
+          description: The list was replaced; no body is returned
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /v1/programs/pause:
     put:
       operationId: put_program_pause
@@ -3167,6 +3195,91 @@ components:
         staff:
           type: array
           items: { $ref: "#/components/schemas/Agent" }
+    CatalogueRequest:
+      type: object
+      required: [services]
+      additionalProperties: false
+      description: >-
+        Every model each of a program's services offers. The whole request body
+        is at most 1 MiB.
+      properties:
+        services:
+          type: array
+          maxItems: 100
+          description: One entry a service; an empty array clears the list.
+          items: { $ref: "#/components/schemas/CatalogueService" }
+    CatalogueService:
+      type: object
+      required: [name, state, reason, checked_at, models]
+      additionalProperties: false
+      description: >-
+        What the program last heard of one service's models. Text follows the
+        board's plain-text rule, on one line.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 40
+          pattern: '^[^\r\n]+$'
+          description: >-
+            The service's source name, exactly as sent to the sources and
+            scorecard routes.
+          example: service-a
+        state:
+          type: string
+          enum: [listed, no_list, failed]
+          description: >-
+            listed: it answered with its list. no_list: it has none to give, so
+            its models are typed in by hand. failed: it could not be asked.
+          example: listed
+        reason:
+          type: string
+          maxLength: 500
+          pattern: '^[^\r\n]*$'
+          description: >-
+            Why it could not be asked. Required for failed, empty for listed,
+            optional for no_list, where the Models page does not show it.
+          example: ""
+        checked_at:
+          type: string
+          description: >-
+            When the service was last asked, answered or not, in RFC 3339; may
+            be empty only for no_list.
+          example: "2026-12-29T08:00:00Z"
+        models:
+          type: array
+          maxItems: 1000
+          description: For a failed service, the models last had from it.
+          items: { $ref: "#/components/schemas/CatalogueModel" }
+    CatalogueModel:
+      type: object
+      required: [id, first_listed, jobs]
+      additionalProperties: false
+      description: One model a service offers.
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: '^[^\r\n]+$'
+          description: The model's full id, as the scorecard names it.
+          example: vendor/model-a
+        first_listed:
+          type: string
+          description: >-
+            When the model was first listed, in RFC 3339; empty for one found
+            by the program's first scan of the service.
+          example: ""
+        jobs:
+          type: array
+          maxItems: 50
+          description: The jobs the program offers this model for now.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 40
+            pattern: '^[^\r\n]+$'
+          example: [build]
     ScorecardRequest:
       type: object
       required: [scores]

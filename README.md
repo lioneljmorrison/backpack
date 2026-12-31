@@ -374,6 +374,12 @@ with its place and the reason, and the words at the top say how the order is
 made. Only a failing model keeps a tag beside its place. A program that sends
 points for risk, time and cost still has them shown. A program sends the list with `PUT /v1/programs/scorecard`, and
 the page reloads for the latest.
+Under the scorecard, "Models on offer" has a section for each service: its
+whole list, each model marked **In use**, **New** (first listed in the last 7
+days before the service was checked) or **Not used**, with the unused ones
+folded away, and when it was last checked. A service that couldn't be asked
+says why and keeps its last list; one with no list to give says its models are
+typed in by hand. A program sends the lists with `PUT /v1/programs/models`.
 A link in the header (an icon named "Activity", beside "Projects") leads
 to `/activity`: the latest notable events across the workspaces — stories
 moving to review or merged, questions asked and answered, program
