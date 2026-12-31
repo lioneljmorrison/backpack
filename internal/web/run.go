@@ -251,13 +251,17 @@ func buildRun(in runInput) (runView, time.Time) {
 		}
 		since(last.Start)
 		var parts []string
-		if last.Nth > 1 && len(h.Attempts) > 1 {
-			if prev := h.Attempts[:len(h.Attempts)-1]; slices.ContainsFunc(prev, func(a board.Attempt) bool { return a.Retried }) {
+		if before := attemptBefore(h.Attempts); before != nil && last.Nth > 1 {
+			switch {
+			case before.Retried:
 				which := "The first attempt"
 				if last.Nth > 2 {
 					which = "An earlier attempt"
 				}
 				parts = append(parts, which+" failed, so another model is trying.")
+			case before.Outcome == board.AttemptUnreported:
+				// The job's start was sent again with no end between.
+				parts = append(parts, in.actor+" started again during this step.")
 			}
 		}
 		if n := progressNote(last.Note); n != "" {
@@ -462,6 +466,18 @@ func buildRun(in runInput) (runView, time.Time) {
 	}
 	v.Rows = runRows(in, working, lastResult, lastHeard)
 	return v, next
+}
+
+// attemptBefore is the go before the last one at the same job, or the same
+// piece of it. One that only stopped used no try and is passed over.
+func attemptBefore(attempts []board.Attempt) *board.Attempt {
+	last := attempts[len(attempts)-1]
+	for i := len(attempts) - 2; i >= 0; i-- {
+		if a := &attempts[i]; a.SamePiece(last) && a.Outcome != board.AttemptStopped {
+			return a
+		}
+	}
+	return nil
 }
 
 // pieceNow names the piece being built, empty when the attempt is not part of

@@ -614,3 +614,30 @@ func TestAStorysStreamPushesItsPanel(t *testing.T) {
 		t.Fatalf("the story's panel repeats the question form: %s", e.HTML)
 	}
 }
+
+// A program started again part-way through a job sends the job's start again.
+// Nothing failed then, even when an attempt at an earlier job did.
+func TestAProgramStartedAgainIsNotAFailedAttempt(t *testing.T) {
+	building := []string{
+		"checker|result|Checked the tests in 2 min with gpt-6.2-sol",
+		"builder|stage|build Building the change, try 1",
+		"builder|step|Writing it",
+		"builder|stage|build Building the change, try 1",
+	}
+	f := runSite(t)
+	id := heldStoryIn(t, f.b, "demo", "Export a board")
+	f.post(t, id, append(checking[:len(checking):len(checking)], building...)...)
+	p := panel(t, f.page(t, "/", id, time.Minute), id)
+	says(t, "the panel", p, "Building the change, second attempt, 1 min", "prog started again during this step.", "Nothing needs you",
+		"Building the change, first attempt Builder", "No end reported",
+		"Failed: the answer could not be used (not JSON). Trying another model.")
+	neverSays(t, "the panel", p, "so another model is trying")
+
+	// The same after a real failure of this very job: its row keeps it.
+	id = heldStoryIn(t, f.b, "demo", "Remember the filter")
+	f.post(t, id, append(checking[:len(checking):len(checking)], "checker|stage|tests Checking the tests, try 1",
+		"checker|step|codex is running the check_tests job on gpt-6.2-sol")...)
+	p = panel(t, f.page(t, "/", id, time.Minute), id)
+	says(t, "the panel", p, "prog started again during this step.", "Failed: the answer could not be used (not JSON). Trying another model.")
+	neverSays(t, "the panel", p, "so another model is trying")
+}
