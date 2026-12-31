@@ -14,9 +14,10 @@ import (
 
 // The models page (S-190) is the scorecard each program sends: a block per
 // job, a row per service and model. The ones in use come first, in the order
-// they are asked, and the rest are folded away. Under it comes each service's
-// whole list of models (S-192). Like the Services page it watches nothing: a
-// reload shows the latest lists.
+// they are asked, and the rest are folded away. Under it each service has its
+// models, from its whole list (S-192) and the scorecard, each with the switch
+// that turns it on or off for every job (modelswitch.go). Like the Services
+// page it watches nothing: a reload shows the latest lists.
 
 // modelJobNames is each job the page knows, in the order it shows them. A job
 // it doesn't know follows them under its own name.
@@ -34,61 +35,159 @@ var modelJobNames = []struct{ id, name string }{
 const buildJob = "build"
 
 // modelsProgram is one program's scorecard, when the board received it, and
-// the models its services offer.
+// its services' models. Listed says the program sent lists of models.
 type modelsProgram struct {
 	Actor    string
 	SentAt   string
 	SentAgo  string
 	Jobs     []modelsJob
+	Listed   bool
 	Services []offerService
 }
 
-// offerService is one service's list: the models that show, and those folded
-// away as not used.
+// offerService is one service's models: those that show, and those folded
+// away as not used. Listless is a service with no list from the program, and
+// Scored one with models on the scorecard.
 type offerService struct {
 	board.CatalogueService
-	CheckedAgo    string
-	Shown, Unused []offerRow
+	Anchor           string
+	Listless, Scored bool
+	CheckedAgo       string
+	Shown, Unused    []offerRow
 }
 
-// offerRow is one model a service offers, its mark and the mark's colour.
-type offerRow struct{ ID, Mark, Tone string }
+// offerRow is one model of a service, its mark, the mark's colour and its
+// switch.
+type offerRow struct {
+	ID, Mark, Tone string
+	Switch         modelSwitch
+}
+
+// programModels is what the models page knows of one program's services: their
+// lists, its scorecard and what a person chose.
+type programModels struct {
+	program string
+	lists   []board.CatalogueService
+	scores  []board.Score
+	sentAt  string // when the scorecard was received
+	choices map[board.ModelRef]board.ModelChoice
+}
+
+// services is every service in the lists, in their order, and then those only
+// the scorecard or a choice names, by name. Each has its listed models and
+// then, by name, those only the scorecard or a choice names.
+func (o programModels) services() []board.CatalogueService {
+	have := map[string]map[string]bool{}
+	for _, s := range o.lists {
+		have[s.Name] = map[string]bool{}
+		for _, m := range s.Models {
+			have[s.Name][m.ID] = true
+		}
+	}
+	var names []string
+	extra := map[string][]string{}
+	add := func(source, model string) {
+		if have[source] == nil {
+			have[source], names = map[string]bool{}, append(names, source)
+		}
+		if !have[source][model] {
+			have[source][model], extra[source] = true, append(extra[source], model)
+		}
+	}
+	for _, s := range o.scores {
+		add(s.Source, s.Model)
+	}
+	for ref := range o.choices {
+		add(ref.Source, ref.Model)
+	}
+	slices.Sort(names)
+	out := slices.Clone(o.lists)
+	for _, name := range names {
+		out = append(out, board.CatalogueService{Name: name})
+	}
+	for i := range out {
+		ids := extra[out[i].Name]
+		slices.Sort(ids)
+		out[i].Models = slices.Clone(out[i].Models)
+		for _, id := range ids {
+			out[i].Models = append(out[i].Models, board.CatalogueModel{ID: id})
+		}
+	}
+	return out
+}
 
 // newFor is how long before a service was checked a model first listed still
 // counts as new.
 const newFor = 7 * 24 * time.Hour
 
-// offerServices marks each model of a program's lists: in use when the program
-// offers it a job or its scorecard has it in use from that service, new when
-// it was first listed lately, and otherwise not used.
-func offerServices(services []board.CatalogueService, scores []board.Score, now time.Time) []offerService {
-	used := map[[2]string]bool{}
-	for _, s := range scores {
-		if s.InUse {
-			used[[2]string{s.Source, s.Model}] = true
-		}
+// offerServices marks each listed service's models: in use when the
+// program offers it a job or its scorecard has it in use from that service,
+// new when it was first listed lately, and otherwise not used.
+func offerServices(o programModels, now time.Time) []offerService {
+	used, scored := map[board.ModelRef]bool{}, map[board.ModelRef]bool{}
+	for _, s := range o.scores {
+		ref := board.ModelRef{Source: s.Source, Model: s.Model}
+		scored[ref] = true
+		used[ref] = used[ref] || s.InUse
 	}
-	out := make([]offerService, 0, len(services))
-	for _, s := range services {
-		o := offerService{CatalogueService: s}
+	var out []offerService
+	for i, s := range o.services() {
+		listless := i >= len(o.lists)
+		var own []board.CatalogueModel // as the program listed them
+		if !listless {
+			own = o.lists[i].Models
+		}
+		view := offerService{CatalogueService: s, Anchor: anchor("svc", o.program, s.Name), Listless: listless}
+		view.CatalogueService.Models = own
 		// A time that is empty leaves the zero time, and no model new.
 		checked, err := time.Parse(time.RFC3339, s.CheckedAt)
 		if err == nil {
 			// The program's clock may run ahead of the board's.
-			o.CheckedAgo = heardAgo(max(0, now.Sub(checked)))
+			view.CheckedAgo = heardAgo(max(0, now.Sub(checked)))
 		}
-		for _, m := range s.Models {
+		// A list that answers for every model the service has, and one that
+		// may be missing because it never answered.
+		whole := s.State == "listed" || s.State == "failed" && len(own) > 0
+		unknown := s.State == "failed" && len(own) == 0
+		for j, m := range s.Models {
+			ref := board.ModelRef{Source: s.Name, Model: m.ID}
+			view.Scored = view.Scored || scored[ref]
+			inUse := len(m.Jobs) > 0 || used[ref]
+			choice, chosen := o.choices[ref]
+			asked := chosen && !confirmed(choice, inUse, used[ref], o.sentAt)
+			// A confirmed off is not in use, whatever jobs an older list gives it.
+			inUse = inUse && (!chosen || choice.On || asked)
+			row := offerRow{ID: m.ID, Mark: "Not used", Switch: modelSwitch{Source: s.Name, Model: m.ID, On: inUse, used: inUse}}
 			first, firstErr := time.Parse(time.RFC3339, m.FirstListed)
 			switch {
-			case len(m.Jobs) > 0 || used[[2]string{s.Name, m.ID}]:
-				o.Shown = append(o.Shown, offerRow{m.ID, "In use", "good"})
+			case inUse:
+				row.Mark, row.Tone = "In use", "good"
 			case err == nil && firstErr == nil && checked.Sub(first) <= newFor:
-				o.Shown = append(o.Shown, offerRow{m.ID, "New", "new"})
-			default:
-				o.Unused = append(o.Unused, offerRow{ID: m.ID, Mark: "Not used"})
+				row.Mark, row.Tone = "New", "new"
+			}
+			if j >= len(own) && !inUse {
+				switch {
+				case whole:
+					row.Switch.Gone = s.Name + " no longer lists it"
+				case !unknown && !scored[ref]:
+					row.Switch.Gone = "the engine no longer reports it"
+				}
+			}
+			if chosen {
+				row.Switch.Choice, row.Switch.On, row.Switch.Asked = &choice, choice.On, asked
+			}
+			fold := row.Mark == "Not used" && row.Switch.Choice == nil // a switched model stays in sight
+			// The marks are of a list: with none, the switch alone says it.
+			if listless {
+				row.Mark, row.Tone = "", ""
+			}
+			if fold {
+				view.Unused = append(view.Unused, row)
+			} else {
+				view.Shown = append(view.Shown, row)
 			}
 		}
-		out = append(out, o)
+		out = append(out, view)
 	}
 	return out
 }
@@ -288,7 +387,7 @@ type modelsData struct {
 }
 
 // models renders the models page: each program's scorecard, with what its
-// sources say of the models in use, and its services' lists.
+// sources say of the models in use, and its services' models.
 func (s *site) models(w http.ResponseWriter, r *http.Request) {
 	scorecards, err := s.board.ProgramScorecards()
 	if err != nil {
@@ -305,23 +404,38 @@ func (s *site) models(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	choices, err := s.board.ModelChoices()
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	paused, err := s.board.SourceChoices()
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	sources := make(map[string][]board.Source, len(reported))
 	for _, p := range reported {
 		sources[p.Actor] = p.Sources
 	}
-	// A program is on the page for either list, so both are gathered by actor.
+	// A program is on the page for either list or for a choice made, so all are
+	// gathered by actor.
 	scored := make(map[string]board.ProgramScorecard, len(scorecards))
-	offered := make(map[string][]board.CatalogueService, len(catalogues))
+	lists := make(map[string][]board.CatalogueService, len(catalogues))
 	var actors []string
 	for _, p := range scorecards {
+		scored[p.Actor] = p // an empty one still says what isn't in use
 		if len(p.Scores) > 0 {
-			scored[p.Actor], actors = p, append(actors, p.Actor)
+			actors = append(actors, p.Actor)
 		}
 	}
 	for _, p := range catalogues {
 		if len(p.Services) > 0 {
-			offered[p.Actor], actors = p.Services, append(actors, p.Actor)
+			lists[p.Actor], actors = p.Services, append(actors, p.Actor)
 		}
+	}
+	for actor := range choices {
+		actors = append(actors, actor)
 	}
 	// The board's order is unspecified; the actor keeps the page stable.
 	slices.Sort(actors)
@@ -331,7 +445,12 @@ func (s *site) models(w http.ResponseWriter, r *http.Request) {
 	for _, actor := range actors {
 		p := scored[actor]
 		m := modelsProgram{Actor: actor, SentAt: p.SentAt, Jobs: modelJobBlocks(p.Scores),
-			Services: offerServices(offered[actor], p.Scores, now)}
+			Listed:   len(lists[actor]) > 0,
+			Services: offerServices(programModels{actor, lists[actor], p.Scores, p.SentAt, choices[actor]}, now)}
+		setSwitches(m.Services, switching{
+			program: actor, jobs: m.Jobs, paused: paused[actor],
+			connected: s.programs != nil && s.programs.Connected(actor),
+		})
 		markAway(m.Jobs, sources[actor], now)
 		if t, err := time.Parse(time.RFC3339, p.SentAt); err == nil {
 			m.SentAgo = heardAgo(now.Sub(t))

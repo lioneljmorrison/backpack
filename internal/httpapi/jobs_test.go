@@ -233,7 +233,7 @@ func TestConnectingGivesTheWholeListAtOnceWithEmptyListsNotNull(t *testing.T) {
 	_, raw, ok, _ := s.nextList(3 * time.Second)
 	// The feed gained its instructions list with S-114 and its chat list with
 	// S-156: both always present and empty when there is nothing to carry.
-	if !ok || raw != `{"build":[],"taken":[],"review":[],"instructions":[],"chat":[],"source_limits":[],"add_sources":[]}` {
+	if !ok || raw != `{"build":[],"taken":[],"review":[],"instructions":[],"chat":[],"source_limits":[],"add_sources":[],"models_off":[],"models_on":[]}` {
 		t.Fatalf("empty board: %q", raw)
 	}
 

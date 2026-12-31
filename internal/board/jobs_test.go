@@ -42,7 +42,7 @@ func TestExistingReviewUsesTheActorOfTheLatestMoveIntoReview(t *testing.T) {
 	}
 	// The feed gained its instructions list with S-114 and its chat list with
 	// S-156: both are always there, empty when nothing is waiting.
-	if string(data) != `{"build":[],"taken":[],"review":[{"story":"S-1"}],"instructions":[],"chat":[],"source_limits":[],"add_sources":[]}` {
+	if string(data) != `{"build":[],"taken":[],"review":[{"story":"S-1"}],"instructions":[],"chat":[],"source_limits":[],"add_sources":[],"models_off":[],"models_on":[]}` {
 		t.Fatalf("jobs after upgrade: %s", data)
 	}
 }

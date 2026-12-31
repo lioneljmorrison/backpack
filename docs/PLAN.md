@@ -855,6 +855,39 @@ days before `checked_at`), otherwise **Not used**, which is folded away. Each
 program's list is one node in the system graph; HTTP only, no MCP tool and no
 read-back route.
 
+**A person turns a model on or off for the whole engine** (2026-12-31, S-243).
+Each model on the Models page has a switch. **Off** means never used for any
+job, models built into the engine included, and wins over an order set by hand.
+A model nobody switched keeps its default: on if the engine uses it, off if it
+is only listed. Like **Pause** it is a web action only: a signed-in browser
+posts `POST /models/switch` (program, source, model, on); no API route or MCP
+tool.
+
+The choice (on or off, who, when) is one node in the system graph per program,
+source and model, apart from the program's reports. The press and its rules are
+one query: the last choice stands, repeating it keeps the first who and when,
+and only a model the program reported, on its scorecard or in its lists, or one
+already chosen for, is taken. Both reports are kept as JSON text, so the query
+searches the text for the name as it would be written.
+
+Every job list carries `models_off` and `models_on`, sorted by source then
+model and always present: their absence tells the engine this server cannot
+switch models. They hold a person's choices only, never defaults, and a change
+is pushed over the open job stream. The engine sends nothing new back: **off**
+is confirmed by a scorecard received at or after the choice with the model in
+use for no job, **on** by a row in use or a job in the list. A confirmed off
+shows as not in use even while an older list still gives it a job. Until then
+the switch reads "Asked off" or "Asked on". Times are whole seconds, and the
+engine answers a choice with one scorecard, often within that second, so a
+scorecard of the same second counts.
+
+The page's switches are in one place, under the scorecard, grouped by service:
+every model of the lists, the scorecard and the choices made, so no engine need
+send lists. A switched model is never folded away, and one that leaves its
+service's list is marked gone and can still be changed. Beside a switch that is
+on, the row names each job it would leave with no model; where the same model
+name is on at another service, it says which.
+
 ## How it will be built
 
 - **A Go service with three ways in:** an **MCP server** for AI agents, an

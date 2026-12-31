@@ -63,9 +63,14 @@ func (s *site) pauseWarnings(list []board.ProgramSources, choices map[string]map
 				}
 			}
 		}
-		if n := len(left); n > 1 {
-			return strings.Join(left[:n-1], ", ") + " or " + left[n-1]
-		}
-		return strings.Join(left, "")
+		return joined(left, "or")
 	}, nil
+}
+
+// joined is names as a sentence lists them, the last one after word.
+func joined(names []string, word string) string {
+	if n := len(names); n > 1 {
+		return strings.Join(names[:n-1], ", ") + " " + word + " " + names[n-1]
+	}
+	return strings.Join(names, "")
 }

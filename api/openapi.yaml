@@ -473,6 +473,20 @@ paths:
         workspace's list, and a change is sent at once. It never carries a key.
         Answer each in `adds` on `PUT /v1/programs/sources`; a request leaves
         the list once answered or cancelled.
+        `models_off` and `models_on` are the models a person has turned off or
+        on for this program, each a source and a model, sorted by source then
+        model. Both are always present, empty when nothing is chosen, which
+        tells the program this server can switch models; they are the same in
+        every workspace's list, and a change is sent at once. They carry only
+        a person's choices: a model in neither list keeps the program's own
+        rule. Never use a model in `models_off` for any job, including one
+        built into the program or placed by an order set by hand; work already
+        running finishes. Use a model in `models_on` as a candidate. A name
+        stays in its list even when the program no longer reports the model.
+        Nothing is sent back to confirm: the next `PUT /v1/programs/scorecard`
+        is the answer the Models page reads: off once no row of the model is
+        `in_use`; on once some row is, or `PUT /v1/programs/models` gives the
+        model a job.
 
         **The list is the state, not an event.** Never act on "a job arrived":
         read the list, and take a story with
@@ -533,7 +547,7 @@ paths:
             text/event-stream:
               schema:
                 $ref: "#/components/schemas/JobList"
-              example: { build: [{ story: S-12, repo: backpack }], taken: [S-9], review: [{ story: S-4 }], source_limits: [{ source: claude, window: week, stop: 85 }], add_sources: [{ id: 9f2a1c4b7d0e8a31, name: acme, url: 'https://api.example.com/v1', type: openai, models: [large-1], free: false, emergency: true }], instructions: [{ story: S-9, id: 9f2a1c, kind: nudge, text: wrap up, by: Jev, at: '2026-12-16T10:00:00Z' }], chat: [{ seq: 7, conversation: [{ seq: 7, actor: Jev, text: what is next, at: '2026-12-16T10:00:00Z', answered: false }] }] }
+              example: { build: [{ story: S-12, repo: backpack }], taken: [S-9], review: [{ story: S-4 }], source_limits: [{ source: claude, window: week, stop: 85 }], models_off: [{ source: acme, model: vendor/large-1 }], models_on: [], add_sources: [{ id: 9f2a1c4b7d0e8a31, name: acme, url: 'https://api.example.com/v1', type: openai, models: [large-1], free: false, emergency: true }], instructions: [{ story: S-9, id: 9f2a1c, kind: nudge, text: wrap up, by: Jev, at: '2026-12-16T10:00:00Z' }], chat: [{ seq: 7, conversation: [{ seq: 7, actor: Jev, text: what is next, at: '2026-12-16T10:00:00Z', answered: false }] }] }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -2647,7 +2661,7 @@ components:
     JobList:
       type: object
       description: A program's build jobs, held stories, stories in review, the instructions on its held stories, and the chat questions waiting for it. Each list is always present, with an empty array when it has no entries.
-      required: [build, taken, review, instructions, chat, source_limits, add_sources]
+      required: [build, taken, review, instructions, chat, source_limits, add_sources, models_off, models_on]
       properties:
         build:
           type: array
@@ -2703,6 +2717,14 @@ components:
           type: array
           description: "Every service a person has asked this program to add and it has not answered for, oldest first, then by id. Always present, empty when nothing waits"
           items: { $ref: "#/components/schemas/SourceAdd" }
+        models_off:
+          type: array
+          description: "Every model a person has turned off for this program, sorted by source then model; a choice stays even if the program no longer reports the model. Always present, empty when none"
+          items: { $ref: "#/components/schemas/ModelRef" }
+        models_on:
+          type: array
+          description: "Every model a person has turned on for this program, sorted by source then model. Always present, empty when none"
+          items: { $ref: "#/components/schemas/ModelRef" }
         chat:
           type: array
           description: >-
@@ -2710,6 +2732,13 @@ components:
             sequence order: unanswered, and unclaimed or claimed stale. Empty
             when the program has no agent that answers chat, or nothing waits.
           items: { $ref: "#/components/schemas/ChatJob" }
+    ModelRef:
+      type: object
+      description: One service's model, as the program named them
+      required: [source, model]
+      properties:
+        source: { type: string, description: "The source's name, as the program sent it" }
+        model: { type: string, description: "The model's name, as the program sent it" }
     ChatJob:
       type: object
       description: One question from the company conversation, waiting to be answered.
