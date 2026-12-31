@@ -683,6 +683,23 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
 .heart { width: 18px; height: 18px; fill: var(--bad); stroke: var(--bad); stroke-width: 2; }
 .heart.lost { fill: none; stroke: var(--muted); }
 .run-none { font-weight: 600; color: var(--bad); }
+.run-checks-head { font-size: 13px; font-weight: 600; color: var(--muted); }
+.run-checks ul { list-style: none; margin: 4px 0 0; padding: 0; }
+.run-checks li {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 4fr) minmax(0, 2fr) minmax(0, 4fr);
+  gap: 2px 12px;
+  align-items: baseline;
+  padding: 5px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.run-mark { text-align: center; color: var(--muted); }
+.run-state, .run-goes { color: var(--muted); }
+.run-checks li.ok .run-mark, .run-checks li.ok .run-state { color: var(--teal, var(--good)); }
+.run-checks li.bad .run-mark, .run-checks li.bad .run-state { color: var(--bad); }
+.run-struggling { display: inline-block; margin-left: 4px; padding: 0 8px; border: 1px solid var(--bad); border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--bad); }
+.run-why { grid-column: 2 / -1; color: var(--muted); }
 .run-rows { list-style: none; margin: 0; padding: 0; }
 .run-rows li {
   display: grid;
@@ -925,6 +942,9 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
 
 @media (max-width: 640px) {
   .run { padding: 16px; }
+  .run-checks li { grid-template-columns: 16px minmax(0, 1fr) auto; }
+  .run-goes, .run-why { grid-column: 2 / -1; }
+  .run-goes:empty { display: none; }
   .run-rows li { grid-template-columns: 56px 56px minmax(0, 1fr); }
   .run-did { grid-column: 2 / -1; }
   .run-took { grid-column: 2; }

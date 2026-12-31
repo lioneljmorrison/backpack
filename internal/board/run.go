@@ -73,6 +73,9 @@ type RunHistory struct {
 	// did. Another step starts without them.
 	Pieces *StepPieces
 	Tries  *StepTries
+	// Checks is where each check the lines named stands, in the order last
+	// reported.
+	Checks []CheckStatus
 }
 
 var (
@@ -170,6 +173,11 @@ func WalkRun(lines []WorkLine, complete bool) RunHistory {
 	stageAt := map[heartbeatKey]string{} // each agent's latest stage line
 	stages := map[string]*openStage{}    // each program's newest stage
 	for _, l := range lines {
+		// Read first: whatever the line is otherwise taken for, its checks are
+		// a go of them.
+		if len(l.Checks) > 0 {
+			h.Checks = reportChecks(h.Checks, l.Checks)
+		}
 		k := heartbeatKey{l.Actor, l.AgentID}
 		if l.Kind == "stage" {
 			stageAt[k] = l.At
@@ -253,6 +261,7 @@ func WalkRun(lines []WorkLine, complete bool) RunHistory {
 		}
 		began := beat.follow("run", l, heard || complete, l.At)
 		retry := retryLine.FindStringSubmatch(l.Text)
+		prev := a // the agent's attempt before this line
 		if began {
 			previous := a
 			a = &Attempt{Actor: l.Actor, AgentID: l.AgentID, Start: beat.JobStart, Outcome: AttemptOpen}
@@ -300,10 +309,19 @@ func WalkRun(lines []WorkLine, complete bool) RunHistory {
 		if job == "" && ends {
 			job = jobSaid(l.Text)
 		}
+		was := a.Job
 		if job != "" {
 			a.Job = job
 		} else if a.Job == "" {
 			a.Job = beat.Job
+		}
+		if !ends && changesCode(a.Job, l) {
+			// A line heard after a job that ended well is only a trailing one,
+			// unless it says that work is starting.
+			announced := l.Kind == "stage" || retry != nil || l.Kind == "step" && runningStep.MatchString(l.Text)
+			if began && (announced || prev == nil || !prev.endedWell()) || !began && a.Job != was {
+				stalePasses(h.Checks)
+			}
 		}
 		if m := runningOn.FindStringSubmatch(l.Text); m != nil && l.Kind == "step" {
 			a.Model = shortModel(m[1])

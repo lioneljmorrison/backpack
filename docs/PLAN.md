@@ -689,7 +689,12 @@ newline-delimited JSON — several lines in a request, at most 256 KiB, answered
 its step (`pieces`, `pieces_done` and `pieces_working`, which means 1 when
 left out), and a stage or failure line the tries of the step
 (`tries_allowed` and `tries_left`); all are optional, numbers that make no
-sense refuse the line, and they are kept with the line (S-184). In a build made
+sense refuse the line, and they are kept with the line (S-184). A result or
+failure line may carry `checks`, how each check of the work came out on each
+try (S-238): from 1 to 30, each a `name` (80 characters, not repeated), `runs`
+(1 to 20 of `passed`, `failed`, `skipped`, `not_reached`, oldest first) and
+optionally `why` (300 characters). A bad one refuses the line, naming the
+field, and secrets are cut from names and reasons as from text. In a build made
 of pieces the last piece is the check of everything together. Backpack adds the program (the token's
 actor) and the time, and appends the batch to the story's file on the files
 volume — one file per story, oldest line first. Only a story the program
@@ -1004,7 +1009,19 @@ with none left the panel says "No tries left", and says it needs the person
 only when something already does (a question, a hold). Both belong to one bar
 step and are not carried to the next (but Plan and Check tests are one stage
 with one count of tries), and with neither the panel shows no
-segments or hearts: it makes up no number. A desk names the piece in place of
+segments or hearts: it makes up no number. When result or failure lines carry
+checks (S-238), a "Checks" list sits between the bar and the attempts: each
+check's name, where it stands ("Passed", "Failing", "Skipped", "Not reached" or
+"Not checked yet"), its goes in words and, while it is failing, why. A check
+that failed its last two goes or more, counted across lines and past skipped
+and not-reached tries until a pass, is marked "Struggling", keeps its reason and
+comes first; other failing checks come next, then the rest as last reported. It
+is the current state, not a history: a check the newest line with checks left
+out reads "Not checked yet", and so does every pass once a new build starts or
+the tests are written again. A review or publishing leaves them, as does a
+line trailing a build that ended well. With dropped
+lines it claims no counts. It asks nothing of the person, and a finished story,
+whose lines are gone, has none. A desk names the piece in place of
 its job while the job is part of the build. Nothing is shown as
 running unless it is the newest attempt, has no end, has been heard from in
 the last two minutes, and its program is connected and not paused. Otherwise

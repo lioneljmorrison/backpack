@@ -63,9 +63,11 @@ type runView struct {
 	Steps               []runStep
 	// Split is true when a step is shown in pieces, and Hearts is nil when the
 	// lines said nothing of tries.
-	Split      bool
-	Hearts     *runHearts
-	Rows       []runRow
+	Split  bool
+	Hearts *runHearts
+	Rows   []runRow
+	// Checks is where each check stands, the struggling first.
+	Checks     []runCheck
 	Incomplete bool
 	// Question is the open question the panel puts, nil when there is none
 	// or the page asks it elsewhere.
@@ -474,6 +476,7 @@ func buildRun(in runInput) (runView, time.Time) {
 		v.Hearts = heartsOf(*t)
 	}
 	v.Rows = runRows(in, working, lastResult, lastHeard)
+	v.Checks = runChecks(h.Checks, h.Incomplete)
 	return v, next
 }
 

@@ -1,6 +1,7 @@
 package live_test
 
 import (
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -263,7 +264,7 @@ func TestWorkLinesReachOnlyTheStoryTheyWerePostedFor(t *testing.T) {
 	h.PublishLines("demo", "S-1", ls)
 	select {
 	case got := <-a:
-		if len(got) != 1 || got[0] != ls[0] {
+		if len(got) != 1 || !reflect.DeepEqual(got[0], ls[0]) {
 			t.Fatalf("got %+v, want %+v", got, ls)
 		}
 	case <-time.After(time.Second):

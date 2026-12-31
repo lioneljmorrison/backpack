@@ -33,6 +33,8 @@ type WorkLine struct {
 	PiecesWorking *int   `json:"pieces_working,omitempty"`
 	TriesAllowed  *int   `json:"tries_allowed,omitempty"`
 	TriesLeft     *int   `json:"tries_left,omitempty"`
+	// Checks is given on a result or failure line only.
+	Checks []Check `json:"checks,omitempty"`
 }
 
 // streamLine is one line as the program sends it. The program and the time
@@ -48,13 +50,15 @@ type streamLine struct {
 	PiecesWorking *int   `json:"pieces_working"`
 	TriesAllowed  *int   `json:"tries_allowed"`
 	TriesLeft     *int   `json:"tries_left"`
+	// Checks is read by parseChecks, which names the field it refuses.
+	Checks json.RawMessage `json:"checks"`
 }
 
 var (
 	streamKinds  = []string{"step", "command", "output", "result", "failure", "stage", "still_running", "reasoning"}
 	streamStages = []string{"plan", "tests", "build", "check", "review", "pr"}
 	streamFields = []string{"agent_id", "kind", "text", "stage", "try",
-		"pieces", "pieces_done", "pieces_working", "tries_allowed", "tries_left"}
+		"pieces", "pieces_done", "pieces_working", "tries_allowed", "tries_left", "checks"}
 )
 
 // MaxStreamLineText is the most characters one kept line's text holds. The
@@ -484,9 +488,13 @@ func parseStreamLine(line string, n int, staff map[string]bool, telegramToken st
 	if err := checkPiecesAndTries(in, n); err != nil {
 		return WorkLine{}, err
 	}
+	checks, err := parseChecks(in.Checks, in.Kind, n, telegramToken)
+	if err != nil {
+		return WorkLine{}, err
+	}
 	return WorkLine{AgentID: in.AgentID, Kind: in.Kind, Text: cutStreamSecrets(in.Text, telegramToken),
 		Stage: in.Stage, Try: in.Try, Pieces: in.Pieces, PiecesDone: in.PiecesDone, PiecesWorking: in.PiecesWorking,
-		TriesAllowed: in.TriesAllowed, TriesLeft: in.TriesLeft}, nil
+		TriesAllowed: in.TriesAllowed, TriesLeft: in.TriesLeft, Checks: checks}, nil
 }
 
 // encodeStreamLines writes the batch as newline-delimited JSON, the program
