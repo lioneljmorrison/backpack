@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"html"
 	"io/fs"
@@ -27,6 +28,8 @@ type runSiteFixture struct {
 	b        *board.Board
 	programs *live.Programs
 	dir      string
+	// setRun overwrites the tries kept with a finished story.
+	setRun func(t *testing.T, id string, run any)
 	// gone ends the program's jobs connection.
 	gone func()
 }
@@ -63,7 +66,14 @@ func runSite(t *testing.T) runSiteFixture {
 	t.Cleanup(programs.Close)
 	programs.OnChange(hub.PublishPause)
 	gone := programs.Connect("demo", "prog")
-	return runSiteFixture{h: New(known, b, nil, hub, nil, nil, nil, programs), b: b, programs: programs, dir: dir, gone: gone}
+	setRun := func(t *testing.T, id string, run any) {
+		t.Helper()
+		if _, err := db.SelectGraph(prefix+"ws:demo").Query("MATCH (s:Story {id: $id}) SET s.run = $run",
+			map[string]any{"id": id, "run": run}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return runSiteFixture{h: New(known, b, nil, hub, nil, nil, nil, programs), b: b, programs: programs, dir: dir, setRun: setRun, gone: gone}
 }
 
 // post keeps lines "agent|kind|text" on a story; a stage line's text starts
@@ -403,17 +413,82 @@ func barStopped(t *testing.T, panel string) {
 	}
 }
 
-// A closed story's page says it closed and that its lines are gone.
-func TestAClosedStorysPageSaysSo(t *testing.T) {
+// finish merges or closes a story its program holds.
+func (f runSiteFixture) finish(t *testing.T, id, to string) {
+	t.Helper()
+	changes := []board.StatusChange{{To: board.InReview}, {To: board.Merged}}
+	if to == board.Closed {
+		changes = []board.StatusChange{{To: board.Closed, Reason: "Not needed"}}
+	}
+	for _, c := range changes {
+		if _, err := f.b.SetStatus("demo", "prog", id, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A finished story's page still lists every try, and shows none as running.
+func TestAFinishedStorysPageStillListsItsTries(t *testing.T) {
+	for to, now := range map[string]string{board.Merged: "Merged", board.Closed: "Closed"} {
+		t.Run(to, func(t *testing.T) {
+			f := runSite(t)
+			id := heldStoryIn(t, f.b, "demo", "Export a board")
+			f.post(t, id, checking...)
+			f.finish(t, id, to)
+			p := panel(t, f.page(t, "/w/demo/stories/"+id, "", 24*time.Hour), id)
+			says(t, "the story's panel", p, now,
+				"Wrote the tests", "Planner, claude-opus-5-5", "Done",
+				"Checked the tests, first attempt", "Test Checker, nemotron-3.5",
+				"Failed: the answer could not be used (not JSON). Trying another model.",
+				"Checking the tests, second attempt", "Test Checker, gpt-6.2-sol", "No end reported")
+			neverSays(t, "the story's panel", p, "no longer kept", "Working", "Started", "tries left")
+			if strings.Contains(p, "aria-current") || strings.Contains(p, "data-since") {
+				t.Fatalf("a finished run reads as running: %s", p)
+			}
+		})
+	}
+}
+
+// A page open while its story merges keeps the list.
+func TestAnOpenPageKeepsTheTriesWhenItsStoryMerges(t *testing.T) {
 	f := runSite(t)
 	id := heldStoryIn(t, f.b, "demo", "Export a board")
-	f.post(t, id, checking[:4]...)
-	if _, err := f.b.SetStatus("demo", "tester", id, board.StatusChange{To: board.Closed, Reason: "Not needed"}); err != nil {
-		t.Fatal(err)
+	f.post(t, id, checking...)
+	f.finish(t, id, board.Merged)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	r := httptest.NewRequest("GET", "/w/demo/stories/"+id+"/lines?run=1", nil).WithContext(ctx)
+	r.AddCookie(&http.Cookie{Name: cookieName, Value: "bp_good"})
+	w := httptest.NewRecorder()
+	f.h.ServeHTTP(w, r)
+	if body := w.Body.String(); !strings.Contains(body, "Wrote the tests") || !strings.Contains(body, "nemotron-3.5") {
+		t.Fatalf("the pushed panel lost the tries: %s", body)
 	}
+}
+
+// A story finished before the tries were kept has only the summary, and its
+// page says where that is.
+func TestAStoryFinishedBeforeTriesWereKeptPointsToItsLog(t *testing.T) {
+	f := runSite(t)
+	id := heldStoryIn(t, f.b, "demo", "Export a board")
+	f.post(t, id, checking...)
+	f.finish(t, id, board.Merged)
+	f.setRun(t, id, nil)
 	p := panel(t, f.page(t, "/w/demo/stories/"+id, "", 0), id)
-	says(t, "the story's panel", p, "Closed", "Its work lines are no longer kept")
-	neverSays(t, "the story's panel", p, "Working")
+	says(t, "the story's panel", p, "Merged", "Its list of tries was not kept. The log below has a summary of the work.")
+	neverSays(t, "the story's panel", p, "Wrote the tests")
+}
+
+// A kept list that cannot be read never stops the page.
+func TestAFinishedRunThatCannotBeReadSaysSo(t *testing.T) {
+	f := runSite(t)
+	id := heldStoryIn(t, f.b, "demo", "Export a board")
+	f.post(t, id, checking...)
+	f.finish(t, id, board.Merged)
+	f.setRun(t, id, "{broken")
+	p := panel(t, f.page(t, "/w/demo/stories/"+id, "", 0), id)
+	says(t, "the story's panel", p, "Merged", "This run's history could not be read")
+	neverSays(t, "the story's panel", p, "was not kept")
 }
 
 // A story a person is working has no run invented for it.

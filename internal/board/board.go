@@ -179,6 +179,10 @@ type Board struct {
 	sending map[[2]string]bool
 	// heartbeatSeq counts the kept lines, under heartbeatsMu.
 	heartbeatSeq uint64
+	// finishing is held while a story finishes, from reading its lines to
+	// removing them, and shared by each batch from its check to its append:
+	// a batch is in what the finished story keeps, or refused.
+	finishing sync.RWMutex
 }
 
 // New opens the board and brings every registered workspace's graph up to
