@@ -43,6 +43,7 @@ type AgentState struct {
 	// job has ended.
 	Ended    bool   `json:"ended,omitempty"`
 	Failed   bool   `json:"failed,omitempty"`
+	Refused  bool   `json:"refused,omitempty"`
 	Job      string `json:"job,omitempty"`
 	JobStart string `json:"job_start,omitempty"`
 	JobEnd   string `json:"job_end,omitempty"`
@@ -54,7 +55,8 @@ type AgentState struct {
 func (st *AgentState) carry(h Heartbeat, facts map[string]map[string]storyFacts, kept map[heartbeatKey]Heartbeat) {
 	st.Workspace, st.Story, st.Stage, st.Try = h.Workspace, h.Story, h.Stage, h.Try
 	st.Text, st.At = h.Text, h.At
-	st.Ended, st.Failed, st.Job, st.JobStart, st.JobEnd = h.Ended, h.Failed, h.Job, h.JobStart, h.JobEnd
+	st.Ended, st.Failed, st.Refused, st.Job = h.Ended, h.Failed, h.Refused, h.Job
+	st.JobStart, st.JobEnd = h.JobStart, h.JobEnd
 	if IsBuildJob(h.Job) {
 		st.Piece = h.Piece
 	}

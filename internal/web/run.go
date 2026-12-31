@@ -546,7 +546,7 @@ func runRows(in runInput, working bool, unfinished string, heard *stamp) []runRo
 		// Only an attempt that ended is said in the past: one still going, or
 		// never heard to end, is said as the job.
 		what := sentence(job)
-		if a.Outcome == board.AttemptDone || a.Outcome == board.AttemptFailed {
+		if a.Outcome == board.AttemptDone || a.Outcome == board.AttemptFailed || a.Outcome == board.AttemptRefused {
 			what = jobPast[a.Job]
 			if what == "" {
 				what = "Worked on the story"
@@ -583,6 +583,11 @@ func runRows(in runInput, working bool, unfinished string, heard *stamp) []runRo
 		switch a.Outcome {
 		case board.AttemptDone:
 			r.Result, r.Tone = "Done", "ok"
+		case board.AttemptRefused:
+			r.Result, r.Tone = "Refused", "ask"
+			if a.Reason != "" {
+				r.Result += ": " + strings.TrimSuffix(a.Reason, ".") + "."
+			}
 		case board.AttemptFailed:
 			r.Result, r.Tone = "Failed: "+strings.TrimSuffix(a.Reason, ".")+".", "bad"
 			if a.Retried {
