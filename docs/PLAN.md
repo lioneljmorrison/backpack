@@ -1536,7 +1536,10 @@ one rendered says "Not saved." beside the limit in use. Asked, box and handle
 hold the value asked for while the red line stays at the one in use; refused,
 they hold the one in use (before, the box kept the refused number). A window with
 no reading, or already reset, has the handle on an empty bar. The white time line
-is drawn over the handle, so the two are told apart where they meet.
+is drawn over the handle, so the two are told apart where they meet. At rest
+the handle covers the red line, so the legend's red key is the handle's: "no new
+work starts past here". The line's own key is painted only where a red line has
+no handle, as without script or on a window with no limit.
 
 **Asking the engine to add a service** (2026-12-31, S-240). Adding a service
 meant editing a file on the engine's machine. A person's request is now kept

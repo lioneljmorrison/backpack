@@ -52,5 +52,7 @@
     track.hidden = slide.hidden = at.hidden = false;
   }
   for (const el of document.querySelectorAll('.pay-legend, .pay-key-handle')) el.hidden = false;
+  // Where every bar has a handle, it is the red mark the legend explains.
+  for (const el of document.querySelectorAll('.pay-key-line')) el.hidden = true;
   document.querySelector('.sv').classList.add('slides');
 })();

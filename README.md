@@ -370,8 +370,9 @@ then) or says why it would not (box and handle go back to the limit in use). An
 engine that is not running is told when it connects. An engine that sends no
 limits leaves the bars with no boxes or handles. A limit once saved can be
 changed but not cleared. A legend over the limits names the bars' marks: the
-white line is how much of the time has passed, no new work starts past the red
-line, and the red handle is where you set it. It needs an engine that answers it
+white line is how much of the time has passed, and no new work starts past the
+red mark, which is the handle where there is one (the thin red line shows once
+the handle is moved away from the limit in use). It needs an engine that answers it
 (see `source_limits` in `api/openapi.yaml`).
 
 Each card ends with its service's models, in two columns where there is room:

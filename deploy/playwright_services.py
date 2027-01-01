@@ -535,14 +535,15 @@ def save(page, name, window_name, value):
         fail("after saving, the person is at " + page.url)
 
 
-HANDLE_KEY = "Red handle: where new work is to stop. Drag it, then Save."
+HANDLE_KEY = "Red handle: no new work starts past here. Drag it, then Save."
+LINE_KEYS = ["White line: how much of the time has passed.", "Red line: no new work starts past here."]
 
 
 def legend(page, width, colors):
     """The one legend over the limits, its samples in the marks' colours."""
     keys = page.locator(".pay-legend .pay-key:visible")
-    if page.locator(".pay-legend").count() != 1 or keys.all_inner_texts() != [
-            "White line: how much of the time has passed.", "Red line: no new work starts past here.", HANDLE_KEY]:
+    # Where every bar has a handle, the handle's key stands for the red mark.
+    if page.locator(".pay-legend").count() != 1 or keys.all_inner_texts() != [LINE_KEYS[0], HANDLE_KEY]:
         fail("%d px: the legend paints %r" % (width, keys.all_inner_texts()))
     for i, want in enumerate(colors):
         got = keys.nth(i).locator("span").evaluate(
@@ -586,7 +587,7 @@ def check_limits(page, width, engine):
     engine.wait(lambda: isinstance(engine.limits, list), "source_limits on the stream")
     rows = reload()
     week = rows["weekly"]
-    legend(page, width, [week["paceColor"], week["stopColor"], week["stopColor"]])
+    legend(page, width, [week["paceColor"], week["stopColor"]])
     if abs(week["line"] - 0.9) > 0.01 or week["value"] != "90" or week["text"] != "In use: stop at 90%.":
         fail("%d px: before a save the week paints %r" % (width, week))
     if limit_rows(page, width, old)["weekly"]["input"]:
@@ -920,7 +921,8 @@ def check_slider(page, width, engine):
     r = slide_row(page, name)
     line, y = r["pace"]["x"] + r["pace"]["w"] / 2, r["track"]["y"] + 26
     # White through the handle and out above it, red on both sides of it.
-    got = [painted.at(line, y), painted.at(line, y - 11), painted.at(line - 5, y), painted.at(line + 5, y)]
+    # Sampled 10 up: clear of the handle, and below the line's rounded tip.
+    got = [painted.at(line, y), painted.at(line, y - 10), painted.at(line - 5, y), painted.at(line + 5, y)]
     if not (close_to(got[0], ink) and close_to(got[1], ink) and close_to(got[2], red) and close_to(got[3], red)):
         fail("%d px: on the white line the handle paints %r (white %r, red %r)" % (width, got, ink, red))
     card_shot(page, name, "on-white-line-%d" % width)
@@ -948,6 +950,8 @@ def check_slider(page, width, engine):
     page.goto(at(old))
     if page.locator(".pay-slide").count() or page.locator(".pay-knob").count() or not page.locator(".pay-stop").first.is_visible():
         fail("%d px: a service with no limits has a handle, or no red mark" % width)
+    if page.locator(".pay-key:visible").all_inner_texts() != LINE_KEYS:
+        fail("%d px: with no limits the legend paints %r" % (width, page.locator(".pay-key:visible").all_inner_texts()))
     card_shot(page, old, "no-limits-%d" % width)
 
     # With no scripts: the plain mark, the box and Save, and no dead slider.
@@ -962,7 +966,8 @@ def check_slider(page, width, engine):
         marks = plain.locator(".pay-stop:visible").count()
         if not plain.locator(".pay-limit input[type=number]").is_visible() or (service == name) != bool(marks):
             fail("%d px: with no script, %s paints %d marks" % (width, service, marks))
-        if plain.locator(".pay-legend:visible").count() != (service == name):
+        if (plain.locator(".pay-legend:visible").count() != (service == name)
+                or plain.locator(".pay-key:visible").all_inner_texts() != (LINE_KEYS if service == name else [])):
             fail("%d px: with no script, the legend of %s is wrong" % (width, service))
         if SHOTS:
             plain.locator(".pay-card").screenshot(path=os.path.join(SHOTS, "%s-%d.png" % (what, width)))

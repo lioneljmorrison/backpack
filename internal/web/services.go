@@ -76,6 +76,12 @@ func (c serviceCard) Handles() bool {
 	return slices.ContainsFunc(c.Windows, func(w payrollWindow) bool { return w.Limit != nil })
 }
 
+// BareLine says a bar's red line has no handle: a window read, not reset,
+// with no limit to set.
+func (c serviceCard) BareLine() bool {
+	return slices.ContainsFunc(c.Windows, func(w payrollWindow) bool { return w.Read && !w.Stale && w.Limit == nil })
+}
+
 // Fullest is how much of the fullest limit is used, in percent, counting the
 // windows read that have not reset, and empty when there is none.
 func (c serviceCard) Fullest() string {

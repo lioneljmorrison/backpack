@@ -16,6 +16,8 @@ const (
 	slider = `type="range"`
 	// What the page paints of the slider only once the script has run.
 	hiddenHandleKey = `<span class="pay-key pay-key-handle" hidden>`
+	// The red line's key, which the script hides where every bar has a handle.
+	lineKey = `<span class="pay-key pay-key-line">`
 )
 
 // A limit has a handle beside its box: hidden until the script shows it, and
@@ -29,8 +31,9 @@ func TestALimitHasAHiddenSliderThatSendsNothing(t *testing.T) {
 		`<span class="pay-at" aria-hidden="true" hidden>90%</span>`,
 		`style="--at: 90"`,
 		`<span class="pay-unsaved" role="status"></span>`,
-		hiddenHandleKey, "Red handle: where new work is to stop. Drag it, then Save.",
-		"Red line: no new work starts past here.",
+		hiddenHandleKey, "Red handle: no new work starts past here. Drag it, then Save.",
+		// The script hides this one: the handle is the red mark (S-249).
+		lineKey,
 		`src="/static/services.js?v=`)
 }
 
@@ -76,6 +79,17 @@ func TestARefusedLimitShowsTheOneInUse(t *testing.T) {
 	wantNone(t, page, `value="70"`)
 }
 
+// A window read with no limit keeps its plain red line, and so the key to it.
+func TestAPlainRedLineKeepsItsKeyBesideAHandle(t *testing.T) {
+	h, b, _, _ := payrollSite(t)
+	mixed := limited(inUse(90))
+	mixed.Windows = append(mixed.Windows, board.SourceWindow{Name: "day", Share: 10, Stop: 80, ResetAt: "2099-01-01T00:00:00Z", Length: "24h"})
+	setSources(t, b.SetSources("prog", []board.Source{mixed}))
+	page := servicesBody(h)
+	wantAll(t, page, hiddenHandleKey, "Red line: no new work starts past here.")
+	wantNone(t, page, "pay-key-line")
+}
+
 // sliderHarness runs services.js against a stand-in Services page with one
 // limit (no browser) and prints one line per check that failed. It takes the
 // script's path.
@@ -103,6 +117,7 @@ const unsaved = new El({});
 const track = new El({ vars: {}, style: { setProperty(k, v) { track.vars[k] = String(v); } } });
 const legend = new El({});
 const key = new El({});
+const lineKey = new El({ hidden: false });
 slide.closest = () => track;
 const parts = { ".pay-slide": slide, 'input[name="stop"]': box, ".pay-at": at, ".pay-unsaved": unsaved };
 const row = { querySelector: (s) => parts[s] || null };
@@ -110,12 +125,13 @@ const page = { classes: new Set(), classList: { add(c) { page.classes.add(c); } 
 const document = {
   querySelector: (s) => s === ".sv" ? page : null,
   querySelectorAll: (s) => s === ".pay-window" ? [row]
-    : s === ".pay-legend, .pay-key-handle" ? [legend, key] : [],
+    : s === ".pay-legend, .pay-key-handle" ? [legend, key] : s === ".pay-key-line" ? [lineKey] : [],
 };
 vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), { document, console });
 
 check(!slide.hidden && !at.hidden && !track.hidden && !legend.hidden && !key.hidden, "the script did not show the slider");
 check(page.classes.has("slides"), "the page is not marked as sliding");
+check(lineKey.hidden, "the red line's key still shows beside the handle");
 check(box.value === "87.5" && at.textContent === "87.5%", "loading changed the box or the number");
 check(unsaved.textContent === "", "unsaved at rest: " + unsaved.textContent);
 

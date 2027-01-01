@@ -104,9 +104,9 @@
     <p class="pay-legend muted"{{if not .Legend}} hidden{{end}}>
       {{if .Legend}}
       <span class="pay-key"><span class="pay-pace" aria-hidden="true"></span>White line: how much of the time has passed.</span>
-      <span class="pay-key"><span class="pay-stop" aria-hidden="true"></span>Red line: no new work starts past here.</span>
+      <span class="pay-key{{if not .BareLine}} pay-key-line{{end}}"><span class="pay-stop" aria-hidden="true"></span>Red line: no new work starts past here.</span>
       {{end}}
-      {{if .Handles}}<span class="pay-key pay-key-handle" hidden><span class="pay-knob" aria-hidden="true"></span>Red handle: where new work is to stop. Drag it, then Save.</span>{{end}}
+      {{if .Handles}}<span class="pay-key pay-key-handle" hidden><span class="pay-knob" aria-hidden="true"></span>Red handle: no new work starts past here. Drag it, then Save.</span>{{end}}
     </p>
     {{end}}
   </div>
