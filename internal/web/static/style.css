@@ -1133,6 +1133,9 @@ p.card-models { padding-top: 0.75rem; }
    refusal stays in sight. */
 main:has(.sv) > .error { position: sticky; top: 0.5rem; z-index: 1; }
 .model-switch { scroll-margin-top: 8rem; }
+.models-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.75rem; scroll-margin-top: 8rem; }
+.models-top form { margin: 0 0 0.25rem; }
+.models-top .models-asking { margin: 0; }
 /* A model's switch (S-243): a button, so a press sends the form with no
    script. The words are one width, so the switches line up. What is said of
    the model takes lines of its own under its name. */

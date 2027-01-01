@@ -184,6 +184,7 @@ class Engine:
 
     def __init__(self, token=TOKEN):
         self.asked, self.paused, self.limits, self.lists = [], [], None, 0
+        self.refresh = None
         self.adds = []
         u = urllib.parse.urlparse(URL)
         self.conn = http.client.HTTPConnection(u.hostname, u.port)
@@ -204,6 +205,7 @@ class Engine:
                     self.paused = got.get("paused_sources", [])
                     self.limits = got.get("source_limits")
                     self.adds = got.get("add_sources")
+                    self.refresh = got.get("refresh_models")
                     self.lists += 1
         except (OSError, ValueError, http.client.HTTPException):
             pass  # closed by the run
@@ -1751,6 +1753,156 @@ def check_list(page, width):
     put("sources", {"sources": THEIRS}, OTHER)
 
 
+ASKING = "Asking the engine for its list."
+ASKING_AWAY = ASKING + " It will be sent when the engine connects."
+
+# The line saying when the list was checked, its button and what stands there
+# instead, as painted.
+REFRESH_JS = """card => {
+    const box = e => { if (!e || !e.checkVisibility()) return null;
+        const b = e.getBoundingClientRect();
+        return {x: b.left, y: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height}; };
+    const q = s => card.querySelector(s), top = q('.models-top'), button = q('.models-top button');
+    const head = q('.models-head'), asking = q('.models-asking');
+    return {card: box(card), head: box(head), said: head.innerText.trim(), button: box(button),
+        label: button ? button.innerText.trim() : '', asking: asking ? asking.innerText.trim() : '',
+        askingBox: box(asking), layout: getComputedStyle(top).display, view: innerHeight,
+        top: top.getBoundingClientRect().top,
+        over: [...top.querySelectorAll('*')].some(e => e.checkVisibility()
+            && e.getBoundingClientRect().right > card.getBoundingClientRect().right + 0.5)};
+}"""
+
+
+def check_refresh(page, width):
+    """Refresh models on a card (S-198): at rest, asking, asking with no
+    engine, answered with a failure, and the services with no button."""
+    def models(state="listed", refreshed="", checked="2026-12-29T08:00:00Z"):
+        listed = {"name": "ash", "state": state, "reason": "", "checked_at": checked,
+                  "models": [{"id": m, "first_listed": "", "jobs": []} for m in NINE[:2]]}
+        if state == "failed":
+            listed["reason"] = "It answered with an error."
+        if refreshed:
+            listed["refreshed"] = refreshed
+        put("models", {"services": [listed, {"name": "typed", "state": "no_list", "reason": "",
+                                             "checked_at": "", "models": []}]})
+
+    def read():
+        got = page.locator(".pay-card").evaluate(REFRESH_JS)
+        if got["over"] or got["layout"] != "flex" or got["card"]["r"] > width:
+            fail("%d px: the models line runs out of its card: %r" % (width, got))
+        no_sideways_scroll(page, "%d px: refresh" % width)
+        return got
+
+    def picture(name):
+        if SHOTS:
+            page.locator(".pay-card").screenshot(path=os.path.join(SHOTS, "refresh-%s-%d.png" % (name, width)))
+
+    def button(on=page):
+        return on.get_by_role("button", name="Refresh models from ash", exact=True)
+
+    def press_by_keyboard():
+        page.goto(at("ash"))
+        page.get_by_role("button", name="Remove ash", exact=True).focus()
+        for _ in range(4):
+            page.keyboard.press("Tab")
+            if button().evaluate("b => b === document.activeElement"):
+                break
+        else:
+            fail("%d px: Tab does not reach Refresh models" % width)
+        ring = button().evaluate("b => [getComputedStyle(b).outlineStyle, getComputedStyle(b).outlineWidth]")
+        if ring[0] == "none" or ring[1] == "0px":
+            fail("%d px: the focused button has no ring: %r" % (width, ring))
+        picture("focus")
+        with page.expect_navigation():
+            page.keyboard.press("Enter")
+
+    put("sources", {"sources": [source("ash", windows=[window("5-hour", 31, 2)]), source("typed"), source("unsent")]})
+    put("sources", {"sources": []}, OTHER)
+    models()
+    engine = Engine()
+    if engine.refresh != []:
+        fail("%d px: before a press the job list has %r" % (width, engine.refresh))
+
+    page.goto(at("ash"))
+    rest = read()
+    b, head = rest["button"], rest["head"]
+    if rest["label"] != "Refresh models" or not b or b["h"] < 44 or b["w"] < 100 or rest["asking"] \
+            or "checked" not in rest["said"] or button().count() != 1:
+        fail("%d px: at rest the card paints %r" % (width, rest))
+    # Beside the line where there is room, and else just under it.
+    beside = b["x"] >= head["r"] and b["y"] < head["b"] and b["b"] > head["y"]
+    under = b["y"] >= head["b"] - 0.5 and b["y"] - head["b"] < 16 and abs(b["x"] - head["x"]) < 1
+    if not (beside if width > 760 else beside or under):
+        fail("%d px: the button is not by the checked line: %r, %r" % (width, b, head))
+    picture("rest")
+
+    stale = page.context.browser.new_page(viewport=page.viewport_size, storage_state=page.context.storage_state())
+    stale.goto(at("ash"))
+    press_by_keyboard()
+    asked = read()
+    if asked["asking"] != ASKING or asked["button"] or not 0 <= asked["top"] < asked["view"] \
+            or not page.url.startswith(at("ash") + "#l-"):
+        fail("%d px: after a press the card paints %r at %s" % (width, asked, page.url))
+    engine.wait(lambda: [r["source"] for r in engine.refresh] == ["ash"], "the request")
+    first = engine.refresh[0]["id"]
+    picture("asking")
+    view_shot(page, "refresh-asking-view-%d" % width)
+
+    # Pressed again, on a page from before.
+    with stale.expect_navigation():
+        button(stale).click()
+    told = stale.get_by_text("painter was already asked for ash's models")
+    if not told.is_visible() or not 0 <= told.bounding_box()["y"] < stale.viewport_size["height"]:
+        fail("%d px: a second press says nothing in sight" % width)
+    view_shot(stale, "refresh-twice-%d" % width)
+    stale.close()
+    if [r["id"] for r in engine.refresh] != [first]:
+        fail("%d px: two presses are %r" % (width, engine.refresh))
+
+    models(checked="2026-12-29T09:00:00Z")  # an older list, on its way
+    page.goto(at("ash"))
+    if read()["asking"] != ASKING:
+        fail("%d px: a list without the id cleared the request" % width)
+
+    models("failed", first)
+    page.goto(at("ash"))
+    failed = read()
+    tag = page.locator(".card-models .tag.warn")
+    if failed["asking"] or not failed["button"] or tag.inner_text().lower() != "couldn't be asked" \
+            or not page.get_by_text("It answered with an error.").is_visible():
+        fail("%d px: after a failed answer the card paints %r" % (width, page.locator(".card-models").inner_text()))
+    engine.wait(lambda: engine.refresh == [], "the request settled")
+    picture("failed")
+
+    engine.close()
+    for _ in range(50):
+        page.goto(at("ash"))
+        if "is not connected" in page.locator(".service-read").inner_text():
+            break
+        time.sleep(0.1)
+    press_by_keyboard()
+    away = read()
+    if away["asking"] != ASKING_AWAY or away["button"] or away["askingBox"]["h"] < 15:
+        fail("%d px: asking with no engine paints %r" % (width, away))
+    picture("away")
+    engine = Engine()
+    engine.wait(lambda: [r["source"] for r in engine.refresh or []] == ["ash"], "the kept request")
+    models(refreshed=engine.refresh[0]["id"])
+    engine.wait(lambda: engine.refresh == [], "the request settled")
+    engine.close()
+
+    for name, says in (("typed", "Typed in by hand"), ("unsent", "Models: no list sent.")):
+        page.goto(at(name))
+        shown = page.locator(".pay-card")
+        if says not in shown.inner_text() or shown.get_by_role("button", name=re.compile("Refresh")).count():
+            fail("%d px: %s paints %r" % (width, name, shown.inner_text()))
+        picture("none-" + name)
+
+    put("models", {"services": []})
+    put("sources", {"sources": MINE})
+    put("sources", {"sources": THEIRS}, OTHER)
+
+
 def check(page, width):
     put("sources", {"sources": []})
     put("sources", {"sources": []}, OTHER)
@@ -1889,6 +2041,7 @@ def main():
         each_width(check_runners)
         each_width(check)
         each_width(check_list)
+        each_width(check_refresh)
         each_width(check_long_runner)
         browser.close()
     print("PASS")

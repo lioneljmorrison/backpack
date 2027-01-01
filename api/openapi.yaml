@@ -178,8 +178,9 @@ paths:
         model mean the same everywhere. Because the whole list is replaced, a
         program that could not ask a service resends the models it last had
         from it, with state failed and a reason. A refused request leaves the
-        previous list intact. Every member is required at every level.
-        Unknown, null and repeated members, a missing one, an empty or
+        previous list intact. Every member is required at every level except
+        a service's `refreshed`, which answers a request in the job list's
+        `refresh_models` (see stream_jobs). Unknown, null and repeated members, a missing one, an empty or
         half-sent body and content after the services object are refused with a
         400 naming the field where there is one, as are a service named twice,
         a model listed twice by a service and a job given twice to a model.
@@ -452,6 +453,15 @@ paths:
         to the id if it still refuses. A request stands until then; a list
         with the source still `refused` and no `tried`, or another request's,
         settles nothing.
+        `refresh_models` lists the services a person asked this program to ask
+        for their models now, each with the request's `id`; it is always
+        present, empty when nothing waits, and is the same in every
+        workspace's list. Ask each once and send the whole list with
+        `PUT /v1/programs/models`, that service carrying `refreshed` set to the
+        id, whatever its `state`: `failed` when it couldn't be asked, `no_list`
+        when it has no list to give. A request stands until then; a list
+        without the id, or with another request's, settles nothing. One for a
+        service left out of the list is dropped.
         `paused_sources` is the complete list of this program's source names a
         person has paused (or removed, which pauses), sorted, and is left out
         when none are; it is the same in every workspace's list, and a change is
@@ -556,7 +566,7 @@ paths:
             text/event-stream:
               schema:
                 $ref: "#/components/schemas/JobList"
-              example: { build: [{ story: S-12, repo: backpack }], taken: [S-9], review: [{ story: S-4 }], source_limits: [{ source: claude, window: week, stop: 85 }], models_off: [{ source: acme, model: vendor/large-1 }], models_on: [], models_off_jobs: [{ job: decide, source: acme, model: vendor/small-1 }], add_sources: [{ id: 9f2a1c4b7d0e8a31, name: acme, url: 'https://api.example.com/v1', type: openai, models: [large-1], free: false, emergency: true }], instructions: [{ story: S-9, id: 9f2a1c, kind: nudge, text: wrap up, by: Jev, at: '2026-12-16T10:00:00Z' }], chat: [{ seq: 7, conversation: [{ seq: 7, actor: Jev, text: what is next, at: '2026-12-16T10:00:00Z', answered: false }] }] }
+              example: { build: [{ story: S-12, repo: backpack }], taken: [S-9], review: [{ story: S-4 }], refresh_models: [{ source: claude, id: "0000000000000000" }], source_limits: [{ source: claude, window: week, stop: 85 }], models_off: [{ source: acme, model: vendor/large-1 }], models_on: [], models_off_jobs: [{ job: decide, source: acme, model: vendor/small-1 }], add_sources: [{ id: 9f2a1c4b7d0e8a31, name: acme, url: 'https://api.example.com/v1', type: openai, models: [large-1], free: false, emergency: true }], instructions: [{ story: S-9, id: 9f2a1c, kind: nudge, text: wrap up, by: Jev, at: '2026-12-16T10:00:00Z' }], chat: [{ seq: 7, conversation: [{ seq: 7, actor: Jev, text: what is next, at: '2026-12-16T10:00:00Z', answered: false }] }] }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -2670,7 +2680,7 @@ components:
     JobList:
       type: object
       description: A program's build jobs, held stories, stories in review, the instructions on its held stories, and the chat questions waiting for it. Each list is always present, with an empty array when it has no entries.
-      required: [build, taken, review, instructions, chat, source_limits, add_sources, models_off, models_on, models_off_jobs]
+      required: [build, taken, review, instructions, chat, refresh_models, source_limits, add_sources, models_off, models_on, models_off_jobs]
       properties:
         build:
           type: array
@@ -2708,6 +2718,15 @@ components:
             properties:
               source: { type: string, description: "The source's name, as the program sent it" }
               id: { type: string, description: "Names this request; send it back as the source's `tried` when the source was checked and still refuses" }
+        refresh_models:
+          type: array
+          description: "Services a person asked this program to ask for their models again, oldest request first; each stands until `PUT /v1/programs/models` answers it. Always present, empty when nothing waits"
+          items:
+            type: object
+            required: [source, id]
+            properties:
+              source: { type: string, description: "The service's name, as the program sent it" }
+              id: { type: string, description: "Names this request; send it back as the service's `refreshed`" }
         paused_sources:
           type: array
           description: "Every source name of this program a person has paused, sorted; a name stays while paused even if the program no longer lists it. Left out when none"
@@ -3301,6 +3320,16 @@ components:
           maxItems: 1000
           description: For a failed service, the models last had from it.
           items: { $ref: "#/components/schemas/CatalogueModel" }
+        refreshed:
+          type: string
+          maxLength: 40
+          pattern: '^[^\r\n]*$'
+          description: >-
+            Optional: the `id` of a request in the job list's `refresh_models`
+            for this service, once it has been asked since the id arrived. That
+            settles the request. It may be sent again with every later list: an
+            id already settled, unknown or another service's is accepted and
+            does nothing.
     CatalogueModel:
       type: object
       required: [id, first_listed, jobs]

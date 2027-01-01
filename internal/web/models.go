@@ -46,6 +46,12 @@ type offerService struct {
 	Rows, Rest       []offerRow
 	On, Total        int
 	Open             bool
+	// Program and Connected are whose list it is and whether it is there now.
+	// Refreshable offers Refresh models, and Asking says a request already
+	// waits for the program. Anchor is where a press comes back to.
+	Program                        string
+	Connected, Refreshable, Asking bool
+	Anchor                         string
 }
 
 // Count is how many models the card holds, in sight and folded.
@@ -106,6 +112,9 @@ type programModels struct {
 	choices map[board.ModelRef]board.ModelChoice
 	// jobChoices is what a person chose of models at jobs.
 	jobChoices map[board.ModelJobRef]board.ModelChoice
+	// askable is the services that can be asked again, and asked those with a
+	// request waiting.
+	askable, asked []string
 }
 
 // services is every service in the lists, in their order, and then those only
@@ -393,7 +402,8 @@ func (s *site) modelOffers(now time.Time, paused map[string]map[string]board.Sou
 		o.scores, o.sentAt = p.Scores, p.SentAt // an empty one still says what isn't in use
 	}
 	for _, p := range catalogues {
-		of(p.Actor).lists = p.Services
+		o := of(p.Actor)
+		o.lists, o.askable, o.asked = p.Services, p.Askable, p.Asked
 	}
 	for actor := range choices {
 		of(actor)
@@ -402,12 +412,17 @@ func (s *site) modelOffers(now time.Time, paused map[string]map[string]board.Sou
 	for actor, o := range programs {
 		services := offerServices(*o, now)
 		// All of a program's services at once: a switch's notes look across them.
+		connected := s.programs != nil && s.programs.Connected(actor)
 		setSwitches(services, switching{
 			program: actor, jobs: modelJobBlocks(o.scores), paused: paused[actor],
-			connected:  s.programs != nil && s.programs.Connected(actor),
+			connected:  connected,
 			jobChoices: o.jobChoices, sentAt: o.sentAt,
 		})
 		for _, svc := range services {
+			svc.Program, svc.Connected = actor, connected
+			svc.Refreshable = slices.Contains(o.askable, svc.Name)
+			svc.Asking = slices.Contains(o.asked, svc.Name)
+			svc.Anchor = anchor("l", actor, svc.Name)
 			out[[2]string{actor, svc.Name}] = svc
 		}
 	}
