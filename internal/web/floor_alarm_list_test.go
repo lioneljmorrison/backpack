@@ -112,7 +112,7 @@ func TestTheFloorListsAnIdleSourceWithItsService(t *testing.T) {
 	must[board.Story](t)(b.AddStory("demo", "tester", board.NewStory{Title: "Waiting"}))
 	time.Sleep(3 * alarmSilence)
 	list := alarmList(t, get(h, "/", "bp_good").Body.String())
-	for _, want := range []string{"claude", "free for 5 minutes while work waits", `href="/services"`} {
+	for _, want := range []string{"claude", "free for 5 minutes while work waits", `href="/services?runner=prog"`} {
 		if !strings.Contains(list, want) {
 			t.Fatalf("the list lacks %q: %s", want, list)
 		}

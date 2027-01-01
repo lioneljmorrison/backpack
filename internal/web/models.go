@@ -12,12 +12,13 @@ import (
 	"github.com/lioneljmorrison/backpack/internal/board"
 )
 
-// The models page (S-190) is the scorecard each program sends: a block per
-// job, a row per service and model. The ones in use come first, in the order
-// they are asked, and the rest are folded away. Like the Services page it
-// watches nothing: a reload shows the latest lists. Each service's own models,
-// from its whole list (S-192) and the scorecard, are on its card on the
-// Services page, with the switch that turns each on or off (modelswitch.go).
+// The models page (S-190) is the scorecard of the runner picked (runner.go,
+// S-246): a block per job, a row per service and model. The ones in use come
+// first, in the order they are asked, and the rest are folded away. Like the
+// Services page it watches nothing: a reload shows the latest lists. Each
+// service's own models, from its whole list (S-192) and the scorecard, are on
+// its card on the Services page, with the switch that turns each on or off
+// (modelswitch.go).
 
 // modelJobNames is each job the page knows, in the order it shows them. A job
 // it doesn't know follows them under its own name.
@@ -246,6 +247,8 @@ type modelsRow struct {
 	// Away is why a model in use can't be asked now, empty when nothing says
 	// so; AwayTone is that tag's colour and AwayReason the source's own words.
 	Away, AwayTone, AwayReason string
+	// Services is the Services page of the row's runner.
+	Services string
 }
 
 // askedRank is where each group comes among the models in use, and askedTag
@@ -333,10 +336,11 @@ func (r *modelsRow) markAway(src board.Source, now time.Time) {
 
 // markAway marks each row in use from the source of its name among those the
 // same program reports. A source nobody reported marks nothing.
-func markAway(jobs []modelsJob, sources []board.Source, now time.Time) {
+func markAway(jobs []modelsJob, services string, sources []board.Source, now time.Time) {
 	for i := range jobs {
 		for j := range jobs[i].Used {
 			row := &jobs[i].Used[j]
+			row.Services = services
 			if at := slices.IndexFunc(sources, func(s board.Source) bool { return s.Name == row.Source }); at >= 0 {
 				row.markAway(sources[at], now)
 			}
@@ -451,14 +455,15 @@ func (s *site) modelOffers(now time.Time, paused map[string]map[string]board.Sou
 	return out, nil
 }
 
-// modelsData is the models page: the programs' scorecards, and whether any of
-// them says where a model comes.
+// modelsData is the models page: the picker, the picked runner's scorecard,
+// whether it says where a model comes, and whether any runner has sent one.
 type modelsData struct {
-	Placed   bool
-	Programs []modelsProgram
+	Bar              runnerBar
+	Placed, Reported bool
+	Programs         []modelsProgram
 }
 
-// models renders the models page: each program's scorecard, with what its
+// models renders the models page: the picked runner's scorecard, with what its
 // sources say of the models in use.
 func (s *site) models(w http.ResponseWriter, r *http.Request) {
 	scorecards, err := s.board.ProgramScorecards()
@@ -475,16 +480,20 @@ func (s *site) models(w http.ResponseWriter, r *http.Request) {
 	for _, p := range reported {
 		sources[p.Actor] = p.Sources
 	}
-	// The board's order is unspecified; the actor keeps the page stable.
-	slices.SortFunc(scorecards, func(a, b board.ProgramScorecard) int { return cmp.Compare(a.Actor, b.Actor) })
 	now := deskNow(r)
-	data := modelsData{Programs: make([]modelsProgram, 0, len(scorecards))}
+	bar, err := s.runnerBar("/models", r.URL.Query().Get("runner"), now)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	data := modelsData{Bar: bar}
 	for _, p := range scorecards {
-		if len(p.Scores) == 0 {
+		data.Reported = data.Reported || len(p.Scores) > 0
+		if p.Actor != bar.Picked.Name || len(p.Scores) == 0 {
 			continue
 		}
 		m := modelsProgram{Actor: p.Actor, SentAt: p.SentAt, Jobs: modelJobBlocks(p.Scores)}
-		markAway(m.Jobs, sources[p.Actor], now)
+		markAway(m.Jobs, runnerURL("/services", p.Actor), sources[p.Actor], now)
 		if t, err := time.Parse(time.RFC3339, p.SentAt); err == nil {
 			m.SentAgo = heardAgo(now.Sub(t))
 		}

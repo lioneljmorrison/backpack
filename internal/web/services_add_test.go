@@ -19,7 +19,7 @@ import (
 const (
 	addAction  = `action="/programs/add-source#add-service"`
 	cancelForm = `action="/programs/cancel-add#add-service"`
-	addBack    = "/services#add-service"
+	addBack    = "/services?runner=prog#add-service"
 )
 
 // adder reports program's empty list, saying it can add services, with any
@@ -54,12 +54,11 @@ func requests(t *testing.T, b *board.Board, program string) []board.ServiceAdd {
 func TestNoProgramThatCanAddServicesMeansNoForm(t *testing.T) {
 	h, b, _, _ := payrollSite(t)
 	none := []string{addAction, "Add a service", "services.js"}
-	const cannot = "No engine here can take a new service yet."
 	wantNone(t, servicesBody(h), none...)
-	wantAll(t, servicesBody(h), cannot)
+	wantAll(t, servicesBody(h), "No runner here can take a new service yet.")
 	setSources(t, b.SetSources("prog", []board.Source{claude(false)}))
 	wantNone(t, servicesBody(h), none...)
-	wantAll(t, servicesBody(h), cannot)
+	wantAll(t, servicesBody(h), "prog can't take a new service yet.")
 }
 
 // The button is at the top, with the requests beside it, above every card.
@@ -69,7 +68,7 @@ func TestAddAServiceIsAboveTheCards(t *testing.T) {
 	wantRedirect(t, sendAdd(h, filled("prog")), addBack)
 	page := servicesBody(h)
 	wantOrder(t, page, "<summary>Add a service</summary>", "Asked prog to add", "<article")
-	wantNone(t, page, "No engine here can take")
+	wantNone(t, page, "can't take a new service")
 }
 
 func TestOneProgramIsNamedAndNotChosen(t *testing.T) {
@@ -85,21 +84,16 @@ func TestOneProgramIsNamedAndNotChosen(t *testing.T) {
 	wantNone(t, page, `<select name="program"`, `<details class="add-service" open>`, `type="password"`)
 }
 
-func TestSeveralProgramsAreAChoiceWithNoneGuessed(t *testing.T) {
+func TestWithSeveralProgramsTheFormAsksNoneAndAPostNamingNoneIsRefused(t *testing.T) {
 	h, b, _, _ := payrollSite(t)
 	adder(t, b, "prog")
 	adder(t, b, "other")
-	page := servicesBody(h)
-	wantAll(t, page, `<select name="program" required>`, `<option value="">Choose an engine</option>`,
-		`<option value="other">other</option>`, `<option value="prog">prog</option>`)
-	wantNone(t, page, `type="hidden" name="program"`, "selected>prog", "selected>other")
-	if !before(page, `value="other"`, `value="prog"`) {
-		t.Error("the programs are not in name order")
-	}
+	page := get(h, "/services?runner=prog", "bp_good").Body.String()
+	wantAll(t, page, `<input type="hidden" name="program" value="prog">`, "Adds to <strong>prog</strong>.")
+	wantNone(t, page, `<select name="program"`, `value="other"`)
 
-	form := filled("")
-	w := sendAdd(h, form)
-	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "Choose the engine to add it to.") {
+	w := sendAdd(h, filled(""))
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "Choose the runner to add it to.") {
 		t.Fatalf("no program chosen: %d %s", w.Code, w.Body)
 	}
 }
@@ -202,7 +196,7 @@ func TestARefusedFormKeepsWhatWasTyped(t *testing.T) {
 	}
 	page := w.Body.String()
 	wantAll(t, page, `<details class="add-service" open>`, `role="alert"`, "name must be at most",
-		`<option value="prog" selected>prog</option>`, `value="Acme Co"`, `value="https://api.example.com/v1"`,
+		`<input type="hidden" name="program" value="prog">`, `value="Acme Co"`, `value="https://api.example.com/v1"`,
 		`<option value="anthropic" selected>`, "large-1\nsmall-1</textarea>", `value="free" checked`)
 	wantNone(t, page, `name="emergency" checked`, `value="paid" checked`)
 	if got := requests(t, b, "prog"); len(got) != 0 {
@@ -262,7 +256,7 @@ func TestAnAgentsTokenCannotAddOrCancel(t *testing.T) {
 func TestProgramsAndTypedTextAreEscaped(t *testing.T) {
 	h, b, _, _ := payrollSite(t)
 	adder(t, b, "<b>prog</b>")
-	wantRedirect(t, sendAdd(h, filled("<b>prog</b>")), addBack)
+	wantRedirect(t, sendAdd(h, filled("<b>prog</b>")), "/services?runner=%3Cb%3Eprog%3C%2Fb%3E#add-service")
 	id := requests(t, b, "<b>prog</b>")[0].ID
 	form := filled("<b>prog</b>")
 	form.Set("name", `"><script>x`)

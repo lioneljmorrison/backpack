@@ -41,7 +41,7 @@ func saveLimit(t *testing.T, h http.Handler, window, stop string) string {
 	t.Helper()
 	w := post(h, "example.com", "/programs/limit-source", "bp_good",
 		url.Values{"program": {"prog"}, "source": {"claude"}, "window": {window}, "stop": {stop}})
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/services" {
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/services?runner=prog" {
 		t.Fatalf("status %d to %q", w.Code, w.Header().Get("Location"))
 	}
 	for _, c := range w.Result().Cookies() {

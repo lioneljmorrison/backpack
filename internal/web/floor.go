@@ -263,7 +263,7 @@ func (s *site) floor(w http.ResponseWriter, r *http.Request) {
 		Title:    "The floor",
 		NavFloor: true,
 		Data: floorData{
-			Paused: paused, Alarms: alarms, Desks: dsk, Attention: attention, Head: counts, Chat: chat, Runs: runs,
+			Paused: paused, Alarms: alarms, Desks: dsk, Attention: attention, ServicesHref: attentionURL(cards), Head: counts, Chat: chat, Runs: runs,
 			ChatWaiting: s.chatWaiting(chat), Waiting: waiting,
 			WaitingJSON: waitingJSON, ChatJSON: chatJSON, DesksJSON: desksJSON,
 		},
@@ -280,8 +280,10 @@ type floorData struct {
 	Alarms []alarmItem
 	Desks  []desk
 	Head   headerCounts
-	// Attention is how many services need the person or can't be reached.
-	Attention int
+	// Attention is how many services need the person or can't be reached, and
+	// ServicesHref the Services page of a runner that has one, if any does.
+	Attention    int
+	ServicesHref string
 	// Chat is the company-wide conversation, oldest first, as the panel
 	// shows it. ChatJSON is the same conversation for the panel's open
 	// re-read, as JSON safe to place in the page's script tag.

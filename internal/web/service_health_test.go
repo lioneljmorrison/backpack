@@ -122,24 +122,26 @@ func TestBothPagesGiveASourceTheSameMark(t *testing.T) {
 	}
 }
 
-// Two programs report a service of the same name: shown apart.
+// Two programs report a service of the same name: each on its own page.
 func TestTheSameNameFromTwoProgramsIsShownApart(t *testing.T) {
 	h, b := connectedSite(t, "alpha")
 	setSources(t, b.SetSources("beta", []board.Source{sentSource("twin", "open", "beta's")}))
 	setSources(t, b.SetSources("alpha", []board.Source{sentSource("twin", "open", "alpha's")}))
-	page := servicesPage(t, h)
-	got := healths(page)
-	if len(got) != 2 || got[0] != "twin: Working" || !strings.HasPrefix(got[1], "twin: Last read ") {
+	alpha := servicesPage(t, h)
+	wantHealths(t, alpha, "twin: Working")
+	wantAll(t, alpha, `<span class="muted service-program">alpha</span>`, "alpha&#39;s")
+	wantNone(t, alpha, "beta&#39;s")
+	beta := get(h, "/services?runner=beta", "bp_good").Body.String()
+	if got := healths(beta); len(got) != 1 || !strings.HasPrefix(got[0], "twin: Last read ") {
 		t.Fatalf("the cards are %q", got)
 	}
-	wantOrder(t, page, `<span class="muted service-program">alpha</span>`, "alpha&#39;s",
-		`<span class="muted service-program">beta</span>`, "beta&#39;s")
+	wantAll(t, beta, `<span class="muted service-program">beta</span>`, "beta&#39;s")
+	wantNone(t, beta, "alpha&#39;s")
 }
 
-// Those that need the person come first, then by name, whichever program they
-// are from.
+// Those that need the person come first, then by name.
 func TestTheServicesAreOrderedByHealthThenName(t *testing.T) {
-	h, b := connectedSite(t, "alpha", "beta")
+	h, b := connectedSite(t, "alpha")
 	setSources(t, b.SetSources("alpha", []board.Source{
 		sentSource("a-new", "standby", "no reading yet"),
 		sentSource("b-fine", "open", ""),
@@ -147,8 +149,8 @@ func TestTheServicesAreOrderedByHealthThenName(t *testing.T) {
 		sentSource("d-spent", "open", "", used(90, 80, time.Hour)),
 		sentSource("e-off", "standby", "emergency use only, and a person has not turned it on"),
 		sentSource("a-fine", "open", ""),
+		cutOff("f-gone", "gone"), refusedSrc("g-locked"),
 	}))
-	setSources(t, b.SetSources("beta", []board.Source{cutOff("f-gone", "gone"), refusedSrc("g-locked")}))
 	wantHealths(t, servicesPage(t, h),
 		"g-locked: Needs you", "f-gone: Not reachable", "d-spent: Allowance used up", "c-shut: Closed",
 		"a-fine: Working", "b-fine: Working", "e-off: On standby", "a-new: Not checked yet")
@@ -173,9 +175,9 @@ func TestTheModelsPageLeadsToTheServiceThatNeedsYou(t *testing.T) {
 	setSources(t, b.SetSources("prog", []board.Source{refusedSrc("s"), cutOff("t", "gone")}))
 	setSources(t, b.SetScorecard("prog", []board.Score{tried("decide", "s", "m"), tried("rescue", "t", "m")}))
 	page := getAt(h, "/models", modelsAt).Body.String()
-	wantAll(t, page, `<a class="score-away-link" href="/services"><span class="score-away"><span class="tag warn">Needs you</span>`)
+	wantAll(t, page, `<a class="score-away-link" href="/services?runner=prog"><span class="score-away"><span class="tag warn">Needs you</span>`)
 	wantNone(t, page, "Refused services", tryForm)
-	if n := strings.Count(page, `href="/services"`); n != 1 {
+	if n := strings.Count(page, `class="score-away-link"`); n != 1 {
 		t.Errorf("%d links to the services, want the refused row's alone: %s", n, page)
 	}
 }

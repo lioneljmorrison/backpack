@@ -391,7 +391,25 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
 /* Adding a service, at the top: the button beside the heading, the form it
    opens across the page, and a line for each request still waiting or
    refused. */
-.services-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1rem; max-width: 48rem; margin-bottom: 0.75rem; }
+.services-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; max-width: 48rem; margin-bottom: 0.75rem; }
+.services-top > .add-service { margin-left: auto; }
+/* The picker of a runner (S-246): it wraps, and a long name breaks, so the page
+   never scrolls sideways. */
+.runners { display: flex; flex-wrap: wrap; gap: 0.25rem; min-width: 0; max-width: 100%; padding: 0.25rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.runners a, .runner-only { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.5rem; min-width: 0; min-height: 44px; overflow-wrap: anywhere; }
+.runners a { padding: 0 0.8rem; border-radius: 6px; }
+.hq .runners a { color: var(--muted); }
+.hq .runners a[aria-current] { background: var(--sunken); color: var(--text); font-weight: 600; }
+.runner-who { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+.runner-name { min-width: 0; }
+.runner-only { margin: 0; font-weight: 600; }
+.runner-seen { font-weight: 400; font-size: 0.85rem; }
+.runner-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--good); }
+.runner-dot.away { background: none; border: 2px solid var(--muted); }
+.runner-away { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
+/* The note goes under the title's line, not between it and a folded button. */
+.services-top:has(.add-service:not([open])) > .runner-away { order: 1; }
+.services-top:has(.add-service:not([open])) > .add-lines { order: 2; }
 .services-top h1 { margin: 0; }
 .services-top .no-add { margin: 0; }
 .add-lines { flex-basis: 100%; list-style: none; margin: 0.75rem 0 0; padding: 0; }

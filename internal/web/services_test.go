@@ -132,16 +132,13 @@ func TestEachCardNamesItsProgramAndSaysWhenItWasRead(t *testing.T) {
 	setSources(t, b.SetSources("alpha", []board.Source{{Name: "Alpha source", State: "open"}}))
 	readAt(t, db, prefix, "alpha", "2026-12-16T09:30:00Z")
 
-	page := getAt(h, "/services", time.Date(2026, 12, 16, 11, 0, 0, 0, time.UTC)).Body.String()
-	if !strings.Contains(page, "alpha") || !strings.Contains(page, "beta") {
-		t.Errorf("a program's card is missing: %s", page)
-	}
-	if !before(page, "alpha", "beta") {
-		t.Error("the cards are not in a stable order")
-	}
-	if !strings.Contains(page, "2026-12-16 09:30") {
-		t.Errorf("the time alpha's readings were read is not shown: %s", page)
-	}
+	at := time.Date(2026, 12, 16, 11, 0, 0, 0, time.UTC)
+	alpha := getAt(h, "/services?runner=alpha", at).Body.String()
+	wantAll(t, alpha, "Alpha source", `<span class="muted service-program">alpha</span>`, "2026-12-16 09:30")
+	wantNone(t, alpha, "Beta source")
+	beta := getAt(h, "/services?runner=beta", at).Body.String()
+	wantAll(t, beta, "Beta source", `<span class="muted service-program">beta</span>`)
+	wantNone(t, beta, "Alpha source")
 }
 
 func TestTheServicesPageSaysSoWhenNothingIsReported(t *testing.T) {

@@ -23,7 +23,7 @@ const (
 func pressChoice(t *testing.T, h http.Handler, path, source string) string {
 	t.Helper()
 	w := post(h, "example.com", path, "bp_good", url.Values{"program": {"prog"}, "source": {source}})
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/services" {
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/services?runner=prog" {
 		t.Fatalf("status %d to %q", w.Code, w.Header().Get("Location"))
 	}
 	for _, c := range w.Result().Cookies() {
