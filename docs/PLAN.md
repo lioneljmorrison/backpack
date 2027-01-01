@@ -1626,7 +1626,10 @@ on the Services page (S-243), and one asked off stays until the engine agrees.
 Each row's results are folded under it and hold what the old row held. A model
 that is not on but has scorecard rows is listed once under "Tried before, not
 used now". The "can't be asked" marks follow the S-194 and S-205 rule above,
-shown by the model's name, with the source's reason in its results. The page is reading
+shown by the model's name, with the source's reason in its results. A removed
+service's models are in neither the grid nor that fold, as on the Services page
+(this supersedes S-232's "shows it as Paused"); added back, they return. A
+paused service's stay. The page is reading
 only; switches per job are S-199.
 
 **The idle-capacity alarm** (2026-12-16, S-145). Free capacity that sits idle

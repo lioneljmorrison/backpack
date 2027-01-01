@@ -425,7 +425,8 @@ waiting for the engine, and leaves the grid once the engine agrees it is off.
 **Results** under each model are folded: at each job, when it is asked (first,
 next or last) or its place in the engine's order with the reason, a bar for its
 last 10 tries, the average time and the tries in all. Models not used at any
-job are folded under **Tried before**. A model that can't be asked says so by
+job are folded under **Tried before**. A removed service's models are in
+neither, until it is added back; a paused one's stay. A model that can't be asked says so by
 its name: "Paused"; "Needs you" when the service turned the engine away, which
 leads to the service; "Not reachable" when the program reports it can't get to
 the service (`unreachable` in `PUT /v1/programs/sources`); "Allowance used up"

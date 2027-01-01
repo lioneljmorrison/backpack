@@ -1113,6 +1113,51 @@ def check_thirteen(page, width):
     print("ok at %d px: eight services, 13 models" % width)
 
 
+def check_removed(page, width):
+    """A removed service's models are painted nowhere, a paused one's stay, and
+    one added back returns. Removed with no other, no model is on."""
+    sources, scores = thirteen()
+    put("sources", {"sources": sources})
+    send(scores)
+
+    def choose(service, button):
+        page.goto(URL + "/services?runner=ui-check&service=" + service)
+        if button.startswith("Add back"):
+            page.locator(".removed-services > summary").click()
+        with page.expect_navigation():
+            page.get_by_role("button", name=button, exact=True).click()
+        page.goto(URL + "/models")
+
+    def services():
+        got = page.evaluate(GRID_JS)
+        return {m["service"] for m in got["models"]} if got else set()
+
+    choose("amber", "Remove amber")
+    if services() != set(EIGHT) - {"amber"} or page.locator(".mg-tried").count() \
+            or page.get_by_text("model-old").count() or page.locator("a[href*='service=amber']").count():
+        fail("%d px: a removed service paints %r" % (width, sorted(services())))
+    no_sideways_scroll(page, "%d px: a service removed" % width)
+    shot(page, "grid-removed-%d" % width)
+    choose("amber", "Add back and start amber")
+    if services() != set(EIGHT) or page.locator(".mg-tried").count() != 1:
+        fail("%d px: added back, the grid holds %r" % (width, sorted(services())))
+    choose("amber", "Pause amber")
+    if "amber" not in services():
+        fail("%d px: a paused service has left the grid" % width)
+    choose("amber", "Start amber")
+
+    put("sources", {"sources": sources[:1]})
+    send([r for r in scores if r["source"] == "amber"])
+    choose("amber", "Remove amber")
+    link = page.get_by_role("link", name="Turn one on under Services")
+    box = link.bounding_box() if link.count() == 1 else None
+    if not box or not page.get_by_text("No model is on.").is_visible() or page.locator("table.mg").count():
+        fail("%d px: with the only service removed the page says %r" % (width, page.locator("main").inner_text()))
+    shot(page, "grid-only-service-removed-%d" % width)
+    choose("amber", "Add back and start amber")
+    print("ok at %d px: a removed service" % width)
+
+
 def check_long_names(page, width):
     """A long service, model and job name wrap inside the grid, which holds."""
     job = "an_unknown_job_with_a_very_long_name_xyz"
@@ -1328,6 +1373,7 @@ def main():
             put("models", {"services": []})
             check_thirteen(page, width)
             check_long_names(page, width)
+            check_removed(page, width)
             page.close()
         for width, height in ((1280, 900), (390, 844)):
             page = browser.new_page(viewport={"width": width, "height": height})

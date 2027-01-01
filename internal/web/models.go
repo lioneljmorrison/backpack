@@ -468,9 +468,10 @@ func (m gridModel) Digest() string {
 	return fmt.Sprintf("%d of last %d usable%s for %s", pick.RecentUsable, pick.RecentTries, place, pick.Job)
 }
 
-// fill works out a runner's grid from its services' models, its scorecard and
-// its sources.
-func (d *modelsData) fill(offers map[[2]string]offerService, scores []board.Score, sources []board.Source, now time.Time) {
+// fill works out a runner's grid from its services' models, its scorecard, its
+// sources and what a person chose of them.
+func (d *modelsData) fill(offers map[[2]string]offerService, scores []board.Score, sources []board.Source,
+	choices map[string]board.SourceChoice, now time.Time) {
 	program := d.Bar.Picked.Name
 	jobs := modelJobBlocks(scores)
 	for _, known := range modelJobNames {
@@ -505,6 +506,10 @@ func (d *modelsData) fill(offers map[[2]string]offerService, scores []board.Scor
 		}
 		away, tone := awayMark(src, now)
 		d.Offered = d.Offered || len(offers[[2]string{program, name}].Rows) > 0
+		// A removed service is on neither page (S-232).
+		if choices[name].Removed {
+			continue
+		}
 		for _, offered := range offers[[2]string{program, name}].Rows {
 			w := offered.Switch
 			// A model turned off stays until the engine agrees.
@@ -595,6 +600,6 @@ func (s *site) models(w http.ResponseWriter, r *http.Request) {
 			sources = p.Sources
 		}
 	}
-	data.fill(offers, scores, sources, now)
+	data.fill(offers, scores, sources, paused[bar.Picked.Name], now)
 	s.render(w, r, http.StatusOK, "models", page{Title: "Models", Data: data})
 }

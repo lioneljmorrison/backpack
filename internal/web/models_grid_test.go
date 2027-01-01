@@ -202,3 +202,51 @@ func TestARunnerWithModelsButNoneOnAndNoScorecardRowsSaysNoneIsOn(t *testing.T) 
 	wantAll(t, page, `No model is on. <a href="/services?runner=prog">Turn one on under Services</a>.`)
 	wantNone(t, page, "sent no scorecard", "No program has sent", `<table class="mg">`)
 }
+
+// A service a person removed is on neither page (S-232), so its models are in
+// neither the grid nor the fold of those tried before.
+func TestARemovedServicesModelsAreOnTheModelsPageNoMore(t *testing.T) {
+	s := newSwitchSite(t)
+	old := tried("decide", "service-a", "old-model")
+	old.InUse = false
+	s.scores(tried("decide", "service-a", "model-a"), old, tried("decide", "service-b", "model-b"))
+
+	// Paused only: it stays, and says so.
+	setSources(t, s.b.PauseSource("sam", "prog", "service-a"))
+	page := s.models()
+	if !inGrid(page, "model-a") {
+		t.Errorf("a paused service's model has no row: %s", page)
+	}
+	wantAll(t, page, "Tried before, not used now (1)")
+
+	setSources(t, s.b.RemoveSource("sam", "prog", "service-a"))
+	page = s.models()
+	wantNone(t, page, "model-a", "old-model", "service=service-a", "Tried before")
+	if !inGrid(page, "model-b") {
+		t.Errorf("another service's model is gone too: %s", page)
+	}
+
+	// Added back and started, it returns with its rows.
+	setSources(t, s.b.StartSource("sam", "prog", "service-a"))
+	page = s.models()
+	if !inGrid(page, "model-a") {
+		t.Errorf("added back, its model has no row: %s", page)
+	}
+	wantAll(t, page, "Tried before, not used now (1)", `<strong title="old-model">`)
+}
+
+func TestWithTheOnlyServiceRemovedNoModelIsOn(t *testing.T) {
+	const none = `No model is on. <a href="/services?runner=prog">Turn one on under Services</a>.`
+	s := newSwitchSite(t)
+	s.scores(tried("decide", "service-a", "model-a"))
+	setSources(t, s.b.RemoveSource("sam", "prog", "service-a"))
+	page := s.models()
+	wantAll(t, page, none)
+	wantNone(t, page, `<table class="mg">`, "model-a")
+
+	// With a list and no scorecard rows too.
+	bare := newSwitchSite(t)
+	bare.lists(listed("service-a", offeredModel("vendor/model-a", "", "decide")))
+	setSources(t, bare.b.RemoveSource("sam", "prog", "service-a"))
+	wantAll(t, bare.models(), none)
+}
