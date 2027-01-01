@@ -39,9 +39,11 @@
       show(slide.value);
       mark();
     });
-    // A value the box refuses leaves the handle where it was.
+    // A value the box refuses leaves the handle where it was, but not the one
+    // in the box to begin with: a program may report a fraction, which the
+    // box's whole steps refuse.
     box.addEventListener('input', () => {
-      if (box.validity.valid) {
+      if (box.validity.valid || box.value === box.defaultValue) {
         slide.value = box.value;
         show(box.value);
       }

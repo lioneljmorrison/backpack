@@ -95,7 +95,8 @@ El.prototype.fire = function (k) { for (const f of this.listeners[k] || []) f({ 
 
 // The saved stop is a fraction, as a program may report: the browser would
 // round the handle, never the box.
-const box = new El({ value: "87.5", defaultValue: "87.5", validity: { valid: true } });
+// As in a browser, such a value fails the box's step of 1, so it reads invalid.
+const box = new El({ value: "87.5", defaultValue: "87.5", validity: { valid: false } });
 const slide = new El({ value: "88" });
 const at = new El({ textContent: "87.5%" });
 const unsaved = new El({});
@@ -121,7 +122,7 @@ check(unsaved.textContent === "", "unsaved at rest: " + unsaved.textContent);
 const painted = (v, what) => check(at.textContent === v + "%" && track.vars["--at"] === v && slide.attrs["aria-valuetext"] === v + "%",
   what + ": " + JSON.stringify([at.textContent, track.vars, slide.attrs]));
 
-slide.value = "60"; slide.fire("input");
+slide.value = "60"; box.validity.valid = true; slide.fire("input");
 check(box.value === "60", "dragging did not fill the box: " + box.value);
 painted("60", "dragged");
 check(unsaved.textContent === "Not saved.", "dragged, it does not say it is not saved");
@@ -137,8 +138,10 @@ for (const bad of ["", "150", "0", "7.5"]) {
   check(unsaved.textContent === "Not saved.", JSON.stringify(bad) + " reads as saved");
 }
 
-box.value = "87.5"; box.validity.valid = true; box.fire("input");
+box.value = "87.5"; box.validity.valid = false; box.fire("input");
 check(unsaved.textContent === "", "back at the saved value, it still says not saved");
+check(slide.value === "87.5", "back at the saved value, the handle stayed at " + slide.value);
+painted("87.5", "back at the saved value");
 
 console.log(fails.join("\n"));
 `
