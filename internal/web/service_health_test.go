@@ -128,13 +128,19 @@ func TestTheSameNameFromTwoProgramsIsShownApart(t *testing.T) {
 	setSources(t, b.SetSources("alpha", []board.Source{sentSource("twin", "open", "alpha's")}))
 	alpha := servicesPage(t, h)
 	wantHealths(t, alpha, "twin: Working")
-	wantAll(t, alpha, `<span class="runner-name">alpha</span>`, "alpha&#39;s")
+	wantAll(t, alpha, "alpha&#39;s")
+	if got := picked(alpha); got != "alpha" {
+		t.Errorf("alpha's page marks %q", got)
+	}
 	wantNone(t, alpha, "beta&#39;s")
 	beta := get(h, "/services?runner=beta", "bp_good").Body.String()
 	if got := healths(beta); len(got) != 1 || !strings.HasPrefix(got[0], "twin: Last read ") {
 		t.Fatalf("the cards are %q", got)
 	}
-	wantAll(t, beta, `aria-current="page">`, "beta&#39;s")
+	wantAll(t, beta, "beta&#39;s")
+	if got := picked(beta); got != "beta" {
+		t.Errorf("beta's page marks %q", got)
+	}
 	wantNone(t, beta, "alpha&#39;s")
 }
 

@@ -135,10 +135,16 @@ func TestEachCardNamesItsProgramAndSaysWhenItWasRead(t *testing.T) {
 
 	at := time.Date(2026, 12, 16, 11, 0, 0, 0, time.UTC)
 	alpha := getAt(h, "/services?runner=alpha", at).Body.String()
-	wantAll(t, alpha, "Alpha source", `<span class="runner-name">alpha</span>`, "2026-12-16 09:30")
+	wantAll(t, alpha, "Alpha source", "2026-12-16 09:30")
+	if got := picked(alpha); got != "alpha" {
+		t.Errorf("alpha's page marks %q", got)
+	}
 	wantNone(t, alpha, "Beta source")
 	beta := getAt(h, "/services?runner=beta", at).Body.String()
-	wantAll(t, beta, "Beta source", `<span class="runner-name">beta</span>`)
+	wantAll(t, beta, "Beta source")
+	if got := picked(beta); got != "beta" {
+		t.Errorf("beta's page marks %q", got)
+	}
 	wantNone(t, beta, "Alpha source")
 }
 

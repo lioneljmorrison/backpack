@@ -241,7 +241,6 @@ func (s *site) cardModels(cards []serviceCard, open bool, now time.Time) ([]loos
 			o.Rows[i].Switch.Gone = "" // the block says it once, for them all
 		}
 		if len(o.Rows) > 0 {
-			o.Open = open
 			loose = append(loose, looseService{Actor: key[0], offerService: o})
 		}
 	}
