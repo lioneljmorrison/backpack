@@ -75,8 +75,9 @@ func TestTheGridHasARowPerModelThatIsOnAndAColumnPerJob(t *testing.T) {
 	if got, want := cellsOf(t, page, "model-b"), "on off none none none none none none"; got != want {
 		t.Errorf("model-b's cells say %q, want %q", got, want)
 	}
-	// Reading only: nothing here looks pressable.
-	wantNone(t, page, `role="switch"`, `action="/models/switch"`)
+	// The cells switch a model for a job (S-199); turning one off altogether
+	// is on its service's card.
+	wantNone(t, page, `action="/models/switch"`)
 	// The off job keeps its record, marked, in the model's results.
 	wantAll(t, page, `<span class="score-when tag">Not used</span>`)
 	wantNone(t, page, "Tried before")

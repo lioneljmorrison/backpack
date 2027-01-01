@@ -21,6 +21,7 @@ const flashName = "backpack_flash"
 func (s *site) routeActions(mux *http.ServeMux) {
 	mux.HandleFunc("POST /programs/try-again", s.tryAgain)
 	mux.HandleFunc("POST /models/switch", s.switchModel)
+	mux.HandleFunc("POST /models/job", s.switchModelJob)
 	mux.HandleFunc("POST /programs/try-source", s.trySource)
 	mux.HandleFunc("POST /programs/pause-source", s.pauseSource)
 	mux.HandleFunc("POST /programs/remove-source", s.removeSource)

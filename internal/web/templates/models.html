@@ -26,7 +26,7 @@
         {{- if .Away}} <span class="mg-away">{{if eq .Away "Needs you"}}<a class="score-away-link" href="{{.Href}}"><span class="score-away">{{template "away-tag" .}}</span></a>{{else}}{{template "away-tag" .}}{{end}}</span>{{end}}
         {{- with .Waiting}}<span class="mg-waiting">Turned {{if .On}}on{{else}}off{{end}}: waiting for the engine. Asked by {{.Choice.By}}, <time datetime="{{.Choice.At}}">{{when .Choice.At}}</time>.{{if not .Connected}} It will be sent when the engine connects.{{end}}{{with .Gone}} Gone: {{.}}.{{end}}</span>{{end}}</th>
       {{- if .Results}}
-      {{range .Cells}}<td><span class="mg-job">{{.Job}}</span> {{template "mg-cell" .Row}}</td>{{end}}
+      {{range .Cells}}<td><span class="mg-job">{{.Job}}</span> {{template "mg-cell" .Switch}}</td>{{end}}
       {{- else}}
       <td class="mg-nothing" colspan="{{len .Cells}}">No results yet</td>
       {{- end}}
@@ -63,12 +63,15 @@
 </div>
 {{end}}
 
-{{/* mg-cell is one model at one job, given its row or nothing: the place for
-     the switch of S-199. */}}
+{{/* mg-cell is one model at one job: its switch, or a dash for a job its
+     service can't do. mg-on says the model is doing the job, or was asked to. */}}
 {{define "mg-cell" -}}
 {{- if not . -}}<span class="mg-state mg-none" role="img" aria-label="Can’t do this job">–</span>
-{{- else if .InUse -}}<span class="mg-state mg-on">On</span>
-{{- else -}}<span class="mg-state mg-off">Off</span>
+{{- else -}}<div class="mg-state mg-{{if and .On (ne .Word "Not used")}}on{{else}}off{{end}}">{{template "switch-form" .}}
+  {{- if or .Asked .Leaves}}<span class="model-notes" id="{{.Anchor}}-note">
+    {{- if .Asked}}<span class="model-note">by {{.Choice.By}}, <time datetime="{{.Choice.At}}">{{when .Choice.At}}</time></span>{{end}}
+    {{- with .Leaves}}<span class="model-note model-warning">Only model for {{.}}</span>{{end -}}
+  </span>{{end}}</div>
 {{- end}}
 {{- end}}
 

@@ -387,7 +387,8 @@ models are typed in by hand, and a card for a service the program sent no list
 for says so, with switches for any models on the scorecard. A removed service's
 models are not shown. A program sends the lists with `PUT /v1/programs/models`.
 
-A switch says whether the engine may use the model at all, for any job. It is
+A card's switch says whether the engine may use the model at all, for any job
+(one job at a time is switched on the Models page, below). It is
 for a signed-in browser only; there is no API route or agent tool. A model
 nobody has switched is on if the engine uses it and off if it is only listed.
 After a press, refused or not, you come back to the switch on its service, with
@@ -419,8 +420,16 @@ edited on the page. It needs an engine that answers it (see `add_sources` in
 
 A models link beside it leads to `/models`: one grid for the runner picked,
 a row for each model that is on, grouped by service, and a column for each job.
-A cell says **On** or **Off**, or shows a dash where the service can't do that
-job; nothing there can be pressed yet. A model just turned on or off says it is
+Each cell is a switch that says whether the model may do that job, or a dash
+where the service can't do it. A model starts on for every job; one the engine
+may use but doesn't at that job says **Not used**. A press is for a signed-in
+browser only and comes back to the cell, which reads "Asked off" or "Asked on",
+with who and when, until the engine's own report agrees; an engine that does
+not know these switches leaves it saying asked. The cell of the last model in
+use for a job says so before you press. A model off for every job stays in the
+grid with its switches, and turning a model off altogether and on again keeps
+them. The switches need an engine that answers them (see `models_off_jobs` in
+`api/openapi.yaml`). A model just turned on or off altogether says it is
 waiting for the engine, and leaves the grid once the engine agrees it is off.
 **Results** under each model are folded: at each job, when it is asked (first,
 next or last) or its place in the engine's order with the reason, a bar for its

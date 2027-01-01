@@ -76,6 +76,21 @@
 </article>
 {{end}}
 
+{{/* switch-form is the button of a model's switch, on a card or, with a job,
+     in a cell of the Models grid. */}}
+{{define "switch-form" -}}
+<form class="model-switch" id="{{.Anchor}}" method="post" action="/models/{{if .Job}}job{{else}}switch{{end}}">
+  <input type="hidden" name="program" value="{{.Program}}">
+  {{- if .Job}}
+  <input type="hidden" name="job" value="{{.Job}}">
+  {{- end}}
+  <input type="hidden" name="source" value="{{.Source}}">
+  <input type="hidden" name="model" value="{{.Model}}">
+  <input type="hidden" name="{{if .Job}}allowed{{else}}on{{end}}" value="{{not .On}}">
+  <button type="submit" role="switch" aria-checked="{{.On}}" aria-label="Use {{.Model}} from {{.Source}}{{with .JobName}} for {{.}}{{end}}"{{if or .Asked .Gone .Leaves .Elsewhere}} aria-describedby="{{.Anchor}}-note"{{end}}{{if .Asked}} class="asked"{{end}}><span class="switch-track" aria-hidden="true"></span><span class="switch-word">{{.Word}}</span></button>
+</form>
+{{- end}}
+
 {{/* runners is the picker at the top of the Services and Models pages: each
      runner a link, a filled dot when connected and when it was last seen when
      not, and a lone one only named. Below it, a picked one that is away is said
