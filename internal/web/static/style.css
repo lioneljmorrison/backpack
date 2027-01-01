@@ -1110,4 +1110,5 @@ main:has(.sv) > .error { position: sticky; top: 0.5rem; z-index: 1; }
   .sv:not(.named) .sv-detail, .sv.named > :not(.sv-grid), .sv.named .sv-side { display: none; }
   .sv:not(.named) .sv-list a.sv-row[aria-current] { background: none; border-left-color: transparent; }
   .sv-back { display: inline-flex; align-items: center; min-height: 44px; }
+  .service-choose { width: 100%; margin-left: 0; }
 }

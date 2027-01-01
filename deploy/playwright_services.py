@@ -1334,6 +1334,10 @@ def check_list(page, width):
     if phone:
         if len({b["x"] for b in boxes}) != 1 or any(b["y"] <= a["y"] for a, b in zip(boxes, boxes[1:])):
             fail("%d px: the models are not one column: %r" % (width, boxes))
+        # Pause and Remove start under the name, at its left.
+        title = page.locator(".pay-card h2").bounding_box()
+        if abs(c["pause"]["x"] - title["x"]) > 1:
+            fail("%d px: Pause paints at %r, the name at %r" % (width, c["pause"], title))
         box = back.bounding_box()
         if box["height"] < 44 or box["y"] + box["height"] > c["card"]["y"] + 0.5:
             fail("%d px: All services paints at %r" % (width, box))
