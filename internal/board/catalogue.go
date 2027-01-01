@@ -3,6 +3,7 @@ package board
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -36,6 +37,8 @@ type CatalogueService struct {
 	// service with no list to give may never have been.
 	CheckedAt string           `json:"checked_at"`
 	Models    []CatalogueModel `json:"models"`
+	// Refreshed is the id of the request to ask again that this entry answers.
+	Refreshed string `json:"refreshed,omitempty"`
 }
 
 // ProgramCatalogue is a program's latest catalogue and the actor whose token
@@ -44,6 +47,10 @@ type ProgramCatalogue struct {
 	Actor    string             `json:"actor"`
 	Services []CatalogueService `json:"services"`
 	SentAt   string             `json:"sent_at"`
+	// Askable names the services a person may ask for again, and Asked those
+	// with a request waiting.
+	Askable []string `json:"-"`
+	Asked   []string `json:"-"`
 }
 
 // ValidateCatalogue checks a whole catalogue before it is written, naming the
@@ -68,6 +75,11 @@ func ValidateCatalogue(services []CatalogueService) error {
 func validateCatalogueService(s CatalogueService) error {
 	if err := validateStaffText("name", s.Name, staffTextMax); err != nil {
 		return err
+	}
+	if s.Refreshed != "" {
+		if err := validateStaffText("refreshed", s.Refreshed, staffTextMax); err != nil {
+			return err
+		}
 	}
 	switch s.State {
 	case "listed":
@@ -131,6 +143,11 @@ func validateCatalogueModel(m CatalogueModel) error {
 
 // SetCatalogue replaces an actor's whole catalogue in one query. The time sent
 // is the board's clock at receipt.
+//
+// A person's request to ask a service again is settled here, in the same
+// query: it stays until the service is sent with its id as Refreshed, or is
+// left out of the list, where nothing could carry it. A list on its way when
+// the button was pressed has no id and settles nothing.
 func (b *Board) SetCatalogue(actor string, services []CatalogueService) error {
 	if services == nil {
 		services = []CatalogueService{}
@@ -139,11 +156,31 @@ func (b *Board) SetCatalogue(actor string, services []CatalogueService) error {
 	if err != nil {
 		return fmt.Errorf("encode catalogue: %w", err)
 	}
-	if _, err := b.system.Query(`
+	names, askable, refreshed := []string{}, []string{}, []string{}
+	for _, s := range services {
+		names = append(names, s.Name)
+		if s.State != "no_list" {
+			askable = append(askable, s.Name)
+		}
+		if s.Refreshed != "" {
+			refreshed = append(refreshed, tryEntry(s.Name, s.Refreshed))
+		}
+	}
+	res, err := b.system.Query(`
 		MERGE (p:ProgramCatalogue {actor: $actor})
-		SET p.services = $services, p.sent_at = $sent_at`,
-		map[string]any{"actor": actor, "services": string(text), "sent_at": now()}, nil); err != nil {
+		WITH p, coalesce(p.refreshes, []) AS before
+		SET p.services = $services, p.sent_at = $sent_at, p.askable = $askable,
+			p.refreshes = [t IN before WHERE substring(t, $at) IN $names AND NOT t IN $refreshed]
+		RETURN before`,
+		map[string]any{"actor": actor, "services": string(text), "sent_at": now(), "askable": askable,
+			"names": names, "refreshed": refreshed, "at": tryAt}, nil)
+	if err != nil {
 		return fmt.Errorf("set catalogue for %s: %w", actor, err)
+	}
+	if res.Next() && slices.ContainsFunc(strs(res.Record(), "before"), func(t string) bool {
+		return !slices.Contains(names, t[tryAt:]) || slices.Contains(refreshed, t)
+	}) {
+		b.announcePause(actor) // the program's job stream drops the request
 	}
 	return nil
 }
@@ -151,14 +188,19 @@ func (b *Board) SetCatalogue(actor string, services []CatalogueService) error {
 // ProgramCatalogues lists every actor that sent a catalogue, including those
 // with an empty one. The order of programs is unspecified.
 func (b *Board) ProgramCatalogues() ([]ProgramCatalogue, error) {
-	res, err := b.system.ROQuery(`MATCH (p:ProgramCatalogue) RETURN p.actor AS actor, p.services AS services, p.sent_at AS sent_at`, nil, nil)
+	res, err := b.system.ROQuery(`MATCH (p:ProgramCatalogue)
+		RETURN p.actor AS actor, p.services AS services, p.sent_at AS sent_at,
+			p.askable AS askable, p.refreshes AS refreshes`, nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("list program catalogues: %w", err)
 	}
 	out := []ProgramCatalogue{}
 	for res.Next() {
 		r := res.Record()
-		p := ProgramCatalogue{Actor: str(r, "actor"), SentAt: str(r, "sent_at")}
+		p := ProgramCatalogue{Actor: str(r, "actor"), SentAt: str(r, "sent_at"), Askable: strs(r, "askable")}
+		for _, t := range strs(r, "refreshes") {
+			p.Asked = append(p.Asked, t[tryAt:])
+		}
 		if err := json.Unmarshal([]byte(str(r, "services")), &p.Services); err != nil {
 			return nil, fmt.Errorf("decode catalogue for %s: %w", p.Actor, err)
 		}

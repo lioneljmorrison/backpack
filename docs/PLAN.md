@@ -856,6 +856,24 @@ in use from that service) and was first listed no more than 7 days before
 Each program's list is one node in the system graph; HTTP only, no MCP tool and
 no read-back route.
 
+**A person asks a service for its models now** (2026-12-31, S-198). A program
+asks weekly, so a card can be a week behind. Beside "checked ... ago" is
+**Refresh models**, a web action only (`POST /models/refresh`: program,
+source), on a card whose last list says the service has one to give (`listed`
+or `failed`). It follows **Try again** for a refused source: one request a
+program and service, each with an id, kept on the program's catalogue node, so
+it survives a restart and waits for a program that is away. The job list
+carries `refresh_models: [{source, id}]`, always present, oldest first, the
+same in every workspace's list. The card says it is asking in place of the
+button. Only the service sent with `refreshed` set to that exact id settles the
+request, in the query that replaces the list: a list already on its way has no
+id, or an older one the program goes on sending, and clears nothing. A failed
+answer settles it too, and the card says why as it does for any failed service.
+A service left out of the list takes its request with it, as nothing could
+answer. A list kept from before this has no button until the program sends its
+list again. A program that sends lists but does not know the field never
+answers: the card stays asking until the program is updated.
+
 **A person turns a model on or off for the whole engine** (2026-12-31, S-243).
 Each model on a Services page card has a switch. **Off** means never used for any
 job, models built into the engine included, and wins over an order set by hand.
@@ -2639,7 +2657,7 @@ POST /v1/workspaces/{ws}/batch                       1–100 POST/PATCH/DELETE r
 GET  /v1/programs/staff                              every program's staff roster; PUT replaces the caller's own
 PUT  /v1/programs/sources                            replaces the calling program's source readings; 204
 PUT  /v1/programs/scorecard                          replaces the calling program's scorecard of models by job; 204
-PUT  /v1/programs/models                             replaces the calling program's list of the models each service offers; 204
+PUT  /v1/programs/models                             replaces the calling program's list of the models each service offers, and answers refresh requests; 204
 PUT  /v1/programs/pause                              says what stops the calling program, or that nothing does; 204
 ```
 

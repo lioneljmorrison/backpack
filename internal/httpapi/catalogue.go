@@ -70,7 +70,8 @@ func decodeCatalogue(w http.ResponseWriter, r *http.Request) ([]board.CatalogueS
 
 func decodeCatalogueService(dec *json.Decoder) (board.CatalogueService, error) {
 	s := board.CatalogueService{Models: []board.CatalogueModel{}}
-	text := map[string]*string{"name": &s.Name, "state": &s.State, "reason": &s.Reason, "checked_at": &s.CheckedAt}
+	text := map[string]*string{"name": &s.Name, "state": &s.State, "reason": &s.Reason, "checked_at": &s.CheckedAt,
+		"refreshed": &s.Refreshed}
 	seen, err := readJSONFields(dec, func(name string) error {
 		if name == "models" {
 			return readArray(dec, name, func() error {

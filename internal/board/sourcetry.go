@@ -46,14 +46,32 @@ func (b *Board) TrySource(actor, source string) error {
 
 // sourceTries is the requests waiting for the program, oldest first.
 func (b *Board) sourceTries(actor string) ([]SourceTry, error) {
-	res, err := b.system.ROQuery(`MATCH (p:ProgramSources {actor: $actor}) RETURN p.tries AS tries`,
-		map[string]any{"actor": actor}, nil)
+	out, err := b.requests(`MATCH (p:ProgramSources {actor: $actor}) RETURN p.tries AS asks`, actor)
 	if err != nil {
 		return nil, fmt.Errorf("list the sources %s is asked to try: %w", actor, err)
 	}
+	return out, nil
+}
+
+// modelRefreshes is the services the program is still to ask again, oldest
+// request first.
+func (b *Board) modelRefreshes(actor string) ([]SourceTry, error) {
+	out, err := b.requests(`MATCH (p:ProgramCatalogue {actor: $actor}) RETURN p.refreshes AS asks`, actor)
+	if err != nil {
+		return nil, fmt.Errorf("list the models %s is asked for again: %w", actor, err)
+	}
+	return out, nil
+}
+
+// requests reads the entries query answers as asks, nil when there are none.
+func (b *Board) requests(query, actor string) ([]SourceTry, error) {
+	res, err := b.system.ROQuery(query, map[string]any{"actor": actor}, nil)
+	if err != nil {
+		return nil, err
+	}
 	var out []SourceTry
 	if res.Next() {
-		for _, t := range strs(res.Record(), "tries") {
+		for _, t := range strs(res.Record(), "asks") {
 			out = append(out, SourceTry{Source: t[tryAt:], ID: t[:tryAt-1]})
 		}
 	}

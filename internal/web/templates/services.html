@@ -236,9 +236,17 @@
 {{end}}
 {{define "card-models"}}
 <section class="card-models" aria-label="{{.Name}} models">
+  <div class="models-top" id="{{.Anchor}}">
   <p class="models-head"><strong>Models{{if .Total}}:{{end}}</strong>
     {{- if .Total}} {{.On}} of {{.Total}} on{{end}}
     {{- if .CheckedAgo}} <span class="muted">· {{if eq .State "failed"}}asked{{else}}checked{{end}} {{.CheckedAgo}}, <time datetime="{{.CheckedAt}}">{{when .CheckedAt}}</time></span>{{end}}</p>
+  {{if .Asking}}<p class="models-asking">Asking the engine for its list.{{if not .Connected}} It will be sent when the engine connects.{{end}}</p>
+  {{- else if .Refreshable}}<form method="post" action="/models/refresh">
+    <input type="hidden" name="program" value="{{.Program}}">
+    <input type="hidden" name="source" value="{{.Name}}">
+    <button type="submit" class="quiet" aria-label="Refresh models from {{.Name}}">Refresh models</button>
+  </form>{{end}}
+  </div>
   {{if .Listless}}
   <p class="muted">No list sent{{if .Scored}}: these are the ones it has used{{end}}.</p>
   {{else if eq .State "failed"}}

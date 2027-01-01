@@ -43,6 +43,10 @@ type JobList struct {
 	// TrySources is the refused sources a person asked this program to check
 	// again. Each stands until the program's sources list settles it.
 	TrySources []SourceTry `json:"try_sources,omitempty"`
+	// RefreshModels is the services a person asked this program to ask for
+	// their models again, oldest request first. Always present, empty when
+	// none.
+	RefreshModels []SourceTry `json:"refresh_models"`
 	// PausedSources is every source of this program a person has paused, by
 	// name. None paused leaves it out.
 	PausedSources []string `json:"paused_sources,omitempty"`
@@ -141,6 +145,11 @@ func (b *Board) Jobs(ws, program string) (JobList, error) {
 	if out.TrySources, err = b.sourceTries(program); err != nil {
 		return JobList{}, err
 	}
+	refreshes, err := b.modelRefreshes(program)
+	if err != nil {
+		return JobList{}, err
+	}
+	out.RefreshModels = append([]SourceTry{}, refreshes...)
 	if out.PausedSources, err = b.pausedSources(program); err != nil {
 		return JobList{}, err
 	}

@@ -387,6 +387,14 @@ models are typed in by hand, and a card for a service the program sent no list
 for says so, with switches for any models on the scorecard. A removed service's
 models are not shown. A program sends the lists with `PUT /v1/programs/models`.
 
+A list can be a week old. **Refresh models**, beside when it was checked, asks
+the engine to ask that service now. The card says it is asking until the answer
+to that request arrives (reload to see it), and an engine that is not running
+gets the request when it connects. A service that couldn't be asked says why. A
+card with no list to give has no button. It needs an engine that answers it
+(see `refresh_models` in `api/openapi.yaml`): one that sends lists but predates
+this leaves the card asking.
+
 A card's switch says whether the engine may use the model at all, for any job
 (one job at a time is switched on the Models page, below). It is
 for a signed-in browser only; there is no API route or agent tool. A model
