@@ -9,9 +9,9 @@ import (
 	"github.com/lioneljmorrison/backpack/internal/board"
 )
 
-// The models page (S-190) is the scorecard a program sends: a block per job,
-// a row per service and model, the ones in use first and the rest folded
-// away. Everything here is invented.
+// The models page (S-190) shows the scorecard a program sends: since S-247 one
+// grid of models and jobs (models_grid_test.go), with each model's record at
+// its jobs folded under it. Everything here is invented.
 
 var modelsAt = time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
 
@@ -71,14 +71,14 @@ func TestTheModelsPageShowsARowPerModel(t *testing.T) {
 	wantAll(t, page,
 		`href="/">← The floor</a>`, "<h1>Models</h1>",
 		"not that it was right", "A model never checks its own work.",
-		">Find defects</h2>",
+		`<th scope="col">Find defects</th>`,
 		"Asked first",
 		`<strong title="vendor/model-a:free">model-a</strong>`, "service-a",
 		"width: 70%", "7 of last 10",
 		"42 s on average · 12 tries in all",
 	)
-	// Nothing is folded away, and only builds say how builders are chosen.
-	wantNone(t, page, "<details", "Builders are chosen")
+	// Nothing is tried before, and only builds say how builders are chosen.
+	wantNone(t, page, "Tried before", "Builders are chosen")
 }
 
 func TestTheModelsPageShowsJobsInTheirOrderAndUnknownOnesLast(t *testing.T) {
@@ -86,23 +86,26 @@ func TestTheModelsPageShowsJobsInTheirOrderAndUnknownOnesLast(t *testing.T) {
 	for _, job := range []string{"new_job", "write_question", "rescue", "decide", "find_defects", "build", "check_tests", "write_tests"} {
 		scores = append(scores, tried(job, "service-a", "model-a"))
 	}
-	wantOrder(t, modelsPage(t, scores...),
-		">Write tests</h2>", ">Check tests</h2>", ">Build</h2>", ">Find defects</h2>",
-		">Decide</h2>", ">Rescue</h2>", ">Write a question</h2>", ">new_job</h2>")
+	var columns []string
+	for _, name := range []string{"Write tests", "Check tests", "Build", "Find defects", "Decide", "Rescue", "Write a question", "new_job"} {
+		columns = append(columns, `<th scope="col">`+name+`</th>`)
+	}
+	wantOrder(t, modelsPage(t, scores...), columns...)
 }
 
-func TestModelsInUseComeInTheOrderTheyAreAsked(t *testing.T) {
-	group := func(s board.Score, g string) board.Score { s.Group = g; return s }
-	page := modelsPage(t,
-		group(tried("decide", "s", "unreliable-one"), "unreliable"),
-		untried("decide", "s", "unproven-untried", "unproven"),
-		untried("decide", "s", "ok-untried", "ok"),
-		group(tried("decide", "s", "unproven-tried"), "unproven"),
-		tried("decide", "s", "ok-first-sent"),
-		tried("decide", "s", "ok-second-sent"),
-	)
-	wantOrder(t, page, ">ok-first-sent<", ">ok-second-sent<", ">ok-untried<",
-		">unproven-tried<", ">unproven-untried<", ">unreliable-one<")
+// A model's place is shown at each job, so the rows keep one order: the
+// service's own list, and then by name.
+func TestModelsComeAsTheirServiceListsThem(t *testing.T) {
+	h, b, _, _ := payrollSite(t)
+	setSources(t, b.SetCatalogue("prog", []board.CatalogueService{listed("s",
+		offeredModel("zed", ""), offeredModel("mid", ""))}))
+	setSources(t, b.SetScorecard("prog", []board.Score{
+		withPlace(tried("decide", "s", "bee"), 1, 1, 1, 0, ""), tried("decide", "s", "mid"),
+		tried("decide", "s", "ay"), withPlace(tried("decide", "s", "zed"), 2, 1, 1, 0, ""),
+	}))
+	w := getAt(h, "/models", modelsAt)
+	wantPage(t, w)
+	wantOrder(t, w.Body.String(), ">zed</strong>", ">mid</strong>", ">ay</strong>", ">bee</strong>")
 }
 
 func TestAModelsGroupSaysWhenItIsAsked(t *testing.T) {
@@ -126,7 +129,7 @@ func TestModelsNotUsedNowAreFoldedAway(t *testing.T) {
 	old := tried("decide", "s", "old-model")
 	old.InUse, old.Group = false, "unreliable"
 	page := modelsPage(t, old, tried("decide", "s", "current-model"))
-	wantAll(t, page, "<details>", "Tried before, not used now (1)",
+	wantAll(t, page, `<details class="mg-tried">`, "Tried before, not used now (1)",
 		`<span class="score-when tag">Not used</span>`)
 	wantOrder(t, page, ">current-model<", "Tried before, not used now", ">old-model<")
 	// A model not asked at all is not asked last, and its bar is not red.
@@ -171,7 +174,7 @@ func TestTheBuildBlockSaysHowBuildersAreChosen(t *testing.T) {
 	s := tried("build", "s", "m")
 	s.Group = ""
 	page := modelsPage(t, s)
-	wantAll(t, page, ">Build</h2>", "Builders are chosen by how often their builds pass review first time.")
+	wantAll(t, page, `<th scope="col">Build</th>`, "Builders are chosen by how often their builds pass review first time.")
 	wantNone(t, page, "Asked first", "Asked next", "Asked last")
 }
 
@@ -244,7 +247,7 @@ const (
 		"Then come others with only a few tries, and last those with nothing accepted. The order shown is for a small story."
 )
 
-func TestModelsWithPlacesAreShownInThatOrderAndSayWhy(t *testing.T) {
+func TestModelsWithPlacesShowThemAndSayWhy(t *testing.T) {
 	failing := tried("decide", "s", "failing-one")
 	failing.Group = "unreliable"
 	page := modelsPage(t,
@@ -253,7 +256,6 @@ func TestModelsWithPlacesAreShownInThatOrderAndSayWhy(t *testing.T) {
 		withPlace(tried("decide", "s", "second-one"), 2, 1, 1, 0, "Free and quick."),
 		withPlace(untried("decide", "s", "new-one", "unproven"), 1, 3, 2, 1, "New, so it gets a turn."),
 	)
-	wantOrder(t, page, ">new-one<", ">second-one<", ">failing-one<", ">no-place<")
 	wantAll(t, page,
 		`<span class="score-place">#1</span></span>`,
 		`<span class="score-place">#2</span></span>`,
@@ -478,10 +480,11 @@ func TestTheMarkKeepsThePlaceTheNoteAndThePoints(t *testing.T) {
 	page := modelsPageWith(t, []board.Source{cutOff("s", "gone")},
 		withPlace(tried("decide", "s", "placed"), 1, 1, 1, 0, "Free and quick."), builder)
 	wantAll(t, page, `<span class="score-place">#1</span>`, "Free and quick.", "2 points: risk 1, time 1, cost 0")
-	if n := strings.Count(page, notReachable); n != 2 {
-		t.Errorf("Not reachable %d times, want on the placed row and the build row: %s", n, page)
+	// On each model's row and again, with the reason, in its results.
+	if n := strings.Count(page, notReachable); n != 4 {
+		t.Errorf("Not reachable %d times, want twice for each model: %s", n, page)
 	}
-	// The build block comes first; each mark is in its own row, ahead of the note.
+	// Each mark is with its own model, ahead of the note.
 	wantOrder(t, page, ">builder<", "Not reachable", ">placed<")
 	_, placed, _ := strings.Cut(page, ">placed<")
 	wantOrder(t, placed, "Not reachable", "Free and quick.")

@@ -3,7 +3,6 @@ package web
 import (
 	"cmp"
 	"fmt"
-	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -12,9 +11,9 @@ import (
 	"github.com/lioneljmorrison/backpack/internal/board"
 )
 
-// The models page (S-190) is the scorecard of the runner picked (runner.go,
-// S-246): a block per job, a row per service and model. The ones in use come
-// first, in the order they are asked, and the rest are folded away. Like the
+// The models page (S-190) is one grid for the runner picked (runner.go,
+// S-246, S-247): a row per model that is on, grouped by service, and a column
+// per job, with each model's record at its jobs folded under it. Like the
 // Services page it watches nothing: a reload shows the latest lists. Each
 // service's own models, from its whole list (S-192) and the scorecard, are on
 // its card on the Services page, with the switch that turns each on or off
@@ -34,14 +33,6 @@ var modelJobNames = []struct{ id, name string }{
 
 // buildJob is the job whose models the scorecard records but does not choose.
 const buildJob = "build"
-
-// modelsProgram is one program's scorecard and when the board received it.
-type modelsProgram struct {
-	Actor   string
-	SentAt  string
-	SentAgo string
-	Jobs    []modelsJob
-}
 
 // offerService is one service's models, as its card shows them: Rows in sight
 // and Rest folded away, Open when the person is to find the fold open. On of
@@ -217,7 +208,7 @@ func offerServices(o programModels, now time.Time) []offerService {
 	return out
 }
 
-// modelsJob is one job's block: the models in use now, and those tried before.
+// modelsJob is one job's models: those in use now, and those tried before.
 type modelsJob struct {
 	id     string
 	Name   string
@@ -229,8 +220,6 @@ type modelsJob struct {
 // modelsRow is one model from one service at one job.
 type modelsRow struct {
 	board.Score
-	// Short is the model's name without its service's prefix or "free" ending.
-	Short string
 	// When is when the model is asked, empty when the scorecard doesn't say,
 	// and Tone is that tag's colour.
 	When, Tone string
@@ -243,24 +232,15 @@ type modelsRow struct {
 	// Points is the total of risk, time and cost and each of them, empty when
 	// the row has none.
 	Points string
-	// Away is why a model in use can't be asked now, empty when nothing says
-	// so; AwayTone is that tag's colour and AwayReason the source's own words.
-	Away, AwayTone, AwayReason string
-	// Services is the Services page of the row's runner.
-	Services string
 }
 
-// askedRank is where each group comes among the models in use, and askedTag
-// what its row says.
-var (
-	askedRank = map[string]int{"ok": 0, "": 1, "unproven": 2, "unreliable": 3}
-	askedTag  = map[string]struct{ when, tone string }{
-		"ok": {"Asked first", "good"}, "unproven": {"Asked next", ""}, "unreliable": {"Asked last", "bad"},
-	}
-)
+// askedTag is what a row in use says of when its group is asked.
+var askedTag = map[string]struct{ when, tone string }{
+	"ok": {"Asked first", "good"}, "unproven": {"Asked next", ""}, "unreliable": {"Asked last", "bad"},
+}
 
 func modelRow(s board.Score) modelsRow {
-	r := modelsRow{Score: s, Short: shortModel(s.Model), When: "Not used"}
+	r := modelsRow{Score: s, When: "Not used"}
 	if s.InUse {
 		tag := askedTag[s.Group]
 		r.When, r.Tone, r.Poor = tag.when, tag.tone, s.Group == "unreliable"
@@ -320,33 +300,6 @@ func awayMark(src board.Source, now time.Time) (mark, tone string) {
 	return "", ""
 }
 
-// markAway says on a row why its model can't be asked, with the source's own
-// words unless its allowance says it all. A marked row with no place also
-// stops saying when it is asked, which would contradict it.
-func (r *modelsRow) markAway(src board.Source, now time.Time) {
-	r.Away, r.AwayTone = awayMark(src, now)
-	if r.Away != "" && r.Away != "Allowance used up" {
-		r.AwayReason = src.Reason
-	}
-	if r.Away != "" && r.Place == nil {
-		r.When, r.Tone = "", ""
-	}
-}
-
-// markAway marks each row in use from the source of its name among those the
-// same program reports. A source nobody reported marks nothing.
-func markAway(jobs []modelsJob, program string, sources []board.Source, now time.Time) {
-	for i := range jobs {
-		for j := range jobs[i].Used {
-			row := &jobs[i].Used[j]
-			row.Services = serviceURL(program, row.Source)
-			if at := slices.IndexFunc(sources, func(s board.Source) bool { return s.Name == row.Source }); at >= 0 {
-				row.markAway(sources[at], now)
-			}
-		}
-	}
-}
-
 // shortModel is a model id's last part, without a "free" ending; the whole id
 // when that would leave nothing.
 func shortModel(id string) string {
@@ -355,9 +308,8 @@ func shortModel(id string) string {
 	return cmp.Or(short, id)
 }
 
-// modelJobBlocks sorts a program's rows into its job blocks. Rows with a place
-// come in that order, ahead of any without; rows that tie keep the order they
-// were sent in.
+// modelJobBlocks sorts a program's rows into its jobs, each with the models in
+// use and the rest.
 func modelJobBlocks(scores []board.Score) []modelsJob {
 	var jobs []modelsJob
 	at := map[string]int{}
@@ -383,26 +335,10 @@ func modelJobBlocks(scores []board.Score) []modelsJob {
 		return len(modelJobNames)
 	}
 	slices.SortStableFunc(jobs, func(a, b modelsJob) int { return cmp.Compare(rank(a), rank(b)) })
-	untried := func(r modelsRow) int {
-		if r.Tries == 0 {
-			return 1
-		}
-		return 0
-	}
-	place := func(r modelsRow) int {
-		if r.Place == nil {
-			return math.MaxInt
-		}
-		return *r.Place
-	}
 	for i := range jobs {
 		if n := rank(jobs[i]); n < len(modelJobNames) {
 			jobs[i].Name = modelJobNames[n].name
 		}
-		slices.SortStableFunc(jobs[i].Used, func(a, b modelsRow) int {
-			return cmp.Or(cmp.Compare(place(a), place(b)),
-				cmp.Compare(askedRank[a.Group], askedRank[b.Group]), cmp.Compare(untried(a), untried(b)))
-		})
 	}
 	return jobs
 }
@@ -454,16 +390,170 @@ func (s *site) modelOffers(now time.Time, paused map[string]map[string]board.Sou
 	return out, nil
 }
 
-// modelsData is the models page: the picker, the picked runner's scorecard,
-// whether it says where a model comes, and whether any runner has sent one.
+// modelsData is the models page: the picker and the picked runner's grid.
+// Placed says its scorecard says where a model comes, Builds that it has build
+// rows, Offered that it has models at all, and Reported that some runner has
+// sent a scorecard.
 type modelsData struct {
-	Bar              runnerBar
-	Placed, Reported bool
-	Programs         []modelsProgram
+	Bar                               runnerBar
+	Placed, Builds, Offered, Reported bool
+	SentAt, SentAgo                   string
+	Columns                           []gridColumn
+	Services                          []gridService
+	Tried                             []gridModel
 }
 
-// models renders the models page: the picked runner's scorecard, with what its
-// sources say of the models in use.
+// Span is how many columns the grid has, the models' own included.
+func (d modelsData) Span() int { return len(d.Columns) + 1 }
+
+type gridColumn struct{ id, Name string }
+
+// gridService is one service's models that are on.
+type gridService struct {
+	Name, Href string
+	Models     []gridModel
+}
+
+// gridModel is one model from one service.
+type gridModel struct {
+	Source, Model, Short string
+	// Href is the model's service on the Services page.
+	Href string
+	// Waiting is a choice the engine has not confirmed, nil when there is none.
+	Waiting *modelSwitch
+	// Cells is one per column, and Results the jobs the scorecard has a row
+	// for, in the columns' order. A model with none has no results yet.
+	Cells   []gridCell
+	Results []gridResult
+	// Away is why the model can't be asked now, empty when nothing says so;
+	// AwayTone is that tag's colour and AwayReason the source's own words.
+	Away, AwayTone, AwayReason string
+}
+
+// gridCell is a model at one job: a nil Row is a job its service can't do.
+type gridCell struct {
+	Job string
+	Row *modelsRow
+}
+
+// gridResult is a model's record at one job.
+type gridResult struct {
+	Job string
+	modelsRow
+}
+
+// Digest is the line of the results while they are folded: the record at the
+// first job in use that has recent tries, or else at the first that has.
+func (m gridModel) Digest() string {
+	var pick *gridResult
+	tried := false
+	for i, r := range m.Results {
+		tried = tried || r.Tries > 0
+		if r.RecentTries > 0 && (pick == nil || r.InUse && !pick.InUse) {
+			pick = &m.Results[i]
+		}
+	}
+	switch {
+	case len(m.Results) == 0:
+		return "none yet"
+	case pick == nil && tried:
+		return "no recent tries"
+	case pick == nil:
+		return "no tries yet"
+	}
+	place := ""
+	if pick.Place != nil {
+		place = fmt.Sprintf(", #%d", *pick.Place)
+	}
+	return fmt.Sprintf("%d of last %d usable%s for %s", pick.RecentUsable, pick.RecentTries, place, pick.Job)
+}
+
+// fill works out a runner's grid from its services' models, its scorecard, its
+// sources and what a person chose of them.
+func (d *modelsData) fill(offers map[[2]string]offerService, scores []board.Score, sources []board.Source,
+	choices map[string]board.SourceChoice, now time.Time) {
+	program := d.Bar.Picked.Name
+	jobs := modelJobBlocks(scores)
+	for _, known := range modelJobNames {
+		d.Columns = append(d.Columns, gridColumn{known.id, known.name})
+	}
+	rows := map[board.ModelRef]map[string]modelsRow{}
+	for _, job := range jobs {
+		if !slices.ContainsFunc(d.Columns, func(c gridColumn) bool { return c.id == job.id }) {
+			d.Columns = append(d.Columns, gridColumn{job.id, job.Name})
+		}
+		d.Builds = d.Builds || job.Builds
+		for _, r := range slices.Concat(job.Used, job.Unused) {
+			ref := board.ModelRef{Source: r.Source, Model: r.Model}
+			if rows[ref] == nil {
+				rows[ref] = map[string]modelsRow{}
+			}
+			rows[ref][job.id] = r
+		}
+	}
+	var names []string
+	for key := range offers {
+		if key[0] == program {
+			names = append(names, key[1])
+		}
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		service := gridService{Name: name, Href: serviceURL(program, name)}
+		var src board.Source
+		if at := slices.IndexFunc(sources, func(s board.Source) bool { return s.Name == name }); at >= 0 {
+			src = sources[at]
+		}
+		away, tone := awayMark(src, now)
+		d.Offered = d.Offered || len(offers[[2]string{program, name}].Rows) > 0
+		// A removed service is on neither page (S-232).
+		if choices[name].Removed {
+			continue
+		}
+		for _, offered := range offers[[2]string{program, name}].Rows {
+			w := offered.Switch
+			// A model turned off stays until the engine agrees.
+			on := w.On || w.Asked
+			record := rows[board.ModelRef{Source: name, Model: offered.ID}]
+			if !on && record == nil {
+				continue
+			}
+			m := gridModel{Source: name, Model: offered.ID, Short: shortModel(offered.ID), Href: service.Href}
+			if on && away != "" {
+				m.Away, m.AwayTone = away, tone
+				if away != "Allowance used up" {
+					m.AwayReason = src.Reason
+				}
+			}
+			for _, column := range d.Columns {
+				cell := gridCell{Job: column.Name}
+				if r, ok := record[column.id]; ok {
+					// A row with no place that can't be asked does not also say when
+					// it is asked, which would contradict the mark.
+					if m.Away != "" && r.InUse && r.Place == nil {
+						r.When, r.Tone = "", ""
+					}
+					cell.Row = &r
+					m.Results = append(m.Results, gridResult{column.Name, r})
+				}
+				m.Cells = append(m.Cells, cell)
+			}
+			if !on {
+				d.Tried = append(d.Tried, m)
+				continue
+			}
+			if w.Asked {
+				m.Waiting = &w
+			}
+			service.Models = append(service.Models, m)
+		}
+		if len(service.Models) > 0 {
+			d.Services = append(d.Services, service)
+		}
+	}
+}
+
+// models renders the models page: the picked runner's grid.
 func (s *site) models(w http.ResponseWriter, r *http.Request) {
 	scorecards, err := s.board.ProgramScorecards()
 	if err != nil {
@@ -475,29 +565,41 @@ func (s *site) models(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	sources := make(map[string][]board.Source, len(reported))
-	for _, p := range reported {
-		sources[p.Actor] = p.Sources
+	paused, err := s.board.SourceChoices()
+	if err != nil {
+		s.fail(w, r, err)
+		return
 	}
 	now := deskNow(r)
+	offers, err := s.modelOffers(now, paused)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	bar, err := s.runnerBar("/models", r.URL.Query().Get("runner"), now)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	data := modelsData{Bar: bar}
+	var scores []board.Score
 	for _, p := range scorecards {
 		data.Reported = data.Reported || len(p.Scores) > 0
 		if p.Actor != bar.Picked.Name || len(p.Scores) == 0 {
 			continue
 		}
-		m := modelsProgram{Actor: p.Actor, SentAt: p.SentAt, Jobs: modelJobBlocks(p.Scores)}
-		markAway(m.Jobs, p.Actor, sources[p.Actor], now)
+		scores, data.SentAt = p.Scores, p.SentAt
 		if t, err := time.Parse(time.RFC3339, p.SentAt); err == nil {
-			m.SentAgo = heardAgo(now.Sub(t))
+			data.SentAgo = heardAgo(now.Sub(t))
 		}
-		data.Programs = append(data.Programs, m)
-		data.Placed = data.Placed || slices.ContainsFunc(p.Scores, func(s board.Score) bool { return s.Place != nil })
+		data.Placed = slices.ContainsFunc(p.Scores, func(s board.Score) bool { return s.Place != nil })
 	}
+	var sources []board.Source
+	for _, p := range reported {
+		if p.Actor == bar.Picked.Name {
+			sources = p.Sources
+		}
+	}
+	data.fill(offers, scores, sources, paused[bar.Picked.Name], now)
 	s.render(w, r, http.StatusOK, "models", page{Title: "Models", Data: data})
 }
