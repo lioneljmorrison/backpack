@@ -1059,32 +1059,55 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
   .shoulder:not([hidden]) { width: 100%; border-left: none; }
 }
 
-/* The models page (S-190): a block per job, one line per model. Each cell has
-   its own column, so a row with no "Asked" label lines up with the rest. */
-.score-job { margin: 0 0 1.5rem; }
-.score-job h2 { overflow-wrap: anywhere; }
+/* The models page (S-247): one grid, a row per model and a column per job.
+   Each model's record at its jobs is folded under its row. */
+.mg-about { margin: 0; }
+.mg-how summary, .mg-tried summary, .mg-results summary { cursor: pointer; min-height: 44px; padding: 11px 0; line-height: 22px; }
+.mg-how p { margin: 0 0 0.5rem; max-width: 48rem; }
+.mg { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.mg th, .mg td { padding: 0.35rem 0.5rem; text-align: center; vertical-align: middle; overflow-wrap: anywhere; }
+.mg th:first-child { width: 15rem; text-align: left; }
+.mg thead th { vertical-align: bottom; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 0.85rem; }
+.mg .mg-service th { background: var(--sunken); font-size: 0.9rem; padding-top: 0.2rem; padding-bottom: 0.2rem; }
+.mg tbody + tbody .mg-service th, .mg-model > * { border-top: 1px solid var(--line); }
+.mg .mg-model:has(+ .mg-more) > * { padding-bottom: 0; }
+.mg .mg-more td { padding-top: 0; padding-bottom: 0; text-align: left; }
+/* Closer set with a mouse, so the grid stays a screen or two; a finger's
+   height on a phone (below). */
+.mg-results summary { color: var(--accent); font-size: 0.85rem; min-height: 32px; padding: 5px 0; }
+.mg-results > p { margin: 0 0 0.5rem; }
+.mg-results .score-list { margin-bottom: 0.75rem; }
+.mg-nothing { color: var(--muted); font-size: 0.85rem; }
+/* A cell: a quiet mark and its word. The switch of S-199 goes here. */
+.mg-state { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.85rem; white-space: nowrap; }
+.mg-on::before, .mg-off::before { content: ""; width: 8px; height: 8px; border-radius: 50%; }
+.mg-on::before { background: var(--good); }
+.mg-off::before { border: 2px solid var(--muted); }
+.mg-off, .mg-none { color: var(--muted); }
+.mg-job { display: none; }
+.mg-away { margin-left: 0.35rem; font-weight: 400; }
+.mg-waiting { display: block; color: var(--muted); font-size: 0.85rem; font-weight: 400; }
+.mg-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.mg-tried { margin-top: 0.75rem; }
+.mg-old { margin: 0.75rem 0 0.25rem; overflow-wrap: anywhere; }
 .score-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .score-row { display: grid; grid-template-columns: 7rem minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); gap: 0.4rem 1rem; align-items: center; padding: 0.6rem 0.9rem; }
 .score-row + .score-row { border-top: 1px solid var(--line); }
 .score-row > * { grid-row: 1; }
 .score-when { grid-column: 1; justify-self: start; white-space: nowrap; }
-.score-model { grid-column: 2; overflow-wrap: anywhere; }
+.score-name { grid-column: 2; overflow-wrap: anywhere; }
 .score-hit { grid-column: 3; display: flex; align-items: center; gap: 0.6rem; }
 .score-bar { flex: 1; max-width: 9rem; height: 8px; border-radius: 4px; background: var(--sunken); overflow: hidden; }
 .score-bar span { display: block; height: 100%; background: var(--good); }
 .score-bar.poor span { background: var(--bad); }
 .score-n { white-space: nowrap; }
 .score-rest { grid-column: 4; font-size: 0.9rem; }
-/* The program's reason, on a line of its own under the model. */
-/* Each takes a line of its own under the record, the away mark first. */
-.score-row > .score-away, .score-row > .score-away-link, .score-row > .score-why { grid-row: auto; grid-column: 2 / -1; overflow-wrap: anywhere; }
-/* A refused source's line leads to its card. */
-.score-away-link .score-away { display: block; }
-.score-away-link .tag, .score-away-link .muted { text-decoration: underline; }
+/* The program's reason, on a line of its own under the job. */
+.score-row > .score-why { grid-row: auto; grid-column: 2 / -1; overflow-wrap: anywhere; }
+/* A refused source's mark leads to its card. */
+.score-away-link .tag { text-decoration: underline; }
 .score-points { font-size: 0.9rem; white-space: nowrap; }
 .score-place { font-weight: 600; font-variant-numeric: tabular-nums; }
-.score-job details { margin-top: 0.5rem; }
-.score-job summary { cursor: pointer; padding: 0.25rem 0; }
 .score-sent { overflow-wrap: anywhere; }
 .offer-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .offer-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1rem; padding: 0.4rem 0.9rem; }
@@ -1130,14 +1153,31 @@ main:has(.sv) > .error { position: sticky; top: 0.5rem; z-index: 1; }
 }
 @media (forced-colors: active) {
   .switch-track::after { forced-color-adjust: none; background: CanvasText; }
+  .mg-on::before { forced-color-adjust: none; background: CanvasText; }
   .sv .pay-slide, .pay-knob { forced-color-adjust: none; }
   .model-switch [aria-checked="true"] .switch-track, .model-switch [aria-checked="true"] .switch-track::after { forced-color-adjust: none; }
 }
 @media (max-width: 640px) {
   .score-row { grid-template-columns: minmax(0, 1fr) auto; }
-  .score-model { grid-column: 1; }
+  .score-name { grid-column: 1; }
   .score-when { grid-column: 2; justify-self: end; }
-  .score-row > .score-hit, .score-row > .score-rest, .score-row > .score-away, .score-row > .score-away-link, .score-row > .score-why { grid-row: auto; grid-column: 1 / -1; }
+  .score-row > .score-hit, .score-row > .score-rest, .score-row > .score-why { grid-row: auto; grid-column: 1 / -1; }
+}
+/* On a phone each model is a block with its jobs listed under it, each
+   naming itself. */
+@media (max-width: 760px) {
+  .mg, .mg tbody, .mg tr, .mg th, .mg td { display: block; }
+  .mg thead { display: none; }
+  .mg th:first-child { width: auto; }
+  .mg .mg-model { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1rem; border-top: 1px solid var(--line); padding-bottom: 0.25rem; }
+  .mg .mg-model > * { border-top: 0; }
+  .mg .mg-model > th, .mg .mg-model > .mg-nothing { grid-column: 1 / -1; text-align: left; }
+  .mg .mg-model > td:not(.mg-nothing) { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 0.5rem; padding-top: 0.1rem; padding-bottom: 0.1rem; text-align: left; }
+  .mg-job { display: inline; color: var(--muted); font-size: 0.85rem; }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .mg-results summary { min-height: 44px; padding: 11px 0; }
+  .mg-away .score-away-link { display: inline-flex; align-items: center; min-height: 44px; }
 }
 /* On a phone the list comes first; a tap opens the service, with a link back. */
 @media (max-width: 760px) {

@@ -417,23 +417,25 @@ a waiting request and **Dismiss** clears a refused one. A service can't be
 edited on the page. It needs an engine that answers it (see `add_sources` in
 `api/openapi.yaml`).
 
-A models link beside it leads to `/models`: a block per job, for the runner
-picked, showing how each
-model from each service has done — when it is asked (first, next or last), a
-bar for its last 10 tries, the average time and the tries in all. Models not
-used now are folded away. A model in use says "Needs you", with the source's
-reason, when the program reports that the service turned it away, and the line
-leads to the Services page. It says "Not reachable", with the source's reason,
-when the program reports it can't get to the model's source (`unreachable` in
-`PUT /v1/programs/sources`); "Allowance used up" when a window of that source
-is at its stop; and "Closed", with the source's reason, when it is closed for
-another cause. Such a row with no place says nothing of
-when it is asked. "Usable" means the answer could be read, not that
-it was right. Where a program also sends its order, the models come in it, each
-with its place and the reason, and the words at the top say how the order is
-made. Only a failing model keeps a tag beside its place. A program that sends
-points for risk, time and cost still has them shown. A program sends the list with `PUT /v1/programs/scorecard`, and
-the page reloads for the latest.
+A models link beside it leads to `/models`: one grid for the runner picked,
+a row for each model that is on, grouped by service, and a column for each job.
+A cell says **On** or **Off**, or shows a dash where the service can't do that
+job; nothing there can be pressed yet. A model just turned on or off says it is
+waiting for the engine, and leaves the grid once the engine agrees it is off.
+**Results** under each model are folded: at each job, when it is asked (first,
+next or last) or its place in the engine's order with the reason, a bar for its
+last 10 tries, the average time and the tries in all. Models not used at any
+job are folded under **Tried before**. A model that can't be asked says so by
+its name: "Paused"; "Needs you" when the service turned the engine away, which
+leads to the service; "Not reachable" when the program reports it can't get to
+the service (`unreachable` in `PUT /v1/programs/sources`); "Allowance used up"
+when a window of it is at its stop; or "Closed" for another cause. The
+service's own reason is in the model's results, and a job with no place then
+says nothing of when it is asked. "Usable" means the answer could be read, not
+that it was right; how the order is made is folded under **How is the order
+decided?**. With no model on, the page says so and links to Services. A program
+sends the scorecard with `PUT /v1/programs/scorecard`, and the page reloads for
+the latest.
 A link in the header (an icon named "Activity", beside "Projects") leads
 to `/activity`: the latest notable events across the workspaces — stories
 moving to review or merged, questions asked and answered, program

@@ -1608,6 +1608,27 @@ sight. The floor's link, the idle alarm and the Models page's "Needs you" lines
 name the service. A choice for a service the runner does not report has a row
 at the end of the list, and the **Removed** fold is under the list.
 
+**The Models page is one grid** (2026-12-31, S-247). It listed the same models
+seven times, once a job, and ran to thousands of pixels. It is now one table
+for the runner picked: a row per model that is on, grouped by service (by
+name; models in the service's own list order), and a column per job, the known
+seven always and any other the scorecard sends under its own name. This
+supersedes "a block per job" (S-190) and showing a job's models in place order
+(S-191): a place is now a number beside the job, in the model's results, so
+rows keep one order. A scorecard without places no longer shows the order
+among models with the same tag.
+
+A cell is on or off as the scorecard's row for that job, service and model
+says, and a dash where it has none. A model with no row at all (just turned
+on, say) has one cell saying there are no results yet, since seven dashes would
+claim its service can do nothing. A model is on by the same rule as its switch
+on the Services page (S-243), and one asked off stays until the engine agrees.
+Each row's results are folded under it and hold what the old row held; the
+others, and every other row of a scorecard, are folded under "Tried before, not
+used now", once a model. The "can't be asked" marks are as below, once by the
+model's name, with the source's reason in its results. The page is reading
+only; switches per job are S-199.
+
 **The idle-capacity alarm** (2026-12-16, S-145). Free capacity that sits idle
 raises an alarm: a source that is open, free and not paused while none of its agents holds
 a story, and some workspace has a story waiting to be built — in the backlog,

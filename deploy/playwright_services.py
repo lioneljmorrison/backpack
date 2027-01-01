@@ -423,7 +423,7 @@ def check_pause(page, width, engine):
     shot(page, "pause-floor-%d" % width)
 
     page.goto(URL + "/models")
-    tag = page.locator(".score-away .tag", has_text="Paused")
+    tag = page.locator(".mg-away .tag", has_text="Paused")
     box = tag.first.bounding_box() if tag.count() == 1 else None
     if not box or box["height"] < 15 or box["x"] + box["width"] > width:
         fail("%d px: the Models page paints %d Paused marks, %r" % (width, tag.count(), box))
@@ -1481,8 +1481,8 @@ PICKER_JS = """() => {
             clipped: a.scrollWidth > a.clientWidth + 1}; };
     return {bar: bar && box(bar), links: bar ? [...bar.querySelectorAll('a')].map(one) : [],
         only: only && one(only), away: away && away.checkVisibility() ? away.innerText.trim() : '',
-        card: document.querySelector('.sv-grid, .score-job')
-            && box(document.querySelector('.sv-grid, .score-job'))};
+        card: document.querySelector('.sv-grid, table.mg')
+            && box(document.querySelector('.sv-grid, table.mg'))};
 }"""
 
 
@@ -1585,7 +1585,7 @@ def check_runners(page, width):
         page.get_by_role("link", name="Models", exact=True).click()
     got = picker(page, width, "the Models page")
     if page.url != URL + "/models?runner=other" or runners(got)[1] != ("other", False, True, "") \
-            or page.locator(".score-row").count() != 1:
+            or page.locator(".mg-model").count() != 1:
         fail("%d px: the Models page is at %s, with %r" % (width, page.url, got))
     shot(page, "runners-models-other-%d" % width)
     with page.expect_navigation():
@@ -1594,7 +1594,7 @@ def check_runners(page, width):
         fail("back from Models is " + page.url)
     page.goto(URL + "/models")
     got = picker(page, width, "the Models page, no pick")
-    if runners(got)[0] != ("painter", True, True, "") or page.locator(".score-row").count() != len(SCORES):
+    if runners(got)[0] != ("painter", True, True, "") or page.locator(".mg-model").count() != len(SCORES):
         fail("%d px: the Models page with no pick paints %r" % (width, got))
     shot(page, "runners-models-%d" % width)
 
