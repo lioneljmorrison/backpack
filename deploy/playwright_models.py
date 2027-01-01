@@ -163,7 +163,7 @@ PLACED_JS = """job => {
 
 
 def check_placed(page, width, points):
-    intro = page.locator("h1 + p")
+    intro = page.locator(".services-top + p")
     words, box = intro.inner_text(), intro.bounding_box()
     if ORDER_WORDS not in words or "points" in words or "free ones are asked first" in words:
         fail("%d px: the page with places says %r" % (width, words))
@@ -402,7 +402,7 @@ def check_needs_you_leads_to_services(page, width):
     if page.get_by_text("Refused services").count() or page.get_by_role("button", name="Try locked-service again").count():
         fail("%d px: the Models page still lists the refused services" % width)
     links.first.click()
-    page.wait_for_url(URL + "/services")
+    page.wait_for_url(URL + "/services?runner=ui-check")
 
 
 def shot(page, name):
@@ -935,6 +935,12 @@ def main():
             if not long_row or long_row[0]["model"]["h"] < 40:
                 fail("%d px: the very long name does not wrap" % width)
             no_sideways_scroll(page, "%d px: the page" % width)
+            # One runner: only its name, above the jobs, and no picker.
+            only = page.locator(".runner-only")
+            box, job = only.bounding_box(), page.locator(".score-job").first.bounding_box()
+            if (page.locator(".runners").count() or not only.is_visible() or only.inner_text() != "ui-check"
+                    or box["y"] + box["height"] > job["y"]):
+                fail("%d px: a lone runner paints %r" % (width, box))
             shot(page, "models-%d" % width)
 
             for summary in page.locator(".score-job summary").all():

@@ -1,9 +1,10 @@
-{{define "head"}}{{if .Data.Adders}}<script src="{{static "services.js"}}" defer></script>{{end}}{{end}}
+{{define "head"}}{{if .Data.CanAdd}}<script src="{{static "services.js"}}" defer></script>{{end}}{{end}}
 {{define "content"}}
-<p class="muted"><a href="/">← The floor</a></p>
+<p class="muted"><a href="/">← The floor</a> · <a href="{{.Data.Bar.Other}}">Models</a></p>
 <div class="services-top" id="add-service">
   <h1>Services</h1>
-  {{if .Data.Adders}}{{template "add-service" .Data}}{{else}}<p class="muted no-add">No engine here can take a new service yet.</p>{{end}}
+  {{template "runners" .Data.Bar}}
+  {{if .Data.CanAdd}}{{template "add-service" .Data}}{{else}}<p class="muted no-add">{{with .Data.Bar.Picked.Name}}{{.}} can't{{else}}No runner here can{{end}} take a new service yet.</p>{{end}}
   {{with .Data.Requests}}
   <ul class="add-lines">
     {{range .}}
@@ -113,7 +114,7 @@
   {{if .Models}}{{template "card-models" .Models}}{{else}}<p class="muted card-models">Models: no list sent.</p>{{end}}
 </article>
 {{else}}
-<p class="muted">{{if .Data.Removed}}No service is in use.{{else}}No program has reported its sources yet.{{end}}</p>
+<p class="muted">{{if .Data.Removed}}No service is in use.{{else if .Data.Reported}}{{.Data.Bar.Picked.Name}} has reported no services.{{else}}No program has reported its sources yet.{{end}}</p>
 {{end}}
 {{range .Data.Loose}}
 <article class="pay-card">
@@ -147,14 +148,8 @@
   <summary>Add a service</summary>
   <form class="panel" method="post" action="/programs/add-source#add-service" aria-label="Add a service">
     {{with .Add.Error}}<p class="error" role="alert">{{.}}</p>{{end}}
-    {{if eq (len .Adders) 1}}{{range .Adders}}<input type="hidden" name="program" value="{{.}}">
-    <p>Adds to <strong>{{.}}</strong>.</p>{{end}}
-    {{else}}<label>Engine
-      <select name="program" required>
-        <option value="">Choose an engine</option>
-        {{range .Adders}}<option value="{{.}}"{{if eq . $.Add.Program}} selected{{end}}>{{.}}</option>{{end}}
-      </select>
-    </label>{{end}}
+    <input type="hidden" name="program" value="{{.Bar.Picked.Name}}">
+    <p>Adds to <strong>{{.Bar.Picked.Name}}</strong>.</p>
     {{with .Add}}
     <label>Name <input name="name" required autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="add-name-hint" value="{{.Name}}"></label>
     <p class="muted add-hint" id="add-name-hint">Lower-case letters, digits and hyphens, such as acme.</p>

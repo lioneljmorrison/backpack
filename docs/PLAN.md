@@ -1551,13 +1551,30 @@ an **Add a service** button at the top, above the cards (under them until
 S-245), which opens the form. It is there only when a program's latest list
 said it can add services, and otherwise the page says no engine here can take
 one yet; one such program is named,
-several are a choice with none preselected. It is paid and kept for emergencies
+several are a choice with none preselected (since S-246 it adds to the runner
+picked, and says when that one can't). It is paid and kept for emergencies
 unless a person says otherwise, and a small script keeps the emergency box following
 paid or free until it is touched. A refused form is rendered again with what
 was typed, not redirected. Waiting and refused requests have a line each, with
 **Cancel** or **Dismiss**, also when their program no longer says it can add;
 an added one has none, as its own card carries the program's reason, such as
 the command that saves its key. No key is ever typed into the page.
+
+**One runner at a time** (2026-12-31, S-246). Backpack supports several
+programs on purpose, each with its own services, switches and limits, but both
+pages printed every one of them, stopped ones included, so everything seemed to
+appear twice. The Services and Models pages now show one, called a **runner** on
+the page, chosen by a picker of plain links at the top: `?runner=<actor>`, no
+script and no cookie. It lists every program that has sent its sources,
+scorecard or models, or has a choice kept for it: those connected by name, then
+the rest, latest heard from first, and the first is the one shown when the
+address names none or names a stranger. Each has a dot and, when away, when it
+was last seen; one not picked says how many of its services need attention. A
+lone runner is only named. Every form returns to the runner it posted, refused
+or not, **Add a service** adds to the runner picked (the form no longer asks
+which), and a link on each page leads to the other for the same runner. The
+floor's count is still of all of them; its link, and an idle alarm's, open a
+runner concerned. No data is deleted.
 
 **The idle-capacity alarm** (2026-12-16, S-145). Free capacity that sits idle
 raises an alarm: a source that is open, free and not paused while none of its agents holds

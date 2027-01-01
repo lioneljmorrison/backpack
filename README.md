@@ -288,7 +288,20 @@ updating live from the company feed.
 A services link in the header leads to `/services` (`/payroll`, its old
 address, goes there), and says how many services need attention when any do:
 those marked "Needs you" or "Not reachable", as counted when the page was
-loaded. The page is one card per source each program reports, with its health
+loaded.
+
+The Services and Models pages show one **runner** at a time, a runner being a
+program with its own services, switches and limits. A picker at the top names
+each one, with a filled dot when it is connected and when it was last seen when
+not, and says on a runner you have not picked how many of its services need
+attention. The pick is in the address (`?runner=`), so a reload, a press and
+the link between the two pages keep it. With no pick, or a name nobody has,
+it is the connected runner first by name, or, with none connected, the one that
+reported last, and the page says it is not connected. A lone runner is only
+named. The floor's link opens a runner with a service that needs attention,
+when there is one.
+
+The Services page is one card per source the runner picked reports, with its health
 in words and colour: "Needs you", "Not reachable", "Allowance used up",
 "Closed", "Paused", "Working", "On standby" or "Not checked yet" (no reading yet). Those
 that need you come first, then by name, each naming its program. "Working"
@@ -372,13 +385,13 @@ that answers them (see `models_off` and `models_on` in `api/openapi.yaml`);
 turning on a model the engine does not already use also waits for the engine to
 learn to do so.
 
-At the top of the page, **Add a service** asks an engine to add an AI service
+At the top of the page, **Add a service** asks the runner picked to add an AI service
 that speaks the OpenAI or Anthropic style of API, for a signed-in browser only.
 It takes a name, the address (with its version part, such as `/v1`), the type,
 the model names one a line, free or paid, and **Only in an emergency** (ticked
-for a paid one until you set it). The button is there only when an engine says
-it can add services, and otherwise the page says none can yet; with several,
-you choose one. No key is typed into the page: once added, the service's card
+for a paid one until you set it). The button is there only when the runner
+picked says it can add services, and otherwise the page says it can't yet, even
+when another runner could. No key is typed into the page: once added, the service's card
 says how to save it on the engine's machine. A line says the engine was asked,
 and whether it is still to connect, until the engine answers. An added service
 shows as a card; a refused one gives the engine's reason. **Cancel** withdraws
@@ -386,7 +399,8 @@ a waiting request and **Dismiss** clears a refused one. A service can't be
 edited on the page. It needs an engine that answers it (see `add_sources` in
 `api/openapi.yaml`).
 
-A models link beside it leads to `/models`: a block per job showing how each
+A models link beside it leads to `/models`: a block per job, for the runner
+picked, showing how each
 model from each service has done — when it is asked (first, next or last), a
 bar for its last 10 tries, the average time and the tries in all. Models not
 used now are folded away. A model in use says "Needs you", with the source's

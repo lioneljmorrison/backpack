@@ -214,9 +214,12 @@ func TestTheModelsPageNamesEachProgramAndWhenItSent(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	page := getAt(h, "/models", modelsAt).Body.String()
-	wantOrder(t, page, ">alpha-model<", "alpha · sent", ">beta-model<", "beta · sent")
-	wantAll(t, page, `<time datetime="2026-12-29T09:00:00Z">2026-12-29 09:00</time> · 3h ago`)
+	for _, actor := range []string{"alpha", "beta"} {
+		page := getAt(h, "/models?runner="+actor, modelsAt).Body.String()
+		wantOrder(t, page, ">"+actor+"-model<", actor+" · sent")
+		wantAll(t, page, `<time datetime="2026-12-29T09:00:00Z">2026-12-29 09:00</time> · 3h ago`)
+		wantNone(t, page, map[string]string{"alpha": ">beta-model<", "beta": ">alpha-model<"}[actor])
+	}
 }
 
 func TestTheFloorLinksToTheModelsPage(t *testing.T) {

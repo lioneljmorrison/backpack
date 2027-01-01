@@ -75,7 +75,7 @@ func TestAModelIsOnWhenTheSameProgramsScorecardSaysSoForItsServiceAndName(t *tes
 		offeredModel("vendor/elsewhere", ""), offeredModel("vendor/theirs", ""),
 		offeredModel("vendor/used:free", ""),
 	)}))
-	w := getAt(h, "/services", modelsAt)
+	w := getAt(h, "/services?runner=prog", modelsAt)
 	wantPage(t, w)
 	page := w.Body.String()
 	wantAll(t, page, "1 of 5 on")

@@ -1,14 +1,23 @@
 #!/usr/bin/env python3
 """The Services page, painted at desktop and phone width (S-206 to S-208, S-232, S-241).
 
-Run against a throwaway stack with two tokens of its own, one a program: the
-run replaces both programs' whole lists of sources and the first one's
-scorecard, and expects no other program to have sent any. Every name in the
+Run against a throwaway stack with three tokens of its own, one a program: the
+run replaces each program's whole list of sources and the first two's
+scorecards, and expects no program to have sent anything yet. The third is of
+an actor with a long name. Every name in the
 fixture is invented.
 
     BACKPACK_URL=http://127.0.0.1:<port> BACKPACK_TOKEN=<token> \
         BACKPACK_TOKEN_OTHER=<a second actor's token> \
+        BACKPACK_TOKEN_LONG=<a long-named actor's token> \
         SHOTS=<folder> python3 deploy/playwright_services.py
+
+The pages show one runner, as they call a program (S-246). First the picker
+at their top is checked: one runner alone only named; two, one connected, and
+the other picked, the pick kept by a press and carried to the Models page and
+back; both connected; one not picked that needs a person, which the floor's
+link opens; none connected; and, last of all, a long name. The checks below are
+then of the first program's page.
 
 It checks what a browser paints: the floor's services link with no count and
 with one; a card for every source with each health mark in words and colour,
@@ -49,8 +58,8 @@ there until the program says it can add services, then it is filled in and
 sent, and the run reads add_sources off the stream and answers it, refused and
 then added with the new card. It checks that a refused form keeps what was
 typed and says why where it can be seen, that "Only in an emergency" follows paid and free until it is touched
-(and stays ticked without scripts), Cancel and Dismiss, two programs as a
-choice with none guessed, and long text wrapping inside its box. The run
+(and stays ticked without scripts), Cancel and Dismiss, two programs each
+adding to its own page, and long text wrapping inside its box. The run
 leaves no request waiting or refused.
 """
 import http.client
@@ -70,6 +79,10 @@ from playwright.sync_api import sync_playwright
 URL = os.environ.get("BACKPACK_URL", "http://127.0.0.1:8780")
 TOKEN = os.environ.get("BACKPACK_TOKEN", "")
 OTHER = os.environ.get("BACKPACK_TOKEN_OTHER", "")
+LONG_TOKEN = os.environ.get("BACKPACK_TOKEN_LONG", "")  # of an actor with a long name
+# The pages show one runner at a time: these checks are of the first program's.
+SERVICES = URL + "/services?runner=painter"
+THEIR_SERVICES = URL + "/services?runner=other"
 SHOTS = os.environ.get("SHOTS", "")
 
 GOOD = "rgb(45, 212, 191)"  # --good #2dd4bf
@@ -152,15 +165,16 @@ def make_workspace():
 
 
 class Engine:
-    """The first program's job stream, held open as the engine holds it."""
+    """A program's job stream, the first one's unless told, held open as the
+    engine holds it."""
 
-    def __init__(self):
+    def __init__(self, token=TOKEN):
         self.asked, self.paused, self.limits, self.lists = [], [], None, 0
         self.adds = []
         u = urllib.parse.urlparse(URL)
         self.conn = http.client.HTTPConnection(u.hostname, u.port)
         self.conn.request("GET", "/v1/workspaces/painted/jobs",
-                          headers={"Authorization": "Bearer " + TOKEN})
+                          headers={"Authorization": "Bearer " + token})
         self.sock = self.conn.sock
         self.resp = self.conn.getresponse()
         self.thread = threading.Thread(target=self.read, daemon=True)
@@ -261,7 +275,7 @@ def shot(page, name):
 def floor_link(page, width, want):
     """The floor's link to the services, painted with the text wanted."""
     page.goto(URL + "/")
-    link = page.locator("a[href='/services']")
+    link = page.locator("a.stat[href^='/services']")
     box = link.bounding_box()
     if not link.is_visible() or not box or box["x"] + box["width"] > width or link.inner_text() != want:
         fail("%d px: the floor's link paints %r at %r, want %r" % (width, link.inner_text(), box, want))
@@ -272,7 +286,7 @@ def floor_link(page, width, want):
 def press(page, name):
     with page.expect_navigation():
         page.get_by_role("button", name="Try %s again" % name).click()
-    if page.url != URL + "/services":
+    if page.url != SERVICES:
         fail("after pressing, the person is at " + page.url)
 
 
@@ -280,11 +294,11 @@ def card(page, width, name, program="painter"):
     return [c for c in cards(page, width) if (c["name"], c["program"]) == (name, program)][0]
 
 
-def choose(page, verb, name, program="painter"):
+def choose(page, verb, name, program="painter", at=None):
     one = page.locator(".pay-card").filter(has=page.locator(".service-program", has_text=program))
     with page.expect_navigation():
         one.get_by_role("button", name="%s %s" % (verb, name), exact=True).click()
-    if page.url != URL + "/services":
+    if page.url != (at or SERVICES):
         fail("after pressing, the person is at " + page.url)
 
 
@@ -296,7 +310,7 @@ def check_pause(page, width, engine):
     put("staff", {"staff": STAFF})
     put("sources", {"sources": USED})
     put("scorecard", {"scores": SCORES})
-    page.goto(URL + "/services")
+    page.goto(SERVICES)
     check_card_models(page, width, "fine-service")
     fine = card(page, width, "fine-service")
     want = "Pausing this leaves no unpaused service for the Decide job or Ada."
@@ -319,7 +333,7 @@ def check_pause(page, width, engine):
     choose(page, "Pause", "locked-service")
     engine.wait(lambda: engine.paused == ["fine-service", "locked-service"], "both on the stream")
     put("sources", {"sources": paused_as(engine.paused)})
-    page.goto(URL + "/services")
+    page.goto(SERVICES)
     for name in ("fine-service", "locked-service"):
         c = card(page, width, name)
         if c["health"] != "Paused" or not c["state"].startswith("Paused by painter on 2") or not c["start"]:
@@ -340,7 +354,7 @@ def check_pause(page, width, engine):
     no_sideways_scroll(page, "%d px: the models" % width)
     shot(page, "pause-models-%d" % width)
 
-    page.goto(URL + "/services")
+    page.goto(SERVICES)
     choose(page, "Start", "fine-service")
     fine = card(page, width, "fine-service")
     if fine["health"] != "Paused" or fine["state"] != "Asked the engine to start this again." or not fine["pause"]:
@@ -350,7 +364,7 @@ def check_pause(page, width, engine):
     choose(page, "Start", "locked-service")
     engine.wait(lambda: engine.paused == [], "nothing paused")
     put("sources", {"sources": MINE})
-    page.goto(URL + "/services")
+    page.goto(SERVICES)
     if any(c["state"] or c["start"] for c in cards(page, width)):
         fail("%d px: something is still said to be paused" % width)
 
@@ -371,7 +385,7 @@ def check_card_models(page, width, name):
 
 
 def check_pause_away(page, width):
-    page.goto(URL + "/services")
+    page.goto(SERVICES)
     choose(page, "Pause", LONG_NAME)
     c = card(page, width, LONG_NAME)
     if c["health"] != "Not reachable" or not c["state"].endswith("). It will when it connects."):
@@ -440,7 +454,7 @@ def save(page, name, window_name, value):
     one.get_by_label("Stop at, percent: %s %s" % (name, window_name)).fill(str(value))
     with page.expect_navigation():
         one.get_by_role("button", name="Save the %s limit for %s" % (window_name, name), exact=True).click()
-    if page.url != URL + "/services":
+    if page.url != SERVICES:
         fail("after saving, the person is at " + page.url)
 
 
@@ -477,14 +491,14 @@ def check_limits(page, width, engine):
         return [(l["window"], l["stop"]) for l in engine.limits or [] if l["source"] == source_name]
 
     def reload():
-        page.goto(URL + "/services")
+        page.goto(SERVICES)
         cards(page, width)
         return limit_rows(page, width, name)
 
     put("sources", {"sources": [source(unread, "standby", "no reading yet",
                                        limits=[{"window": "weekly", "stop": 85}])]})
     put("sources", {"sources": []}, OTHER)
-    page.goto(URL + "/services")
+    page.goto(SERVICES)
     if page.locator(".pay-legend").count():
         fail("%d px: a page with no bar has a legend" % width)
     put("sources", {"sources": fixture(90)})
@@ -520,7 +534,7 @@ def check_limits(page, width, engine):
         fail("%d px: a refused value's box paints like any other: %s" % (width, bad_border))
     card_shot(page, name, "limits-invalid-%d" % width)
 
-    page.goto(URL + "/services")
+    page.goto(SERVICES)
     save(page, name, "weekly", 70)
     week = reload()["weekly"]
     if (abs(week["line"] - 0.9) > 0.01 or week["value"] != "70" or "In use: stop at 90%." not in week["text"]
@@ -571,7 +585,7 @@ def check_limits_away(page, width):
     name = "away-limits-%d" % width
     put("sources", {"sources": [source(name, windows=[window("weekly", 30, 2)],
                                        limits=[{"window": "weekly", "stop": 80}])]})
-    page.goto(URL + "/services")
+    page.goto(SERVICES)
     save(page, name, "weekly", 55)
     week = limit_rows(page, width, name)["weekly"]
     if not week["text"].endswith("). It will be sent when it connects.") or abs(week["line"] - 0.8) > 0.01:
@@ -593,7 +607,7 @@ def add_back(page, name):
         page.locator(".removed-services summary").click()
     with page.expect_navigation():
         page.get_by_role("button", name="Add back and start " + name, exact=True).click()
-    if page.url != URL + "/services":
+    if page.url != SERVICES:
         fail("after adding back, the person is at " + page.url)
 
 
@@ -651,7 +665,7 @@ def check_remove(page, width, engine):
     put("sources", {"sources": fixture})
     floor_link(page, width, "services 1 needs attention")
     shot(page, "remove-floor-before-%d" % width)
-    page.goto(URL + "/services")
+    page.goto(SERVICES)
     if page.locator(".removed-services").count():
         fail("%d px: a Removed list with nothing removed" % width)
     note = page.locator(".pay-card .remove-note").first
@@ -685,7 +699,7 @@ def check_remove(page, width, engine):
     shot(page, "remove-floor-%d" % width)
 
     put("sources", {"sources": confirmed()})
-    page.goto(URL + "/services")
+    page.goto(SERVICES)
     removed_list(page, width, ["locked-service", limited], False)
     shot(page, "remove-folded-%d" % width)
     page.locator(".removed-services summary").click()
@@ -694,16 +708,16 @@ def check_remove(page, width, engine):
     shot(page, "remove-open-%d" % width)
 
     # A service already paused, then removed: adding it back starts it.
-    page.goto(URL + "/services")
+    page.goto(SERVICES)
     add_back(page, "locked-service")
     add_back(page, limited)
     engine.wait(lambda: engine.paused == [], "both added back")
     put("sources", {"sources": fixture})
-    page.goto(URL + "/services")
+    page.goto(SERVICES)
     choose(page, "Pause", limited)
     engine.wait(lambda: engine.paused == [limited], "the pause on the stream")
     put("sources", {"sources": confirmed()})
-    page.goto(URL + "/services")
+    page.goto(SERVICES)
     card_shot(page, limited, "remove-paused-card-%d" % width)
     press_remove(page, limited)
     page.locator(".removed-services summary").click()
@@ -712,7 +726,7 @@ def check_remove(page, width, engine):
     add_back(page, limited)
     engine.wait(lambda: engine.paused == [], "the start on the stream")
     put("sources", {"sources": fixture})
-    page.goto(URL + "/services")
+    page.goto(SERVICES)
     back = card(page, width, limited)
     if page.locator(".removed-services").count() or back["health"] != "Working" or not back["pause"]:
         fail("%d px: added back, the card paints %r" % (width, back))
@@ -723,7 +737,7 @@ def check_remove(page, width, engine):
 
     # Every service removed: the page says so, and not that none was reported.
     put("sources", {"sources": [source("only-service")]})
-    page.goto(URL + "/services")
+    page.goto(SERVICES)
     press_remove(page, "only-service")
     if (not page.get_by_text("No service is in use.").is_visible() or page.locator(".pay-card").count()
             or page.locator(".pay-legend").count() or page.get_by_text("No program has reported").count()):
@@ -801,14 +815,14 @@ def send_add(page):
 
 
 def open_add(page):
-    page.goto(URL + "/services")
+    page.goto(SERVICES)
     page.locator(".add-service summary").click()
 
 
 def press_line(page, verb):
     with page.expect_navigation():
         page.locator(".add-line button", has_text=verb).click()
-    if page.url != URL + "/services#add-service":
+    if page.url != SERVICES + "#add-service":
         fail("after %s, the person is at %s" % (verb, page.url))
 
 
@@ -821,16 +835,16 @@ def check_add(page, width, engine):
 
     put("sources", {"sources": few})
     put("sources", {"sources": []}, OTHER)
-    page.goto(URL + "/services")
+    page.goto(SERVICES)
     if adds(page, width, "no program that adds")["form"] or page.get_by_text("Add a service").count():
         fail("%d px: a form with no program that can add services" % width)
-    said = page.get_by_text("No engine here can take a new service yet.")
+    said = page.get_by_text("painter can't take a new service yet.")
     if not said.is_visible() or said.bounding_box()["y"] > page.locator(".pay-card").first.bounding_box()["y"]:
         fail("%d px: with no program that can add, the page does not say so above the cards" % width)
     shot(page, "add-none-%d" % width)
 
     report(few)
-    page.goto(URL + "/services")
+    page.goto(SERVICES)
     folded = adds(page, width, "the form folded")["form"]
     if folded["open"] or page.get_by_label("Name", exact=True).is_visible():
         fail("%d px: the form is not folded" % width)
@@ -881,7 +895,7 @@ def check_add(page, width, engine):
 
     page.get_by_label("Address (URL)").fill("https://api.example.com/v1/")
     send_add(page)
-    if page.url != URL + "/services#add-service":
+    if page.url != SERVICES + "#add-service":
         fail("after sending, the person is at " + page.url)
     got = adds(page, width, "asked")
     want = "Asked painter to add %s at https://api.example.com/v1 (by painter, " % name
@@ -898,7 +912,7 @@ def check_add(page, width, engine):
     view_shot(page, "add-asked-%d" % width)
 
     report(few, [{"id": first, "state": "refused", "reason": LONG}])
-    page.goto(URL + "/services")
+    page.goto(SERVICES)
     line = adds(page, width, "refused")["lines"][0]
     if not line["text"].startswith("painter did not add %s: %s" % (name, LONG)) or line["words"] != "Dismiss":
         fail("%d px: refused, the line paints %r" % (width, line))
@@ -913,7 +927,7 @@ def check_add(page, width, engine):
     send_add(page)
     engine.wait(lambda: len(engine.adds) == 1 and engine.adds[0]["type"] == "anthropic", "the second request")
     report(few, [{"id": engine.adds[0]["id"], "state": "refused", "reason": "sk-" + "a" * 40}])
-    page.goto(URL + "/services")
+    page.goto(SERVICES)
     line = adds(page, width, "refused without a reason")["lines"][0]
     if not line["text"].startswith("painter did not add %s, and gave no reason to show." % name):
         fail("%d px: a refusal with no reason paints %r" % (width, line))
@@ -928,7 +942,7 @@ def check_add(page, width, engine):
     new = few + [source(name, "closed", how, free=False, unreachable=True)]
     report(new, [{"id": engine.adds[0]["id"], "state": "added"}])
     engine.wait(lambda: engine.adds == [], "the answered request leaving the list")
-    page.goto(URL + "/services")
+    page.goto(SERVICES)
     if adds(page, width, "added")["lines"]:
         fail("%d px: an added service still has a line" % width)
     c = card(page, width, name)
@@ -955,26 +969,48 @@ def check_add(page, width, engine):
     if adds(page, width, "cancelled")["lines"]:
         fail("%d px: a cancelled request stays" % width)
 
-    # Two programs: a choice, none guessed. The other one is not connected.
+    # Two programs: the form adds to the runner picked, and asks for none.
     put("sources", {"sources": [], "adds": []}, OTHER)
     open_add(page)
-    choice = page.get_by_label("Engine")
-    if choice.input_value() != "" or choice.locator("option").all_inner_texts() != ["Choose an engine", "other", "painter"]:
-        fail("%d px: the choice paints %r" % (width, choice.locator("option").all_inner_texts()))
-    fill_add(page, name + "-eu")
-    page.get_by_role("button", name="Add service", exact=True).click()
-    if page.url != URL + "/services" or choice.evaluate("e => e.validity.valid"):
-        fail("%d px: a request with no program chosen was sent" % width)
-    adds(page, width, "a choice of programs")
-    shot(page, "add-two-%d" % width)
-    choice.select_option("other")
+    if page.locator(".add-service select[name=program]").count() or not page.get_by_text("Adds to painter.").is_visible():
+        fail("%d px: with two programs the form is not the picked one's" % width)
+    with page.expect_navigation():
+        page.locator(".runners a", has_text="other").click()
+    if page.url != THEIR_SERVICES:
+        fail("picking the other runner leads to " + page.url)
+    # Away or not, the button is on the title's line where there is room.
+    button, bar = page.locator(".add-service summary").bounding_box(), page.locator(".runners").bounding_box()
+    away = page.locator(".runner-away").bounding_box()
+    if width > 760 and (button["y"] > bar["y"] + bar["height"] or away["y"] < button["y"] + button["height"]):
+        fail("%d px: with a runner away the button paints at %r, beside %r over %r" % (width, button, bar, away))
+    shot(page, "runner-away-add-%d" % width)
+    page.locator(".add-service summary").click()
+    if not page.get_by_text("Adds to other.").is_visible():
+        fail("%d px: the other runner's form does not say it is its own" % width)
+    adds(page, width, "the other runner's form")
+    # Refused: the page stays on that runner, with what was typed.
+    fill_add(page, name + "-eu", "https://api.example.com/v1?x=1")
     send_add(page)
+    alert = page.locator(".add-service [role=alert]")
+    picked_link = page.locator(".runners a[aria-current]")
+    if (not alert.is_visible() or "other" not in picked_link.inner_text() or not page.get_by_text("Adds to other.").is_visible()
+            or page.get_by_label("Name", exact=True).input_value() != name + "-eu"):
+        fail("%d px: a refused form left its runner" % width)
+    no_sideways_scroll(page, "%d px: a refused form of the other runner" % width)
+    shot(page, "runner-refused-add-%d" % width)
+    page.get_by_label("Address (URL)").fill("https://api.example.com/v1")
+    send_add(page)
+    if page.url != THEIR_SERVICES + "#add-service":
+        fail("after sending, the person is at " + page.url)
     line = adds(page, width, "asked of a program away")["lines"][0]
     if not line["text"].startswith("Asked other to add %s-eu " % name) \
             or not line["text"].endswith("). It will be sent when it connects."):
         fail("%d px: a request with no program there paints %r" % (width, line))
     view_shot(page, "add-away-%d" % width)
-    press_line(page, "Cancel")
+    with page.expect_navigation():
+        page.locator(".add-line button", has_text="Cancel").click()
+    if page.url != THEIR_SERVICES + "#add-service":
+        fail("after Cancel, the person is at " + page.url)
 
     # With no scripts, choosing free leaves the box ticked, and the hint.
     bare = page.context.browser.new_context(java_script_enabled=False, viewport=page.viewport_size,
@@ -992,12 +1028,186 @@ def check_add(page, width, engine):
     put("sources", {"sources": THEIRS}, OTHER)
 
 
+# The picker as painted.
+PICKER_JS = """() => {
+    const box = e => { const b = e.getBoundingClientRect();
+        return {x: b.left, y: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height}; };
+    const bar = document.querySelector('.runners'), only = document.querySelector('.runner-only');
+    const away = document.querySelector('.runner-away');
+    const one = a => { const dot = a.querySelector('.runner-dot'), s = getComputedStyle(dot);
+        const seen = a.querySelector('.runner-seen'), tag = a.querySelector('.tag');
+        const name = a.querySelector('.runner-name');
+        return {name: name.innerText.trim(), named: box(name), box: box(a), dot: box(dot),
+            fill: s.backgroundColor, ring: s.borderTopStyle,
+            seen: seen ? seen.innerText.trim() : '', tag: tag ? tag.innerText.trim() : '',
+            tagColor: tag && getComputedStyle(tag).color, picked: a.getAttribute('aria-current') === 'page',
+            back: getComputedStyle(a).backgroundColor, colour: getComputedStyle(a).color,
+            clipped: a.scrollWidth > a.clientWidth + 1}; };
+    return {bar: bar && box(bar), links: bar ? [...bar.querySelectorAll('a')].map(one) : [],
+        only: only && one(only), away: away && away.checkVisibility() ? away.innerText.trim() : '',
+        card: document.querySelector('.pay-card, .score-job')
+            && box(document.querySelector('.pay-card, .score-job'))};
+}"""
+
+
+def picker(page, width, what):
+    """The picker, inside the page, under the title's top and above what it
+    chooses, each runner's link big enough to press."""
+    got = page.evaluate(PICKER_JS)
+    who = "%d px, %s" % (width, what)
+    for l in got["links"] + ([got["only"]] if got["only"] else []):
+        if (l["clipped"] or l["box"]["x"] < 0 or l["box"]["r"] > width or l["box"]["h"] < 44
+                or l["dot"]["w"] != 8 or l["dot"]["h"] != 8):
+            fail("%s: a runner paints as %r" % (who, l))
+        dot, name = l["dot"], l["named"]
+        if dot["r"] > name["x"] + 0.5 or dot["y"] < name["y"] - 0.5 or dot["b"] > name["b"] + 0.5:
+            fail("%s: the dot is not beside its name: %r" % (who, l))
+        away = l["ring"] == "solid" and l["fill"] == "rgba(0, 0, 0, 0)"
+        if not away and l["fill"] != GOOD:
+            fail("%s: the dot paints as %r" % (who, l))
+        l["connected"] = not away
+    for l in got["links"]:
+        if bool(l["seen"]) == l["connected"]:
+            fail("%s: a runner's dot and words disagree: %r" % (who, l))
+        if l["tag"] and l["tagColor"] != WARN:
+            fail("%s: the tag paints %r" % (who, l))
+    if got["links"]:
+        chosen = [l for l in got["links"] if l["picked"]]
+        rest = [l for l in got["links"] if not l["picked"]]
+        if len(chosen) != 1 or any(l["back"] == chosen[0]["back"] or l["colour"] == chosen[0]["colour"] for l in rest):
+            fail("%s: the picked runner does not stand out: %r" % (who, got["links"]))
+        if got["bar"]["r"] > width or got["card"] and got["bar"]["b"] > got["card"]["y"]:
+            fail("%s: the picker paints at %r over %r" % (who, got["bar"], got["card"]))
+    no_sideways_scroll(page, who)
+    return got
+
+
+def runners(got):
+    return [(l["name"], l["connected"], l["picked"], l["tag"]) for l in got["links"]]
+
+
+def until(page, url, done, what):
+    for _ in range(50):
+        page.goto(url)
+        if done(page.evaluate(PICKER_JS)):
+            return
+        time.sleep(0.1)
+    fail("waited for " + what)
+
+
+ALONE = [source("fine-service", windows=[window("5-hour window", 20, 2)])]
+
+
+def check_alone(page, width):
+    """One runner: only its name, and whether it is away. Run before any other
+    program has reported."""
+    put("sources", {"sources": ALONE})
+    page.goto(URL + "/services")
+    got = picker(page, width, "one runner alone, away")
+    if (got["links"] or got["bar"] or not got["only"] or got["only"]["name"] != "painter"
+            or got["only"]["connected"] or not got["away"].startswith("painter is not connected: ")):
+        fail("%d px: one runner alone paints %r" % (width, got))
+    shot(page, "runner-alone-away-%d" % width)
+    engine = Engine()
+    page.goto(URL + "/services")
+    got = picker(page, width, "one runner alone")
+    if got["links"] or not got["only"] or not got["only"]["connected"] or got["away"]:
+        fail("%d px: one connected runner paints %r" % (width, got))
+    shot(page, "runner-alone-%d" % width)
+    engine.close()
+    until(page, URL + "/services", lambda g: g["away"], "the runner going away")
+
+
+def check_runners(page, width):
+    """Two runners: which one is shown, and that the pick is kept."""
+    put("sources", {"sources": ALONE})
+    put("sources", {"sources": [source("their-service")]}, OTHER)
+    put("scorecard", {"scores": SCORES})
+    put("scorecard", {"scores": [score("decide", "their-service")]}, OTHER)
+    engine = Engine()
+    page.goto(URL + "/services")
+    got = picker(page, width, "two runners, one connected")
+    if runners(got) != [("painter", True, True, ""), ("other", False, False, "")] or got["away"] \
+            or not got["links"][1]["seen"].startswith("last seen "):
+        fail("%d px: with one connected the picker paints %r" % (width, got))
+    shot(page, "runners-one-connected-%d" % width)
+
+    with page.expect_navigation():
+        page.locator(".runners a", has_text="other").click()
+    got = picker(page, width, "the other picked")
+    names = [c["name"] for c in cards(page, width)]
+    if runners(got) != [("painter", True, False, ""), ("other", False, True, "")] \
+            or not got["away"].startswith("other is not connected: ") or names != ["their-service"]:
+        fail("%d px: the other picked paints %r, %r" % (width, got, names))
+    shot(page, "runners-other-picked-%d" % width)
+
+    # The pick is kept by a press, and carries to the Models page and back.
+    choose(page, "Pause", "their-service", "other", THEIR_SERVICES)
+    choose(page, "Start", "their-service", "other", THEIR_SERVICES)
+    with page.expect_navigation():
+        page.get_by_role("link", name="Models", exact=True).click()
+    got = picker(page, width, "the Models page")
+    if page.url != URL + "/models?runner=other" or runners(got)[1] != ("other", False, True, "") \
+            or page.locator(".score-row").count() != 1:
+        fail("%d px: the Models page is at %s, with %r" % (width, page.url, got))
+    shot(page, "runners-models-other-%d" % width)
+    with page.expect_navigation():
+        page.get_by_role("link", name="Services", exact=True).click()
+    if page.url != THEIR_SERVICES:
+        fail("back from Models is " + page.url)
+    page.goto(URL + "/models")
+    got = picker(page, width, "the Models page, no pick")
+    if runners(got)[0] != ("painter", True, True, "") or page.locator(".score-row").count() != len(SCORES):
+        fail("%d px: the Models page with no pick paints %r" % (width, got))
+    shot(page, "runners-models-%d" % width)
+
+    # Both connected: the first by name.
+    theirs = Engine(OTHER)
+    until(page, URL + "/services", lambda g: all(not l["seen"] for l in g["links"]), "both connected")
+    got = picker(page, width, "both connected")
+    if runners(got) != [("other", True, True, ""), ("painter", True, False, "")] or got["away"]:
+        fail("%d px: both connected paint %r" % (width, got))
+    shot(page, "runners-both-connected-%d" % width)
+    theirs.close()
+
+    # One not picked needs a person.
+    put("sources", {"sources": [source("locked-service", "closed", "Not signed in.", refused=True)]}, OTHER)
+    until(page, URL + "/services", lambda g: g["links"] and g["links"][0]["name"] == "painter", "the other going away")
+    got = picker(page, width, "a runner not picked needs a person")
+    if runners(got) != [("painter", True, True, ""), ("other", False, False, "1 needs attention")]:
+        fail("%d px: the picker does not say who needs a person: %r" % (width, got))
+    shot(page, "runners-attention-%d" % width)
+    floor_link(page, width, "services 1 needs attention").click()
+    page.wait_for_url(THEIR_SERVICES)
+
+    engine.close()
+    until(page, URL + "/services", lambda g: g["away"], "both away")
+    got = picker(page, width, "none connected")
+    last = got["links"][0]
+    if last["name"] != "other" or not last["picked"] or not got["away"].startswith("other is not connected: "):
+        fail("%d px: with none connected the last to report is not shown: %r" % (width, got))
+    shot(page, "runners-none-connected-%d" % width)
+
+
+def check_long_runner(page, width):
+    """A long name among several wraps, and nothing scrolls sideways. Run last:
+    a runner that has reported stays."""
+    put("sources", {"sources": [source("locked-service", "closed", "Not signed in.", refused=True)]}, LONG_TOKEN)
+    for what, path in (("services", "/services?runner=painter"), ("long-picked", "/services"), ("models", "/models?runner=painter")):
+        page.goto(URL + path)
+        got = picker(page, width, "a long name, " + what)
+        longest = max(got["links"], key=lambda l: len(l["name"]))
+        if len(got["links"]) != 3 or len(longest["name"]) < 50 or width < 500 and longest["box"]["h"] <= 44:
+            fail("%d px: a long name paints %r" % (width, got))
+        shot(page, "runners-long-%s-%d" % (what, width))
+
+
 def check(page, width):
     put("sources", {"sources": []})
     put("sources", {"sources": []}, OTHER)
     floor_link(page, width, "services")
     shot(page, "floor-none-%d" % width)
-    page.goto(URL + "/services")
+    page.goto(SERVICES)
     if not page.get_by_text("No program has reported").is_visible():
         fail("%d px: an empty page does not say so" % width)
     shot(page, "services-empty-%d" % width)
@@ -1008,7 +1218,8 @@ def check(page, width):
     link = floor_link(page, width, "services %d need attention" % ATTENTION)
     shot(page, "floor-count-%d" % width)
     link.click()
-    page.wait_for_url(URL + "/services")
+    # The link opens the runner that has them.
+    page.wait_for_url(SERVICES)
 
     got = cards(page, width)
     want = ([("Needs you", "barred-service"), ("Needs you", "locked-service"),
@@ -1016,7 +1227,7 @@ def check(page, width):
              ("Allowance used up", "spent-service"), ("Closed", "shut-service"),
              ("Working", "fine-service"), ("Working", "reset-service")]
             + [("Working", "zz-service-%02d" % n) for n in range(1, 15)]
-            + [("Last read", "fine-service"), ("On standby", "spare-service"),
+            + [("On standby", "spare-service"),
                ("Not checked yet", "unread-service")])
     painted = [("Last read" if c["health"].startswith("Last read ") else c["health"], c["name"]) for c in got]
     if painted != want:
@@ -1026,9 +1237,13 @@ def check(page, width):
     reset = card(page, width, "reset-service")
     if reset["bars"] or "already reset" not in reset["windows"][0]:
         fail("%d px: a window already reset paints %r" % (width, reset))
-    theirs = card(page, width, "fine-service", "other")
-    if "other is not connected: this is its reading from" not in theirs["read"]:
-        fail("%d px: the other program's card says %r" % (width, theirs["read"]))
+    page.goto(THEIR_SERVICES)
+    theirs = cards(page, width)
+    if ([(c["name"], c["program"]) for c in theirs] != [("fine-service", "other")]
+            or not theirs[0]["health"].startswith("Last read ")
+            or "other is not connected: this is its reading from" not in theirs[0]["read"]):
+        fail("%d px: the other program's page paints %r" % (width, theirs))
+    page.goto(SERVICES)
     for c in got:
         if c["health"] == "Needs you":
             b = c["button"]
@@ -1049,7 +1264,7 @@ def check(page, width):
 
     put("sources", {"sources": [dict(s, tried=engine.asked[0]["id"], reason="Still not signed in.")
                                 if s["name"] == "locked-service" else s for s in MINE]})
-    page.goto(URL + "/services")
+    page.goto(SERVICES)
     locked = card(page, width, "locked-service")
     if not locked["button"] or locked["asked"] or locked["reason"] != "Still not signed in.":
         fail("%d px: after the answer the card paints %r" % (width, locked))
@@ -1062,7 +1277,7 @@ def check(page, width):
 
     engine.close()
     for _ in range(50):
-        page.goto(URL + "/services")
+        page.goto(SERVICES)
         got = cards(page, width)
         if not any(c["health"] == "Working" for c in got):
             break
@@ -1080,11 +1295,11 @@ def check(page, width):
 
     # The page is out of date: the service reopens before the press.
     put("sources", {"sources": MINE})
-    page.goto(URL + "/services")
+    page.goto(SERVICES)
     put("sources", {"sources": [source("locked-service") if s["name"] == "locked-service" else s for s in MINE]})
     press(page, "barred-service")
     put("sources", {"sources": MINE})
-    page.goto(URL + "/services")
+    page.goto(SERVICES)
     put("sources", {"sources": [source("locked-service") if s["name"] == "locked-service" else s for s in MINE]})
     press(page, "locked-service")
     if not page.get_by_text("locked-service is not refused for painter: there is nothing to try").is_visible():
@@ -1098,20 +1313,28 @@ def check(page, width):
 
 
 def main():
-    if not TOKEN or not OTHER:
-        fail("set BACKPACK_TOKEN and BACKPACK_TOKEN_OTHER to tokens of this run's own")
+    if not TOKEN or not OTHER or not LONG_TOKEN:
+        fail("set BACKPACK_TOKEN, BACKPACK_TOKEN_OTHER and BACKPACK_TOKEN_LONG to tokens of this run's own")
     make_workspace()
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        for width, height in ((1280, 900), (390, 844)):
-            page = browser.new_page(viewport={"width": width, "height": height})
-            page.goto(URL + "/sign-in")
-            page.fill("input[name=token]", TOKEN)
-            page.click("button[type=submit]")
-            page.wait_for_load_state("load")
-            check(page, width)
-            print("ok at %d px" % width)
-            page.close()
+
+        def each_width(run):
+            for width, height in ((1280, 900), (390, 844)):
+                page = browser.new_page(viewport={"width": width, "height": height})
+                page.goto(URL + "/sign-in")
+                page.fill("input[name=token]", TOKEN)
+                page.click("button[type=submit]")
+                page.wait_for_load_state("load")
+                run(page, width)
+                print("ok at %d px: %s" % (width, run.__name__))
+                page.close()
+
+        # In this order: one runner alone is only so before another reports.
+        each_width(check_alone)
+        each_width(check_runners)
+        each_width(check)
+        each_width(check_long_runner)
         browser.close()
     print("PASS")
 

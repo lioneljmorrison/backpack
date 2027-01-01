@@ -48,7 +48,8 @@ func (s *site) chooseSource(w http.ResponseWriter, r *http.Request, choose func(
 	if !s.formRead(w, r, "/services") {
 		return
 	}
-	s.done(w, r, "/services", choose(actor(r), r.PostFormValue("program"), r.PostFormValue("source")))
+	program := r.PostFormValue("program")
+	s.done(w, r, runnerURL("/services", program), choose(actor(r), program, r.PostFormValue("source")))
 }
 
 // limitSource keeps the stop a person chose for one window of a service.
@@ -56,10 +57,12 @@ func (s *site) limitSource(w http.ResponseWriter, r *http.Request) {
 	if !s.formRead(w, r, "/services") {
 		return
 	}
-	s.done(w, r, "/services", s.board.LimitSource(actor(r),
-		r.PostFormValue("program"), r.PostFormValue("source"), r.PostFormValue("window"), r.PostFormValue("stop")))
+	program := r.PostFormValue("program")
+	s.done(w, r, runnerURL("/services", program), s.board.LimitSource(actor(r),
+		program, r.PostFormValue("source"), r.PostFormValue("window"), r.PostFormValue("stop")))
 }
 
 func (s *site) trySource(w http.ResponseWriter, r *http.Request) {
-	s.done(w, r, "/services", s.board.TrySource(r.PostFormValue("program"), r.PostFormValue("source")))
+	program := r.PostFormValue("program")
+	s.done(w, r, runnerURL("/services", program), s.board.TrySource(program, r.PostFormValue("source")))
 }

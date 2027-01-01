@@ -86,7 +86,7 @@ func (s *switchSite) press(source, model, on string) *httptest.ResponseRecorder 
 	s.t.Helper()
 	w := post(s.h, "example.com", "/models/switch", "bp_good", switchForm(source, model, on))
 	card, row := anchor("svc", "prog", source), anchor("m", "prog", source, model)
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/services?open="+card+"#"+row {
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/services?open="+card+"&runner=prog#"+row {
 		s.t.Fatalf("status %d to %q: %s", w.Code, w.Header().Get("Location"), w.Body)
 	}
 	return w
@@ -409,7 +409,7 @@ func TestASwitchThePageNeverOfferedIsRefusedAndStoresNothing(t *testing.T) {
 		{},
 	} {
 		w := post(s.h, "example.com", "/models/switch", "bp_good", form)
-		if w.Code != http.StatusSeeOther || flashOf(w) == "" || w.Header().Get("Location") != "/services" {
+		if w.Code != http.StatusSeeOther || flashOf(w) == "" || w.Header().Get("Location") != runnerURL("/services", form.Get("program")) {
 			t.Errorf("%v: status %d, flash %q", form, w.Code, flashOf(w))
 		}
 	}
@@ -504,23 +504,18 @@ func TestAChoiceForAServiceWithNoCardIsStillShown(t *testing.T) {
 	}
 }
 
-// Two engines' services of one name are two cards, each with its own list.
+// Two engines' services of one name are each on their engine's page, with
+// their own list.
 func TestTwoProgramsServicesOfOneNameKeepTheirOwnModels(t *testing.T) {
 	s := newSwitchSite(t)
 	setSources(t, s.b.SetSources("other", []board.Source{{Name: "service-a", State: "open"}}))
 	s.lists(listed("service-a", offeredModel("mine", "")))
 	setSources(t, s.b.SetCatalogue("other", []board.CatalogueService{listed("service-a", offeredModel("theirs", ""))}))
-	cards := strings.Split(s.page(), "<article")
-	for _, c := range cards[1:] {
-		mine, theirs := strings.Contains(c, "Use mine from"), strings.Contains(c, "Use theirs from")
-		if mine && theirs {
-			t.Fatalf("both lists on one card: %s", c)
-		}
-		if theirs && !strings.Contains(c, `value="other"`) || mine && !strings.Contains(c, `value="prog"`) {
-			t.Fatalf("a list on the wrong program's card: %s", c)
-		}
+	for program, c := range map[string][2]string{"prog": {"mine", "theirs"}, "other": {"theirs", "mine"}} {
+		page := getAt(s.h, "/services?runner="+program, modelsAt).Body.String()
+		wantAll(t, page, "Use "+c[0]+" from service-a", `name="program" value="`+program+`"`)
+		wantNone(t, page, "Use "+c[1]+" from")
 	}
-	wantAll(t, strings.Join(cards, ""), "Use mine from service-a", "Use theirs from service-a")
 }
 
 // flashOf is the message an action left for the next page.

@@ -26,7 +26,7 @@ func refusedIn(t *testing.T, b *board.Board, name string) {
 func pressSource(t *testing.T, h http.Handler, source string) string {
 	t.Helper()
 	w := post(h, "example.com", "/programs/try-source", "bp_good", url.Values{"program": {"prog"}, "source": {source}})
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/services" {
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/services?runner=prog" {
 		t.Fatalf("status %d to %q", w.Code, w.Header().Get("Location"))
 	}
 	for _, c := range w.Result().Cookies() {
