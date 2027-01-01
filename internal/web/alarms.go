@@ -38,7 +38,7 @@ func alarmItems(raised, idle []live.Alarm, paused []pausedProgram, names map[[2]
 	for _, al := range idle {
 		it := alarmItem{Who: al.Source, Text: "is " + al.Text, Where: "Services"}
 		if services[[2]string{al.Actor, al.Source}] {
-			it.Href = runnerURL("/services", al.Actor)
+			it.Href = serviceURL(al.Actor, al.Source)
 		}
 		out = append(out, it)
 	}

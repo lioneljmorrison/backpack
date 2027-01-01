@@ -33,15 +33,14 @@ func servicesPage(t *testing.T, h http.Handler) string {
 	return w.Body.String()
 }
 
-// healths is each card's mark, in the order the page shows them.
+// healths is each service's mark, in the order the list shows them.
 func healths(page string) []string {
 	var out []string
-	for _, card := range strings.Split(page, `<article class="pay-card">`)[1:] {
-		_, rest, _ := strings.Cut(card, `<span class="service-health">`)
+	for _, row := range svRows(page) {
+		_, rest, _ := strings.Cut(row.body, `<span class="sv-health`)
 		_, rest, _ = strings.Cut(rest, `">`)
 		mark, _, _ := strings.Cut(rest, "<")
-		name, _, _ := strings.Cut(strings.SplitN(card, "<strong>", 2)[1], "</strong>")
-		out = append(out, name+": "+mark)
+		out = append(out, row.name+": "+mark)
 	}
 	return out
 }
@@ -67,8 +66,8 @@ func TestWithoutItsProgramNoServiceIsWorking(t *testing.T) {
 	setSources(t, b.SetSources("prog", []board.Source{
 		sentSource("fine", "open", "", used(10, 80, time.Hour)), refusedSrc("locked")}))
 	readAt(t, db, prefix, "prog", "2026-12-29T09:00:00Z")
-	page := servicesPage(t, h)
-	wantHealths(t, page, "locked: Needs you", "fine: Last read 3h ago")
+	page := everyService(t, h, "/services", modelsAt)
+	wantHealths(t, servicesPage(t, h), "locked: Needs you", "fine: Last read 3h ago")
 	wantNone(t, page, "Working")
 	if n := strings.Count(page, "prog is not connected: this is its reading from 3h ago."); n != 2 {
 		t.Errorf("%d cards say how old the reading is, want both: %s", n, page)
@@ -129,13 +128,13 @@ func TestTheSameNameFromTwoProgramsIsShownApart(t *testing.T) {
 	setSources(t, b.SetSources("alpha", []board.Source{sentSource("twin", "open", "alpha's")}))
 	alpha := servicesPage(t, h)
 	wantHealths(t, alpha, "twin: Working")
-	wantAll(t, alpha, `<span class="muted service-program">alpha</span>`, "alpha&#39;s")
+	wantAll(t, alpha, `<span class="runner-name">alpha</span>`, "alpha&#39;s")
 	wantNone(t, alpha, "beta&#39;s")
 	beta := get(h, "/services?runner=beta", "bp_good").Body.String()
 	if got := healths(beta); len(got) != 1 || !strings.HasPrefix(got[0], "twin: Last read ") {
 		t.Fatalf("the cards are %q", got)
 	}
-	wantAll(t, beta, `<span class="muted service-program">beta</span>`, "beta&#39;s")
+	wantAll(t, beta, `aria-current="page">`, "beta&#39;s")
 	wantNone(t, beta, "alpha&#39;s")
 }
 
@@ -175,7 +174,7 @@ func TestTheModelsPageLeadsToTheServiceThatNeedsYou(t *testing.T) {
 	setSources(t, b.SetSources("prog", []board.Source{refusedSrc("s"), cutOff("t", "gone")}))
 	setSources(t, b.SetScorecard("prog", []board.Score{tried("decide", "s", "m"), tried("rescue", "t", "m")}))
 	page := getAt(h, "/models", modelsAt).Body.String()
-	wantAll(t, page, `<a class="score-away-link" href="/services?runner=prog"><span class="score-away"><span class="tag warn">Needs you</span>`)
+	wantAll(t, page, `<a class="score-away-link" href="/services?runner=prog&amp;service=s"><span class="score-away"><span class="tag warn">Needs you</span>`)
 	wantNone(t, page, "Refused services", tryForm)
 	if n := strings.Count(page, `class="score-away-link"`); n != 1 {
 		t.Errorf("%d links to the services, want the refused row's alone: %s", n, page)

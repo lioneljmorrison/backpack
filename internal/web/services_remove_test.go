@@ -18,10 +18,11 @@ const (
 	removedList = `<details class="removed-services">`
 )
 
-// splitRemoved is the page cut in two: the cards in use, and the Removed list.
+// splitRemoved is the page cut in two: the services in use, and the Removed list.
 func splitRemoved(h http.Handler) (inUse, removed string) {
-	inUse, removed, _ = strings.Cut(servicesBody(h), removedList)
-	return inUse, removed
+	before, rest, _ := strings.Cut(servicesBody(h), removedList)
+	removed, after, _ := strings.Cut(rest, "</details>")
+	return before + after, removed
 }
 
 func TestRemovingMovesTheCardToTheRemovedListAndAddingBackReturnsIt(t *testing.T) {

@@ -71,11 +71,10 @@ func (s *switchSite) stamp(chosen, sent string) {
 	}
 }
 
+// page is the Services page with each service of its list chosen in turn.
 func (s *switchSite) page() string {
 	s.t.Helper()
-	w := getAt(s.h, "/services", modelsAt)
-	wantPage(s.t, w)
-	return w.Body.String()
+	return everyService(s.t, s.h, "/services", modelsAt)
 }
 
 func switchForm(source, model, on string) url.Values {
@@ -85,8 +84,8 @@ func switchForm(source, model, on string) url.Values {
 func (s *switchSite) press(source, model, on string) *httptest.ResponseRecorder {
 	s.t.Helper()
 	w := post(s.h, "example.com", "/models/switch", "bp_good", switchForm(source, model, on))
-	card, row := anchor("svc", "prog", source), anchor("m", "prog", source, model)
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/services?open="+card+"&runner=prog#"+row {
+	to := "/services?runner=prog&service=" + source + "&open=1#" + anchor("m", "prog", source, model)
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != to {
 		s.t.Fatalf("status %d to %q: %s", w.Code, w.Header().Get("Location"), w.Body)
 	}
 	return w
@@ -310,7 +309,7 @@ func TestASwitchedModelIsNotFoldedAway(t *testing.T) {
 	wantOrder(t, page, "Use model-18 from", "Use model-20 from", "Use model-01 from", "more-models")
 }
 
-// A press comes back to the card with its whole list still open.
+// A press comes back to the service with its whole list still open.
 func TestTheListOfTheCardPressedIsOpenAfterwards(t *testing.T) {
 	s := newSwitchSite(t)
 	s.lists(listed("service-a", numbered(13)...), listed("service-b", numbered(13)...))
@@ -321,7 +320,7 @@ func TestTheListOfTheCardPressedIsOpenAfterwards(t *testing.T) {
 	if n := strings.Count(page, `<details class="more-models" open>`); n != 1 {
 		t.Fatalf("%d lists open", n)
 	}
-	wantOrder(t, page, `id="`+anchor("svc", "prog", "service-b")+`"`, `<details class="more-models" open>`)
+	wantOrder(t, page, "<h2>service-b</h2>", `<details class="more-models" open>`)
 }
 
 func TestASwitchedModelGoneFromItsListSaysSoAndCanStillBeChanged(t *testing.T) {
@@ -409,7 +408,12 @@ func TestASwitchThePageNeverOfferedIsRefusedAndStoresNothing(t *testing.T) {
 		{},
 	} {
 		w := post(s.h, "example.com", "/models/switch", "bp_good", form)
-		if w.Code != http.StatusSeeOther || flashOf(w) == "" || w.Header().Get("Location") != runnerURL("/services", form.Get("program")) {
+		// Back to the service it was made on, where the form named one.
+		to := "/services"
+		if source := form.Get("source"); source != "" {
+			to += "?runner=prog&service=" + source + "&open=1#" + anchor("m", "prog", source, form.Get("model"))
+		}
+		if w.Code != http.StatusSeeOther || flashOf(w) == "" || w.Header().Get("Location") != to {
 			t.Errorf("%v: status %d, flash %q", form, w.Code, flashOf(w))
 		}
 	}

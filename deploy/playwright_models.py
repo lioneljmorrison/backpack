@@ -44,6 +44,7 @@ import http.client
 import json
 import os
 import re
+import re
 import socket
 import sys
 import threading
@@ -401,8 +402,12 @@ def check_needs_you_leads_to_services(page, width):
             fail("%d px: the line that needs you is not painted as a link" % width)
     if page.get_by_text("Refused services").count() or page.get_by_role("button", name="Try locked-service again").count():
         fail("%d px: the Models page still lists the refused services" % width)
+    href = links.first.get_attribute("href")
     links.first.click()
-    page.wait_for_url(URL + "/services?runner=ui-check")
+    page.wait_for_url(URL + href)
+    title = page.locator(".pay-card h2")
+    if "&service=" not in href or not title.is_visible() or not href.endswith("=" + title.text_content()):
+        fail("%d px: the line leads to %s" % (width, href))
 
 
 def shot(page, name):
@@ -516,7 +521,20 @@ def catalogue():
     ]
 
 
-# Each service's card and its models as painted.
+def names_listed(page):
+    return page.locator(".sv-row strong").all_text_contents()
+
+
+def open_service(page, name):
+    """Opens the service from its row, where it is not already painted."""
+    title = page.locator(".pay-card h2")
+    if title.count() == 1 and title.is_visible() and title.text_content() == name:
+        return
+    row = page.locator(".sv-row").filter(has=page.locator("strong", has_text=re.compile("^%s$" % re.escape(name))))
+    page.goto(URL + row.get_attribute("href"))
+
+
+# The chosen service's card and its models as painted.
 CARDS_JS = """() => [...document.querySelectorAll('.pay-card')].filter(c => c.querySelector('.card-models')).map(c => {
     const box = e => { const b = e.getBoundingClientRect();
         return {x: b.left, y: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height}; };
@@ -530,7 +548,7 @@ CARDS_JS = """() => [...document.querySelectorAll('.pay-card')].filter(c => c.qu
                 clipped: id.scrollWidth > id.clientWidth + 1 && getComputedStyle(id).display !== 'inline'};
     });
     const head = m.querySelector('.models-head');
-    return {name: c.querySelector('.pay-head strong').innerText, head: head ? head.innerText.trim() : '',
+    return {name: c.querySelector('.pay-head h2').innerText, head: head ? head.innerText.trim() : '',
             text: m.innerText, box: box(c), rows,
             fold: d && {h: d.getBoundingClientRect().height,
                         summary: d.querySelector('summary').getBoundingClientRect().height,
@@ -539,13 +557,24 @@ CARDS_JS = """() => [...document.querySelectorAll('.pay-card')].filter(c => c.qu
 
 
 def check_offer(page, width, opened, scored):
-    got = page.evaluate(CARDS_JS)
+    """Every service's card, opened from the list, service-a's fold pressed
+    open when asked."""
+    got = []
+    for name in names_listed(page):
+        open_service(page, name)
+        if opened and name == "service-a":
+            page.locator(".more-models summary").click()
+        shot(page, "offer-%s%s%s-%d" % (name[:12], "-open" if opened else "", "-scored" if scored else "", width))
+        got += page.evaluate(CARDS_JS)
     names = [c["name"] for c in got]
     if names != sorted(s["name"] for s in catalogue()):
         fail("%d px: the cards with models paint as %r" % (width, names))
-    for i, c in enumerate(got):
-        if c["box"]["r"] > width or (i and c["box"]["y"] < got[i - 1]["box"]["b"]):
+    for c in got:
+        if c["box"]["r"] > width:
             fail("%d px: the card of %s paints at %r" % (width, c["name"], c["box"]))
+        first = [r["row"] for r in c["rows"][:2]]
+        if len(first) == 2 and (first[0]["y"] == first[1]["y"]) != (width > 760):
+            fail("%d px: the models of %s are not in the columns wanted: %r" % (width, c["name"], first))
         for r in c["rows"]:
             who = "%d px, %s / %s" % (width, c["name"], r["id"][:30])
             check_switch_box(r, who)
@@ -608,7 +637,7 @@ def check_lists(page, width, scores, name):
     check_offer(page, width, False, bool(scores))
     no_sideways_scroll(page, "%d px: %s" % (width, name))
     shot(page, "%s-%d" % (name, width))
-    page.locator(".more-models summary").first.click()
+    page.goto(URL + "/services")
     check_offer(page, width, True, bool(scores))
     no_sideways_scroll(page, "%d px: %s opened" % (width, name))
     shot(page, "%s-open-%d" % (name, width))
@@ -624,6 +653,7 @@ def check_long_press(page, width):
     # A press of the scorecard's own second to turn one off would be confirmed at once.
     time.sleep(CLOCK)
     page.goto(URL + "/services")
+    open_service(page, name)
     page.locator(".more-models summary").click()
     press(page, name, "vendor/m-17")
     r = painted(page, name, "vendor/m-17", "Asked on", True, True,
@@ -638,6 +668,16 @@ def check_long_press(page, width):
     if r["folded"] or not page.locator(".more-models").evaluate("d => d.open && d.getBoundingClientRect().height > 100"):
         fail("%d px: turned off again, it is folded away or the list is shut" % width)
     view_shot(page, "long-press-off-%d" % width)
+
+    # Refused: back at the same switch, the list open and the refusal in sight.
+    the_switch(page, name, "vendor/m-17").evaluate("b => { b.form.elements.on.value = 'sideways'; }")
+    press(page, name, "vendor/m-17")
+    error = page.locator("main > .error")
+    box, sw = error.bounding_box(), the_switch(page, name, "vendor/m-17").bounding_box()
+    if (not box or "on or off" not in error.inner_text() or box["y"] < 0 or box["y"] + box["height"] > sw["y"]
+            or not page.locator(".more-models").evaluate("d => d.open")):
+        fail("%d px: a refused press paints the refusal at %r, the switch at %r" % (width, box, sw))
+    view_shot(page, "long-press-refused-%d" % width)
 
 
 class Engine:
@@ -713,6 +753,7 @@ SWITCH_JS = """button => {
 
 
 def the_switch(page, source, model):
+    open_service(page, source)
     return page.get_by_role("switch", name="Use %s from %s" % (model, source), exact=True)
 
 
@@ -753,7 +794,7 @@ def press(page, source, model, key=None):
             button.press(key)
         else:
             button.click()
-    if not page.url.startswith(URL + "/services?open=svc-") or "#m-" not in page.url:
+    if not page.url.startswith(URL + "/services?runner=ui-check&service=%s&open=1#m-" % source):
         fail("after pressing, the person is at " + page.url)
     box = the_switch(page, source, model).bounding_box()
     if not box or box["y"] < -1 or box["y"] + box["height"] > page.viewport_size["height"] + 1:
@@ -864,7 +905,8 @@ def check_switches(page, width, plain):
     report(used_jobs=("write_tests",))
     put("models", {"services": []})
     page.goto(URL + "/services")
-    if not page.get_by_text("No list sent: these are the ones it has used.").first.is_visible():
+    open_service(page, one)
+    if not page.get_by_text("No list sent: these are the ones it has used.").is_visible():
         fail("%d px: with only a scorecard a card does not say so" % width)
     painted(page, typed, "typed-%d" % width, "On", True, mark="")
     painted(page, one, long, "On", True, mark="", notes=[built])
@@ -872,7 +914,8 @@ def check_switches(page, width, plain):
     # A service no longer reported keeps its choices in sight.
     sources_named(two)
     page.goto(URL + "/services")
-    if not page.get_by_text("ui-check does not report this service. Your choice is kept.").first.is_visible() \
+    open_service(page, one)
+    if not page.get_by_text("ui-check does not report this service. Your choice is kept.").is_visible() \
             or not the_switch(page, one, used).is_visible():
         fail("%d px: a choice for a service with no card is out of sight" % width)
     no_sideways_scroll(page, "%d px: choices with no card" % width)

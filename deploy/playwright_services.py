@@ -19,10 +19,15 @@ back; both connected; one not picked that needs a person, which the floor's
 link opens; none connected; and, last of all, a long name. The checks below are
 then of the first program's page.
 
+The page is a list of the services with the chosen one beside it (S-248), and
+on a phone the list first. At the end, eight services with one of nine models
+chosen fit one screen of 1280 by 900; nothing chosen, one that needs a person,
+the phone's list, a service opened from it and the way back are painted.
+
 It checks what a browser paints: the floor's services link with no count and
-with one; a card for every source with each health mark in words and colour,
-those that need the person first; long reasons wrapping inside their cards;
-many services; bars with their reset times, and none for a window already
+with one; a row for every source with each health mark in words and colour,
+those that need the person first, and its card; long reasons wrapping inside
+their cards; many services; bars with their reset times, and none for a window already
 reset; two programs' services of one name apart; and no sideways scrolling.
 The first program holds a job stream open, as the engine does (in a workspace
 the run makes, "painted"), while the other never connects. Try again is really
@@ -33,7 +38,7 @@ no card of either program says Working. SHOTS, when set, gets the screenshots.
 Pause and Start are really pressed too: the card says the engine was asked, the
 run reads paused_sources off the stream and confirms, the card and the Models
 page say Paused, a paused service is not counted on the floor, and the warning
-for the last service of a job or agent paints by the Pause button. A press with
+for the last service of a job or agent paints under the Pause button. A press with
 no program connected says it will be sent when it connects. The run starts
 everything it paused before it ends.
 
@@ -44,8 +49,8 @@ that the red line stays put while asked and moves once confirmed, a refusal's
 reason, a service not read, one that sends no limits, a value the browser
 refuses, and a save with no program connected.
 
-Remove is really pressed: the card leaves those in use for a folded list, which
-the run opens; the list says the engine was asked until it confirms; a service
+Remove is really pressed: the service leaves those in use for a folded list
+under theirs, which the run opens; the list says the engine was asked until it confirms; a service
 removed while paused is added back and started; a removed service is not
 counted on the floor; and the last service of a job warns before either press.
 The run adds back everything it removed.
@@ -53,7 +58,7 @@ The run adds back everything it removed.
 A card ends with its service's models and their switches; the switches
 themselves are pressed in deploy/playwright_models.py.
 
-A service is really asked for, from a button above the cards: the form is not
+A service is really asked for, from a button above the list: the form is not
 there until the program says it can add services, then it is filled in and
 sent, and the run reads add_sources off the stream and answers it, refused and
 then added with the new card. It checks that a refused form keeps what was
@@ -65,6 +70,7 @@ leaves no request waiting or refused.
 import http.client
 import json
 import os
+import re
 import socket
 import sys
 import threading
@@ -206,8 +212,26 @@ class Engine:
         self.thread.join(5)
 
 
-# Every card as painted, top to bottom.
-CARDS_JS = """() => [...document.querySelectorAll('.pay-card')].map(c => {
+def at(name, program="painter"):
+    """The address of a runner's page with a service chosen."""
+    return URL + "/services?" + urllib.parse.urlencode([("runner", program), ("service", name)])
+
+
+def names_listed(page):
+    return page.locator(".sv-row strong").all_text_contents()
+
+
+def open_service(page, name):
+    """Opens the service from its row, where it is not already painted."""
+    title = page.locator(".pay-card h2")
+    if title.count() == 1 and title.is_visible() and title.text_content() == name:
+        return
+    row = page.locator(".sv-row").filter(has=page.locator("strong", has_text=re.compile("^%s$" % re.escape(name))))
+    page.goto(URL + row.get_attribute("href"))
+
+
+# The chosen service's card as painted.
+CARD_JS = """c => {
     const box = e => { if (!e || !e.checkVisibility()) return null;
         const b = e.getBoundingClientRect();
         return {x: b.left, y: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height}; };
@@ -219,7 +243,7 @@ CARDS_JS = """() => [...document.querySelectorAll('.pay-card')].map(c => {
     const windows = c.querySelector('.pay-windows');
     return {
         health: text('.service-health'), tagColor: tag && getComputedStyle(tag).color, tag: box(tag),
-        name: text('.pay-head strong'), program: text('.service-program'),
+        name: text('.pay-head h2'),
         reason: text('.service-reason'), read: text('.service-read'), asked: text('.refused-asked'),
         card: box(c), button: box(button), pause: box(pause), start: box(start),
         state: text('.pause-state'), warning: text('.pause-warning'),
@@ -234,30 +258,76 @@ CARDS_JS = """() => [...document.querySelectorAll('.pay-card')].map(c => {
         out: [...c.querySelectorAll('*')].some(e => e.checkVisibility() && !e.closest('.pay-bar')
             && e.getBoundingClientRect().right > c.getBoundingClientRect().right + 0.5),
     };
+}"""
+
+
+def card(page, width, name, program="painter"):
+    """The service's card, opened from the list and checked as painted."""
+    open_service(page, name)
+    c = page.locator(".pay-card").evaluate(CARD_JS)
+    c["program"] = program
+    who = "%d px, %s of %s" % (width, c["name"], program)
+    if c["name"] != name or c["clipped"] or c["out"] or c["card"]["r"] > width:
+        fail("%s: something runs out of the card, or it is another's: %r" % (who, c["name"]))
+    if not c["tag"] or c["tag"]["h"] < 15:
+        fail("%s: the mark is not painted" % who)
+    want = {"Needs you": WARN, "Not reachable": WARN, "Working": GOOD}.get(c["health"])
+    if want and c["tagColor"] != want or not want and c["tagColor"] in (WARN, GOOD):
+        fail("%s: %r is painted %s" % (who, c["health"], c["tagColor"]))
+    for bar in c["bars"]:
+        if not bar or bar["h"] != 8 or bar["w"] < 100:
+            fail("%s: a bar paints as %r" % (who, bar))
+    chosen = [b for b in (c["pause"], c["start"]) if b]
+    if len(chosen) != 1 or chosen[0]["h"] < 44 or chosen[0]["w"] < 44:
+        fail("%s: Pause or Start paints as %r, %r" % (who, c["pause"], c["start"]))
+    if len(c["resets"]) != len(c["bars"]) or not all(r.startswith("resets 2") for r in c["resets"]):
+        fail("%s: the reset times are %r for %d bars" % (who, c["resets"], len(c["bars"])))
+    return c
+
+
+# The list's rows as painted.
+LIST_JS = """() => [...document.querySelectorAll('.sv-row')].map(a => {
+    const box = e => { if (!e || !e.checkVisibility()) return null;
+        const b = e.getBoundingClientRect();
+        return {x: b.left, y: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height}; };
+    const q = s => a.querySelector(s), health = q('.sv-health'), dot = q('.sv-dot');
+    return {name: q('strong').textContent, named: box(q('strong')), box: box(a), dot: box(dot),
+        dotColor: getComputedStyle(dot).backgroundColor, back: getComputedStyle(a).backgroundColor,
+        edge: getComputedStyle(a).borderLeftColor, current: a.getAttribute('aria-current') === 'true',
+        health: health ? health.textContent : '', color: health && getComputedStyle(health).color,
+        count: q('.sv-count') ? q('.sv-count').textContent : '', mini: box(q('.sv-mini')),
+        fill: box(q('.sv-mini span')),
+        clipped: [a, ...a.querySelectorAll('strong, small, .sv-count')].some(
+            e => e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 1)};
 })"""
 
 
+def list_rows(page, width):
+    """The list, where it is painted: rows under one another, each big enough
+    to press, those that need the person marked."""
+    rows = page.evaluate(LIST_JS)
+    for i, r in enumerate(rows):
+        who = "%d px, the row of %s" % (width, r["name"])
+        if not r["box"] or r["clipped"] or r["box"]["h"] < 44 or r["box"]["r"] > width:
+            fail("%s paints as %r" % (who, r))
+        if i and r["box"]["y"] < rows[i - 1]["box"]["b"] - 0.5:
+            fail("%s is not under the one before it" % who)
+        needs = r["health"] in ("Needs you", "Not reachable")
+        if needs != (r["dotColor"] == WARN) or needs != (r["color"] == WARN):
+            fail("%s: %r is marked %s, %s" % (who, r["health"], r["dotColor"], r["color"]))
+    return rows
+
+
 def cards(page, width):
-    got = page.evaluate(CARDS_JS)
-    for i, c in enumerate(got):
-        who = "%d px, %s of %s" % (width, c["name"], c["program"])
-        if c["clipped"] or c["out"] or c["card"]["r"] > width:
-            fail("%s: something runs out of the card" % who)
-        if i and c["card"]["y"] < got[i - 1]["card"]["b"] - 0.5:
-            fail("%s: is not under the card before it" % who)
-        if not c["tag"] or c["tag"]["h"] < 15:
-            fail("%s: the mark is not painted" % who)
-        want = {"Needs you": WARN, "Not reachable": WARN, "Working": GOOD}.get(c["health"])
-        if want and c["tagColor"] != want or not want and c["tagColor"] in (WARN, GOOD):
-            fail("%s: %r is painted %s" % (who, c["health"], c["tagColor"]))
-        for bar in c["bars"]:
-            if not bar or bar["h"] != 8 or bar["w"] < 100:
-                fail("%s: a bar paints as %r" % (who, bar))
-        chosen = [b for b in (c["pause"], c["start"]) if b]
-        if len(chosen) != 1 or chosen[0]["h"] < 44 or chosen[0]["w"] < 44:
-            fail("%s: Pause or Start paints as %r, %r" % (who, c["pause"], c["start"]))
-        if len(c["resets"]) != len(c["bars"]) or not all(r.startswith("resets 2") for r in c["resets"]):
-            fail("%s: the reset times are %r for %d bars" % (who, c["resets"], len(c["bars"])))
+    """Every service of the page's runner, its row and then its card, leaving
+    the page where it was."""
+    start = page.url
+    list_url = re.sub(r"[?&]service=[^&#]*", "", start)
+    page.goto(list_url)
+    runner = urllib.parse.parse_qs(urllib.parse.urlparse(start).query).get("runner", ["painter"])[0]
+    names = [r["name"] for r in list_rows(page, width)]
+    got = [card(page, width, name, runner) for name in names]
+    page.goto(start)
     return got
 
 
@@ -284,21 +354,18 @@ def floor_link(page, width, want):
 
 
 def press(page, name):
+    open_service(page, name)
     with page.expect_navigation():
         page.get_by_role("button", name="Try %s again" % name).click()
-    if page.url != SERVICES:
+    if page.url != at(name):
         fail("after pressing, the person is at " + page.url)
 
 
-def card(page, width, name, program="painter"):
-    return [c for c in cards(page, width) if (c["name"], c["program"]) == (name, program)][0]
-
-
-def choose(page, verb, name, program="painter", at=None):
-    one = page.locator(".pay-card").filter(has=page.locator(".service-program", has_text=program))
+def choose(page, verb, name, program="painter"):
+    one = one_card(page, name)
     with page.expect_navigation():
         one.get_by_role("button", name="%s %s" % (verb, name), exact=True).click()
-    if page.url != (at or SERVICES):
+    if page.url != at(name, program):
         fail("after pressing, the person is at " + page.url)
 
 
@@ -342,6 +409,7 @@ def check_pause(page, width, engine):
     if locked["reason"] != "Not signed in." or not locked["button"]:
         fail("%d px: a paused refused service paints %r" % (width, locked))
     no_sideways_scroll(page, "%d px: paused services" % width)
+    open_service(page, "fine-service")
     shot(page, "pause-paused-%d" % width)
     floor_link(page, width, "services %d need attention" % (ATTENTION - 1))
     shot(page, "pause-floor-%d" % width)
@@ -372,7 +440,7 @@ def check_pause(page, width, engine):
 def check_card_models(page, width, name):
     """A card ends with its models, a switch for each, inside it and under
     its bars."""
-    one = one_card(page, name).first
+    one = one_card(page, name)
     box, head = one.bounding_box(), one.locator(".card-models .models-head")
     switch = one.get_by_role("switch", name="Use invented/model from " + name)
     models, bar, sw = one.locator(".card-models").bounding_box(), one.locator(".pay-bar").last, switch.bounding_box()
@@ -420,7 +488,8 @@ LIMITS_JS = """card => {
 
 
 def one_card(page, name):
-    return page.locator(".pay-card").filter(has=page.locator(".pay-head strong", has_text=name))
+    open_service(page, name)
+    return page.locator(".pay-card")
 
 
 def card_shot(page, name, file):
@@ -454,12 +523,12 @@ def save(page, name, window_name, value):
     one.get_by_label("Stop at, percent: %s %s" % (name, window_name)).fill(str(value))
     with page.expect_navigation():
         one.get_by_role("button", name="Save the %s limit for %s" % (window_name, name), exact=True).click()
-    if page.url != SERVICES:
+    if page.url != at(name):
         fail("after saving, the person is at " + page.url)
 
 
 def legend(page, width, colors):
-    """The one legend above the cards, its samples in the lines' colours."""
+    """The one legend over the limits, its samples in the lines' colours."""
     keys = page.locator(".pay-legend .pay-key")
     if page.locator(".pay-legend").count() != 1 or keys.all_inner_texts() != [
             "White line: how much of the time has passed.", "Red line: no new work starts past here."]:
@@ -470,8 +539,8 @@ def legend(page, width, colors):
         if got[0] != want or got[1] < 2 or got[2] < 10:
             fail("%d px: the legend's sample %d paints %r, the line is %s" % (width, i, got, want))
     box = page.locator(".pay-legend").bounding_box()
-    if box["x"] + box["width"] > width or box["y"] + box["height"] > page.locator(".pay-card").first.bounding_box()["y"]:
-        fail("%d px: the legend is not above the cards: %r" % (width, box))
+    if box["x"] + box["width"] > width or box["y"] + box["height"] > page.locator(".pay-windows").bounding_box()["y"]:
+        fail("%d px: the legend is not over the limits: %r" % (width, box))
 
 
 def check_limits(page, width, engine):
@@ -603,11 +672,14 @@ def press_remove(page, name):
 
 
 def add_back(page, name):
+    # On a phone the fold is under the list, not beside a service.
+    if not page.locator(".removed-services summary").is_visible():
+        page.goto(SERVICES)
     if not page.locator(".removed-services li").first.is_visible():
         page.locator(".removed-services summary").click()
     with page.expect_navigation():
         page.get_by_role("button", name="Add back and start " + name, exact=True).click()
-    if page.url != SERVICES:
+    if page.url != at(name):
         fail("after adding back, the person is at " + page.url)
 
 
@@ -620,7 +692,7 @@ def removed_list(page, width, names, opened):
             return {x: b.left, y: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height}; };
         const s = d.querySelector('summary');
         return {summary: box(s), height: box(d).h, label: s.innerText.trim(),
-            below: [...document.querySelectorAll('.pay-card')].every(c => box(c).b <= box(d).y),
+            below: [...document.querySelectorAll('.sv-list')].every(l => box(l).b <= box(d).y),
             entries: [...d.querySelectorAll('li')].map(li => ({
                 seen: li.checkVisibility(), box: box(li), name: li.querySelector('strong').textContent,
                 state: li.querySelector('.removed-state').textContent.replace(/\\s+/g, ' ').trim(),
@@ -647,8 +719,8 @@ def removed_list(page, width, names, opened):
     return got["entries"]
 
 
-def in_use(page, width):
-    return [c["name"] for c in cards(page, width) if c["program"] == "painter"]
+def in_use(page):
+    return names_listed(page)
 
 
 def check_remove(page, width, engine):
@@ -668,23 +740,22 @@ def check_remove(page, width, engine):
     page.goto(SERVICES)
     if page.locator(".removed-services").count():
         fail("%d px: a Removed list with nothing removed" % width)
+    open_service(page, "fine-service")
     note = page.locator(".pay-card .remove-note").first
     if not note.is_visible() or note.evaluate("e => getComputedStyle(e).color") != WARN:
         fail("%d px: the warning says nothing of Remove" % width)
-    remove_box = one_card(page, "fine-service").get_by_role("button", name="Remove fine-service").first.bounding_box()
+    remove_box = one_card(page, "fine-service").get_by_role("button", name="Remove fine-service").bounding_box()
     if remove_box["height"] < 44 or remove_box["x"] + remove_box["width"] > width:
         fail("%d px: Remove paints as %r" % (width, remove_box))
     no_sideways_scroll(page, "%d px: before a removal" % width)
     shot(page, "remove-before-%d" % width)
     card_shot(page, limited, "remove-before-card-%d" % width)
-    one = page.locator(".pay-card").filter(has=page.locator(".remove-note"))
-    if SHOTS:
-        one.first.screenshot(path=os.path.join(SHOTS, "remove-warning-%d.png" % width))
+    card_shot(page, "fine-service", "remove-warning-%d" % width)
 
     # A refused service, removed and not yet confirmed, is not counted.
     press_remove(page, "locked-service")
     press_remove(page, limited)
-    if set(in_use(page, width)) & {"locked-service", limited}:
+    if set(in_use(page)) & {"locked-service", limited}:
         fail("%d px: a removed service still has a card" % width)
     engine.wait(lambda: engine.paused == ["locked-service", limited], "the removals on the stream")
     removed_list(page, width, ["locked-service", limited], False)
@@ -839,7 +910,7 @@ def check_add(page, width, engine):
     if adds(page, width, "no program that adds")["form"] or page.get_by_text("Add a service").count():
         fail("%d px: a form with no program that can add services" % width)
     said = page.get_by_text("painter can't take a new service yet.")
-    if not said.is_visible() or said.bounding_box()["y"] > page.locator(".pay-card").first.bounding_box()["y"]:
+    if not said.is_visible() or said.bounding_box()["y"] > page.locator(".sv-grid").bounding_box()["y"]:
         fail("%d px: with no program that can add, the page does not say so above the cards" % width)
     shot(page, "add-none-%d" % width)
 
@@ -848,8 +919,8 @@ def check_add(page, width, engine):
     folded = adds(page, width, "the form folded")["form"]
     if folded["open"] or page.get_by_label("Name", exact=True).is_visible():
         fail("%d px: the form is not folded" % width)
-    if folded["summary"]["b"] > page.locator(".pay-card").first.bounding_box()["y"]:
-        fail("%d px: Add a service is not above the cards: %r" % (width, folded["summary"]))
+    if folded["summary"]["b"] > page.locator(".sv-grid").bounding_box()["y"]:
+        fail("%d px: Add a service is not above the list: %r" % (width, folded["summary"]))
     shot(page, "add-closed-%d" % width)
     page.locator(".add-service summary").click()
     adds(page, width, "the form open")
@@ -1045,8 +1116,8 @@ PICKER_JS = """() => {
             clipped: a.scrollWidth > a.clientWidth + 1}; };
     return {bar: bar && box(bar), links: bar ? [...bar.querySelectorAll('a')].map(one) : [],
         only: only && one(only), away: away && away.checkVisibility() ? away.innerText.trim() : '',
-        card: document.querySelector('.pay-card, .score-job')
-            && box(document.querySelector('.pay-card, .score-job'))};
+        card: document.querySelector('.sv-grid, .score-job')
+            && box(document.querySelector('.sv-grid, .score-job'))};
 }"""
 
 
@@ -1142,8 +1213,9 @@ def check_runners(page, width):
     shot(page, "runners-other-picked-%d" % width)
 
     # The pick is kept by a press, and carries to the Models page and back.
-    choose(page, "Pause", "their-service", "other", THEIR_SERVICES)
-    choose(page, "Start", "their-service", "other", THEIR_SERVICES)
+    choose(page, "Pause", "their-service", "other")
+    choose(page, "Start", "their-service", "other")
+    page.goto(THEIR_SERVICES)
     with page.expect_navigation():
         page.get_by_role("link", name="Models", exact=True).click()
     got = picker(page, width, "the Models page")
@@ -1178,7 +1250,7 @@ def check_runners(page, width):
         fail("%d px: the picker does not say who needs a person: %r" % (width, got))
     shot(page, "runners-attention-%d" % width)
     floor_link(page, width, "services 1 needs attention").click()
-    page.wait_for_url(THEIR_SERVICES)
+    page.wait_for_url(at("locked-service", "other"))
 
     engine.close()
     until(page, URL + "/services", lambda g: g["away"], "both away")
@@ -1202,6 +1274,114 @@ def check_long_runner(page, width):
         shot(page, "runners-long-%s-%d" % (what, width))
 
 
+EIGHT = ["amber", "birch", "cedar", "dune", "ember", "fjord", "grove", "heath"]
+NINE = ["invented/model-%d" % n for n in range(1, 10)]
+
+
+def eight(refused=False):
+    """Eight services, one with two limits, a reason, agents and nine models."""
+    limits = [{"window": w, "stop": 80} for w in ("5-hour", "weekly")]
+    out = []
+    for i, name in enumerate(EIGHT):
+        extra = {}
+        if name == "cedar":
+            extra = {"limits": limits, "reason": "In use."}
+        windows = [window("5-hour", 31, 2), window("weekly", 22, 40)] if name == "cedar" else \
+            [window("5-hour", 10 * i + 5, 2)] if i % 3 else []
+        one = source(name, windows=windows, free=bool(i % 2), **extra)
+        one["agents"] = ["a1", "a2"] if name == "cedar" else []
+        if refused and name == "heath":
+            one.update(state="closed", reason="Not signed in.", refused=True)
+        out.append(one)
+    return out
+
+
+def check_list(page, width):
+    put("staff", {"staff": STAFF})
+    put("sources", {"sources": eight()})
+    put("sources", {"sources": []}, OTHER)
+    put("scorecard", {"scores": [dict(score("decide", "cedar"), model=NINE[0])]})
+    put("models", {"services": [{"name": n, "state": "listed", "reason": "", "checked_at": "2026-12-29T08:00:00Z",
+                                 "models": [{"id": m, "first_listed": "", "jobs": []}
+                                            for m in (NINE if n == "cedar" else NINE[:1])]} for n in EIGHT]})
+    engine = Engine()
+    phone = width <= 760
+
+    page.goto(SERVICES)
+    rows = list_rows(page, width)
+    if [r["name"] for r in rows] != EIGHT or rows[2]["count"] != "1 of 9 on" or rows[0]["mini"] or not rows[2]["mini"] \
+            or abs(rows[2]["fill"]["w"] / (rows[2]["mini"]["w"] - 2) - 0.31) > 0.03:
+        fail("%d px: the list paints %r" % (width, rows[:3]))
+    detail = page.locator(".sv-detail")
+    highlighted = rows[0]["back"] != rows[1]["back"]
+    if detail.is_visible() == phone or highlighted == phone:
+        fail("%d px: nothing chosen paints the wrong side: %r, highlighted %r" % (width, detail.is_visible(), highlighted))
+    view_shot(page, "list-nothing-chosen-%d" % width)
+
+    row = page.locator(".sv-row", has_text="cedar")
+    with page.expect_navigation():
+        row.click()
+    if page.url != at("cedar"):
+        fail("%d px: the row leads to %s" % (width, page.url))
+    c = card(page, width, "cedar")
+    side, back = page.locator(".sv-side"), page.locator(".sv-back")
+    if side.is_visible() == phone or back.is_visible() != phone or page.locator(".services-top").is_visible() == phone:
+        fail("%d px: a chosen service paints list %r, back %r" % (width, side.is_visible(), back.is_visible()))
+    names = page.locator(".offer-id").all_text_contents()
+    boxes = [e.bounding_box() for e in page.locator(".offer-row").all()]
+    if names != NINE:
+        fail("%d px: the models are %r" % (width, names))
+    if phone:
+        if len({b["x"] for b in boxes}) != 1 or any(b["y"] <= a["y"] for a, b in zip(boxes, boxes[1:])):
+            fail("%d px: the models are not one column: %r" % (width, boxes))
+        box = back.bounding_box()
+        if box["height"] < 44 or box["y"] + box["height"] > c["card"]["y"] + 0.5:
+            fail("%d px: All services paints at %r" % (width, box))
+    else:
+        # Read across: pairs side by side, each pair under the last.
+        for i in range(0, 8, 2):
+            if boxes[i]["y"] != boxes[i + 1]["y"] or boxes[i + 1]["x"] <= boxes[i]["x"] + boxes[i]["width"] \
+                    or i and boxes[i]["y"] <= boxes[i - 1]["y"]:
+                fail("%d px: the models do not read across in two columns: %r" % (width, boxes))
+        view_shot(page, "list-eight-chosen-%d" % width)
+        rows = list_rows(page, width)
+        marked = [r["name"] for r in rows if r["current"] and r["back"] != rows[0]["back"]]
+        height = page.evaluate("() => document.documentElement.scrollHeight")
+        bottom = max(rows[-1]["box"]["b"], max(b["y"] + b["height"] for b in boxes))
+        if marked != ["cedar"] or bottom > 900 or height > 900 or c["card"]["x"] <= rows[0]["box"]["r"]:
+            fail("%d px: not on one screen beside the list: marked %r, bottom %r, page %r" % (width, marked, bottom, height))
+    if phone:
+        view_shot(page, "list-eight-chosen-%d" % width)
+        shot(page, "list-eight-chosen-full-%d" % width)
+        with page.expect_navigation():
+            back.click()
+        if page.url != SERVICES or not side.is_visible() or detail.is_visible():
+            fail("%d px: All services leads to %s" % (width, page.url))
+        view_shot(page, "list-back-%d" % width)
+    else:
+        # The pane is narrowest beside the list just above a phone's width.
+        page.set_viewport_size({"width": 800, "height": 900})
+        card(page, 800, "cedar")
+        no_sideways_scroll(page, "800 px: a chosen service")
+        view_shot(page, "list-eight-chosen-800")
+        page.set_viewport_size({"width": width, "height": 900})
+
+    put("sources", {"sources": eight(refused=True)})
+    page.goto(SERVICES)
+    rows = list_rows(page, width)
+    if rows[0]["name"] != "heath" or rows[0]["health"] != "Needs you" or rows[0]["current"] is False:
+        fail("%d px: the one that needs a person paints %r" % (width, rows[0]))
+    if not phone and page.locator(".pay-card h2").text_content() != "heath":
+        fail("%d px: it is not the one shown" % width)
+    view_shot(page, "list-needs-you-%d" % width)
+
+    engine.close()
+    put("models", {"services": []})
+    put("scorecard", {"scores": []})
+    put("sources", {"sources": MINE})
+    put("sources", {"sources": THEIRS}, OTHER)
+
+
 def check(page, width):
     put("sources", {"sources": []})
     put("sources", {"sources": []}, OTHER)
@@ -1218,8 +1398,9 @@ def check(page, width):
     link = floor_link(page, width, "services %d need attention" % ATTENTION)
     shot(page, "floor-count-%d" % width)
     link.click()
-    # The link opens the runner that has them.
-    page.wait_for_url(SERVICES)
+    # The link opens the first that needs a person, of the runner that has them.
+    page.wait_for_url(at("barred-service"))
+    page.goto(SERVICES)
 
     got = cards(page, width)
     want = ([("Needs you", "barred-service"), ("Needs you", "locked-service"),
@@ -1253,6 +1434,10 @@ def check(page, width):
             fail("%d px: %s offers a button" % (width, c["name"]))
     no_sideways_scroll(page, "%d px: the services" % width)
     shot(page, "services-%d" % width)
+    for name in ("reset-service", LONG_NAME):
+        open_service(page, name)
+        shot(page, "service-%s-%d" % ("reset" if name == "reset-service" else "long-name", width))
+    page.goto(SERVICES)
 
     press(page, "locked-service")
     locked = card(page, width, "locked-service")
@@ -1278,11 +1463,10 @@ def check(page, width):
     engine.close()
     for _ in range(50):
         page.goto(SERVICES)
-        got = cards(page, width)
-        if not any(c["health"] == "Working" for c in got):
+        if "Working" not in page.locator(".sv-health").all_text_contents():
             break
         time.sleep(0.1)
-    for c in got:
+    for c in cards(page, width):
         if c["health"] == "Working" or " is not connected: this is its reading from " not in c["read"]:
             fail("%d px: with no program, %s paints %r, %r" % (width, c["name"], c["health"], c["read"]))
     press(page, "locked-service")
@@ -1299,7 +1483,7 @@ def check(page, width):
     put("sources", {"sources": [source("locked-service") if s["name"] == "locked-service" else s for s in MINE]})
     press(page, "barred-service")
     put("sources", {"sources": MINE})
-    page.goto(SERVICES)
+    page.goto(at("locked-service"))
     put("sources", {"sources": [source("locked-service") if s["name"] == "locked-service" else s for s in MINE]})
     press(page, "locked-service")
     if not page.get_by_text("locked-service is not refused for painter: there is nothing to try").is_visible():
@@ -1334,6 +1518,7 @@ def main():
         each_width(check_alone)
         each_width(check_runners)
         each_width(check)
+        each_width(check_list)
         each_width(check_long_runner)
         browser.close()
     print("PASS")

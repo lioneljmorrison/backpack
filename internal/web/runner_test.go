@@ -212,7 +212,7 @@ func TestTheFloorsLinkOpensARunnerWithAServiceThatNeedsAPerson(t *testing.T) {
 	f.reports("alpha", "11")
 	wantAll(t, f.get("/"), `href="/services">services</a>`)
 	setSources(t, f.b.SetSources("beta", []board.Source{refusedSrc("locked")}))
-	wantAll(t, f.get("/"), `href="/services?runner=beta">services <span class="tag warn">1 needs attention</span></a>`)
+	wantAll(t, f.get("/"), `href="/services?runner=beta&amp;service=locked">services <span class="tag warn">1 needs attention</span></a>`)
 }
 
 func TestOnlyThePickedRunnersRemovedServicesRequestsAndChoicesShow(t *testing.T) {
@@ -263,7 +263,8 @@ func TestAddAServiceAddsToThePickedRunner(t *testing.T) {
 // name safe in the address.
 func TestAPressComesBackToItsRunner(t *testing.T) {
 	const name = `a b&c#d`
-	back := "/services?" + url.Values{"runner": {name}}.Encode()
+	runner := "/services?" + url.Values{"runner": {name}}.Encode()
+	back := runner + "&service=s"
 	h, b, _, _ := payrollSite(t)
 	setSources(t, b.SetSources(name, []board.Source{{Name: "s", State: "open"}}))
 	for path, to := range map[string]string{
@@ -272,8 +273,8 @@ func TestAPressComesBackToItsRunner(t *testing.T) {
 		"/programs/remove-source": back,
 		"/programs/limit-source":  back, // refused: no window
 		"/programs/try-source":    back, // refused: not refused
-		"/programs/cancel-add":    back + "#add-service",
-		"/models/switch":          back, // refused: no model
+		"/programs/cancel-add":    runner + "#add-service",
+		"/models/switch":          back + "&open=1#" + anchor("m", name, "s", ""), // refused: no model
 	} {
 		w := post(h, "example.com", path, "bp_good", url.Values{"program": {name}, "source": {"s"}})
 		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != to {
@@ -314,7 +315,7 @@ func TestTheModelsPageShowsThePickedRunnerAndThePickCarriesBetweenThePages(t *te
 	wantNone(t, page, ">beta-model<")
 	page = f.get("/models?runner=beta")
 	wantAll(t, page, ">beta-model<", `href="/services?runner=beta">Services</a>`,
-		`<a class="score-away-link" href="/services?runner=beta">`)
+		`<a class="score-away-link" href="/services?runner=beta&amp;service=s">`)
 	wantNone(t, page, ">alpha-model<")
 	wantAll(t, f.get("/services?runner=beta"), `href="/models?runner=beta">Models</a>`)
 

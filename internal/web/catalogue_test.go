@@ -21,7 +21,7 @@ func offeredModel(id, firstListed string, jobs ...string) board.CatalogueModel {
 }
 
 // offerPage sends prog's sources, scorecard and list, and answers the Services
-// page.
+// page with each service chosen in turn.
 func offerPage(t *testing.T, scores []board.Score, services ...board.CatalogueService) string {
 	t.Helper()
 	h, b, _, _ := payrollSite(t)
@@ -34,9 +34,7 @@ func offerPage(t *testing.T, scores []board.Score, services ...board.CatalogueSe
 		setSources(t, b.SetScorecard("prog", scores))
 	}
 	setSources(t, b.SetCatalogue("prog", services))
-	w := getAt(h, "/services", modelsAt)
-	wantPage(t, w)
-	return w.Body.String()
+	return everyService(t, h, "/services", modelsAt)
 }
 
 // row is a model's painted row up to its switch: its name, and New where it is.
@@ -128,7 +126,7 @@ func TestAServiceWithNothingToShowSaysWhy(t *testing.T) {
 	wantNone(t, page, "offer-row", "more-models", "Showing the last list", " on <", "0 of 0")
 	// A service never asked says no time.
 	for _, card := range strings.Split(page, "<article")[1:] {
-		if strings.Contains(card, "<strong>typed-service</strong>") {
+		if strings.Contains(card, "<h2>typed-service</h2>") {
 			wantNone(t, card, "checked ", "asked ")
 		}
 	}

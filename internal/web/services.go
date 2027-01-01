@@ -14,8 +14,9 @@ import (
 	"github.com/lioneljmorrison/backpack/internal/board"
 )
 
-// The Services page is a card per source a program reports (S-143's readings,
-// read board-side): its health, reason, the time of the program's last report,
+// The Services page is a short list of the sources a program reports (S-143's
+// readings, read board-side), with one of them, the one ?service= names, beside
+// it (S-248). That one's card has its health, reason, the time of the program's last report,
 // whether it is free, the agents that use it, and one bar per window — the
 // share used, the stop and the pace marks. Where the program says which stop
 // it uses for a window (S-208), a person can ask for another. Pace is the share of the window
@@ -25,10 +26,11 @@ import (
 // watches: the readings change only when a program sends them, and a reload
 // shows the latest.
 //
-// The page shows one runner's (runner.go, S-246). Above the cards a person asks
+// The page shows one runner's (runner.go, S-246). Above the list a person asks
 // it to add a service (S-241): a form where it said it can, and a line for each
-// of its requests still waiting or refused. An added one has no line, as its own card says the rest. Each
-// card ends with its service's models and their switches (S-245).
+// of its requests still waiting or refused. An added one has no line, as its own
+// card says the rest. A card ends with its service's models and their switches
+// (S-245).
 
 // serviceCard is one source of one program, as its card shows it.
 type serviceCard struct {
@@ -54,6 +56,34 @@ type serviceCard struct {
 	Leaves string
 	// Models is the service's models, nil when the program has said of none.
 	Models *offerService
+	listPlace
+}
+
+// listPlace is a service's place in the list: where its row leads, and whether it
+// is the one shown.
+type listPlace struct {
+	Href    string
+	Current bool
+}
+
+// Legend says the card paints a bar, whose marks the legend explains.
+func (c serviceCard) Legend() bool {
+	return slices.ContainsFunc(c.Windows, func(w payrollWindow) bool { return w.Read && !w.Stale })
+}
+
+// Fullest is how much of the fullest limit is used, in percent, counting the
+// windows read that have not reset, and empty when there is none.
+func (c serviceCard) Fullest() string {
+	fullest := -1.0
+	for _, w := range c.Windows {
+		if w.Read && !w.Stale {
+			fullest = max(fullest, w.Share)
+		}
+	}
+	if fullest < 0 {
+		return ""
+	}
+	return strconv.FormatFloat(fullest, 'f', 1, 64)
 }
 
 // healthOrder is the order the cards come in: those that need the person
@@ -177,12 +207,13 @@ func windowRows(src board.Source, choices map[string]board.LimitChoice, now time
 type looseService struct {
 	Actor string
 	offerService
+	listPlace
 }
 
-// cardModels puts each card's models on it, the list of the one named open
-// already unfolded, and answers the services left over that hold a choice. A
+// cardModels puts each card's models on it, a long list already unfolded when
+// open says so, and answers the services left over that hold a choice. A
 // removed service's models are not shown.
-func (s *site) cardModels(cards []serviceCard, open string, now time.Time) ([]looseService, error) {
+func (s *site) cardModels(cards []serviceCard, open bool, now time.Time) ([]looseService, error) {
 	paused, err := s.board.SourceChoices()
 	if err != nil {
 		return nil, err
@@ -196,7 +227,7 @@ func (s *site) cardModels(cards []serviceCard, open string, now time.Time) ([]lo
 		if o, ok := offers[key]; ok {
 			delete(offers, key)
 			o.arrange()
-			o.Open = o.Anchor == open
+			o.Open = open
 			cards[i].Models = &o
 		}
 	}
@@ -210,7 +241,8 @@ func (s *site) cardModels(cards []serviceCard, open string, now time.Time) ([]lo
 			o.Rows[i].Switch.Gone = "" // the block says it once, for them all
 		}
 		if len(o.Rows) > 0 {
-			loose = append(loose, looseService{key[0], o})
+			o.Open = open
+			loose = append(loose, looseService{Actor: key[0], offerService: o})
 		}
 	}
 	slices.SortFunc(loose, func(a, b looseService) int {
@@ -220,18 +252,47 @@ func (s *site) cardModels(cards []serviceCard, open string, now time.Time) ([]lo
 }
 
 // servicesData is the Services page: the picker, and then of the runner picked
-// the cards in use, the services a person removed, whether any bar is painted
-// for the legend to explain, whether it can add a service, the requests not yet
+// the cards in use and the services it does not report, which make the list,
+// the one of them shown, whether the address named it, the services a person
+// removed, whether it can add a service, the requests not yet
 // added and the form. Reported is whether any runner has a service to show.
 type servicesData struct {
 	Bar            runnerBar
 	Cards, Removed []serviceCard
 	Loose          []looseService
-	Legend         bool
+	Card           *serviceCard
+	Other          *looseService
+	Named          bool
+	Back           string
 	Reported       bool
 	CanAdd         bool
 	Requests       []addLine
 	Add            addForm
+}
+
+// choose picks the service shown: the one asked for where the list has it, and
+// otherwise the first of the list.
+func (d *servicesData) choose(program, asked string) {
+	card := slices.IndexFunc(d.Cards, func(c serviceCard) bool { return c.Name == asked })
+	other := slices.IndexFunc(d.Loose, func(l looseService) bool { return l.Name == asked })
+	d.Named = card >= 0 || other >= 0
+	if !d.Named && len(d.Cards) > 0 {
+		card = 0
+	} else if !d.Named && len(d.Loose) > 0 {
+		other = 0
+	}
+	for i := range d.Cards {
+		d.Cards[i].Href = serviceURL(program, d.Cards[i].Name)
+	}
+	for i := range d.Loose {
+		d.Loose[i].Href = serviceURL(program, d.Loose[i].Name)
+	}
+	switch {
+	case card >= 0:
+		d.Cards[card].Current, d.Card = true, &d.Cards[card]
+	case other >= 0:
+		d.Loose[other].Current, d.Other = true, &d.Loose[other]
+	}
 }
 
 // addLine is one request still waiting or refused, and the program asked.
@@ -361,9 +422,9 @@ func (s *site) renderServices(w http.ResponseWriter, r *http.Request, status int
 		return
 	}
 	name := bar.Picked.Name
-	data := servicesData{Bar: bar, Add: form, Reported: len(cards) > 0}
+	data := servicesData{Bar: bar, Add: form, Reported: len(cards) > 0, Back: runnerURL("/services", name)}
 	cards = ofRunner(cards, name, func(c serviceCard) string { return c.Actor })
-	if data.Loose, err = s.cardModels(cards, r.URL.Query().Get("open"), deskNow(r)); err != nil {
+	if data.Loose, err = s.cardModels(cards, r.URL.Query().Get("open") != "", deskNow(r)); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -378,8 +439,8 @@ func (s *site) renderServices(w http.ResponseWriter, r *http.Request, status int
 			continue
 		}
 		data.Cards = append(data.Cards, c)
-		data.Legend = data.Legend || slices.ContainsFunc(c.Windows, func(w payrollWindow) bool { return w.Read && !w.Stale })
 	}
+	data.choose(name, r.URL.Query().Get("service"))
 	p := page{Title: "Services", Data: data}
 	if !data.CanAdd {
 		p.Error = form.Error // no form to show it in
