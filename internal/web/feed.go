@@ -26,8 +26,8 @@ type feedEvent struct {
 // Server-Sent Events, so one connection carries the whole company until the
 // page goes away, its token is revoked, or it falls behind. It watches the
 // workspaces the board lists when the page connects: one created later is
-// carried after reconnecting, and a workspace the token may not use sends
-// nothing, it never being among them. It also watches the agents (S-129):
+// carried after reconnecting, which an agent at work in it brings about, and a
+// workspace the token may not use sends nothing, it never being among them. It also watches the agents (S-129):
 // the first message is every agent's state, then one update per agent per
 // accepted batch of work lines, per staff change, and per question asked or
 // answered on the story it holds, carrying only each agent's latest line.
@@ -206,6 +206,9 @@ func (s *site) companyFeed(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return // dropped or shut down: the page reconnects
 			}
+			if s.createdSince(st.Workspace, slugs) {
+				return // the page reconnects, and then carries it
+			}
 			data, _ := json.Marshal(feedOf(carried(st, slugs)))
 			fmt.Fprintf(w, "event: agent\ndata: %s\n\n", data)
 			panels.changed()
@@ -290,10 +293,20 @@ func agentListJSON(list []feedAgent) (template.JS, error) {
 	return template.JS(strings.ReplaceAll(string(b), "<", "\\u003c")), nil
 }
 
+// createdSince says whether ws was created after the connection read slugs,
+// the workspaces it carries. One the board does not list is not new: ending
+// the stream for it would make the page reconnect for ever.
+func (s *site) createdSince(ws string, slugs []string) bool {
+	if ws == "" || slices.Contains(slugs, ws) {
+		return false
+	}
+	all, err := s.board.Workspaces()
+	return err == nil && slices.ContainsFunc(all, func(w board.Workspace) bool { return w.Slug == ws })
+}
+
 // carried is the agent's state as this connection may show it. An agent
-// whose story is in a workspace the connection does not carry — one created
-// after the page connected, its changes never arriving on this stream — is
-// shown without naming the story. Tokens are not scoped to workspaces
+// whose story is in a workspace the connection does not carry is shown
+// without naming the story. Tokens are not scoped to workspaces
 // today, so this is the closest real case of a workspace the page may not
 // use.
 func carried(st board.AgentState, slugs []string) board.AgentState {
