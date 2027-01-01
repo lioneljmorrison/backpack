@@ -11,7 +11,8 @@ import (
 	"github.com/lioneljmorrison/backpack/internal/falkor/falkortest"
 )
 
-// The Services page (S-144, S-206) is a card per source a program reports: its
+// The Services page (S-144, S-206, S-248) shows a card for a source a program
+// reports, chosen from a list of them: its
 // health and reason, whether it is free, the agents that use it, and one bar
 // per window — the share used, the stop and the pace marks — with its
 // program and the time that program's readings were read. A reading whose window has
@@ -134,10 +135,16 @@ func TestEachCardNamesItsProgramAndSaysWhenItWasRead(t *testing.T) {
 
 	at := time.Date(2026, 12, 16, 11, 0, 0, 0, time.UTC)
 	alpha := getAt(h, "/services?runner=alpha", at).Body.String()
-	wantAll(t, alpha, "Alpha source", `<span class="muted service-program">alpha</span>`, "2026-12-16 09:30")
+	wantAll(t, alpha, "Alpha source", "2026-12-16 09:30")
+	if got := picked(alpha); got != "alpha" {
+		t.Errorf("alpha's page marks %q", got)
+	}
 	wantNone(t, alpha, "Beta source")
 	beta := getAt(h, "/services?runner=beta", at).Body.String()
-	wantAll(t, beta, "Beta source", `<span class="muted service-program">beta</span>`)
+	wantAll(t, beta, "Beta source")
+	if got := picked(beta); got != "beta" {
+		t.Errorf("beta's page marks %q", got)
+	}
 	wantNone(t, beta, "Alpha source")
 }
 

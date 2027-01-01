@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"hash/fnv"
 	"net/http"
-	"net/url"
 	"time"
 
 	"github.com/lioneljmorrison/backpack/internal/board"
@@ -135,9 +134,9 @@ func anchor(kind string, names ...string) string {
 }
 
 // switchModel keeps the choice of the person signed in. The form says which
-// way the model is to be, so a second press changes nothing. The browser comes
-// back to the switch, on its runner's page with its card's whole list open; a
-// refusal comes back to the top of that page, where it is said.
+// way the model is to be, so a second press changes nothing. Refused or not,
+// the browser comes back to the switch, on its service with the whole list
+// open; a refusal stays in sight there (style.css).
 func (s *site) switchModel(w http.ResponseWriter, r *http.Request) {
 	if !s.formRead(w, r, "/services") {
 		return
@@ -150,10 +149,9 @@ func (s *site) switchModel(w http.ResponseWriter, r *http.Request) {
 	} else {
 		err = s.board.SwitchModel(actor(r), program, source, model, on == "true")
 	}
-	back := runnerURL("/services", program)
-	if err == nil {
-		back = "/services?" + url.Values{"runner": {program}, "open": {anchor("svc", program, source)}}.Encode() +
-			"#" + anchor("m", program, source, model)
+	back := serviceURL(program, source)
+	if source != "" {
+		back += "&open=1#" + anchor("m", program, source, model)
 	}
 	s.done(w, r, back, err)
 }

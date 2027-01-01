@@ -334,21 +334,37 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
 .desk-where { margin: 0.25rem 0 0.5rem; font-size: 0.9rem; color: var(--muted); }
 .desk-item p { margin: 0.25rem 0; }
 
-/* Services: a card per source a program reports, its health mark first. Each
-   window is a bar: the share used filled, the stop and the pace as marks.
-   A window already reset shows the reading's age instead of the bar. */
-.pay-card {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 0.5rem 1rem 0.75rem;
-  margin-bottom: 0.75rem;
-  max-width: 48rem;
-  overflow-wrap: anywhere;
-}
-.pay-card p { margin: 0.25rem 0; }
+/* Services: a short list of the runner's services, and the chosen one beside
+   it (S-248). Its card has its health mark first, and each window is a bar:
+   the share used filled, the stop and the pace as marks. A window already
+   reset shows the reading's age instead of the bar. */
+/* Kept tight, so eight services and the chosen one fit one screen. */
+main:has(.sv) { padding-bottom: 1rem; }
+.sv { max-width: 1100px; margin: 0 auto; }
+.sv-up { margin: 0 0 0.5rem; }
+.sv-grid { display: grid; grid-template-columns: 20rem minmax(0, 1fr); gap: 1rem; align-items: start; }
+.sv-list, .pay-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.sv-list { overflow: hidden; }
+.hq .sv-list a.sv-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0 0.65rem; min-height: 56px; padding: 0.4rem 0.9rem; border-left: 3px solid transparent; color: var(--text); overflow-wrap: anywhere; text-decoration: none; }
+.sv-row + .sv-row { border-top: 1px solid var(--line); }
+.hq .sv-list a.sv-row[aria-current] { background: var(--sunken); border-left-color: var(--accent); }
+.sv-dot { width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--muted); }
+.sv-dot.good { border: 0; background: var(--good); }
+.sv-dot.warn { border: 0; background: var(--warn); }
+.sv-row small { grid-column: 2; color: var(--muted); }
+.sv-health.warn { color: var(--warn); }
+.sv-count { grid-column: 3; justify-self: end; color: var(--muted); font-size: 0.85rem; white-space: nowrap; }
+.sv-mini { grid-column: 3; justify-self: end; width: 64px; height: 6px; overflow: hidden; border: 1px solid var(--line); border-radius: 3px; background: var(--sunken); }
+.sv-mini span { display: block; height: 100%; background: var(--accent); opacity: 0.6; }
+.sv-detail { min-width: 0; container-type: inline-size; }
+.sv-back { display: none; }
+.pay-card { padding: 0.75rem 1.25rem 1rem; overflow-wrap: anywhere; }
+.pay-card h2 { min-width: 0; margin: 0; font-size: 1.25rem; }
+.pay-card h3 { margin: 0; font-size: 0.95rem; }
+.sv-limits { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1rem; margin-top: 0.6rem; }
+.pay-card p { margin: 0.1rem 0; }
 .pay-card button { min-height: 44px; }
-.pay-card form:not(.model-switch), .pay-card .refused-asked, .pay-card .pause-state, .pay-card .pause-warning { margin-top: 0.6rem; }
+.pay-card > form, .pay-card .refused-asked, .pay-card .pause-state, .pay-card .pause-warning { margin-top: 0.6rem; }
 .pay-card .pause-warning, .pay-card .remove-note { color: var(--warn); }
 .pay-card .remove-note { margin-top: 0.6rem; }
 .pay-card .remove-note + .pause-warning { margin-top: 0; }
@@ -356,9 +372,9 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
 .service-choose { display: flex; flex-wrap: wrap; gap: 0 0.5rem; margin-left: auto; }
 .pay-card .service-choose form { margin: 0; }
 .pay-head { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
-.pay-windows { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
-.pay-window { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
-.pay-window-name { flex: none; min-width: 8rem; font-size: 0.9rem; }
+.pay-windows { list-style: none; margin: 0.25rem 0 0; padding: 0; display: grid; gap: 0.4rem; }
+.pay-window { display: flex; align-items: center; gap: 0 0.6rem; flex-wrap: wrap; }
+.pay-window-name { flex: none; width: 6rem; font-size: 0.9rem; }
 .pay-reset { font-size: 0.85rem; white-space: nowrap; }
 .pay-bar {
   position: relative;
@@ -373,16 +389,14 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
 .pay-stop, .pay-pace { position: absolute; top: -3px; bottom: -3px; width: 2px; border-radius: 1px; }
 .pay-stop { background: var(--bad); }
 .pay-pace { background: var(--text); }
-/* A window's limit takes its own lines under the bar, so it never covers it. */
-.pay-card .pay-limit { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0; }
-.pay-limit input[type="number"] { width: 5.5rem; min-height: 44px; }
+/* A window's limit stands beside its bar, or on the line under it. */
+.pay-limit { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0; }
+.pay-limit input[type="number"] { width: 4.5rem; min-height: 44px; }
 .pay-limit input:user-invalid { border-color: var(--bad); }
-/* A window's limit lines are its own: set the next window off from them. */
-.pay-window:has(.pay-limit) + .pay-window { margin-top: 0.75rem; }
 .pay-card .pay-limit-state { flex-basis: 100%; margin: 0; font-size: 0.9rem; }
 .pay-refused { color: var(--warn); }
-/* The services a person removed, folded under the cards in use. */
-.removed-services { max-width: 48rem; overflow-wrap: anywhere; }
+/* The services a person removed, folded under the list. */
+.removed-services { overflow-wrap: anywhere; }
 .removed-services summary { cursor: pointer; min-height: 44px; line-height: 44px; }
 .removed-services ul { list-style: none; margin: 0; padding: 0; }
 .removed-service { border-top: 1px solid var(--line); padding: 0.5rem 0; }
@@ -393,6 +407,7 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
    refused. */
 .services-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; max-width: 48rem; margin-bottom: 0.75rem; }
 .services-top > .add-service { margin-left: auto; }
+.sv .services-top { max-width: none; }
 /* The picker of a runner (S-246): it wraps, and a long name breaks, so the page
    never scrolls sideways. */
 .runners { display: flex; flex-wrap: wrap; gap: 0.25rem; min-width: 0; max-width: 100%; padding: 0.25rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
@@ -437,7 +452,7 @@ button.secondary { background: transparent; color: var(--bad); border-color: var
 .add-service .check + .add-hint { margin-top: -0.8rem; }
 .add-service input:user-invalid, .add-service textarea:user-invalid, .add-service select:user-invalid { border-color: var(--bad); }
 /* The legend's samples are the bars' own marks, so their colours match. */
-.pay-legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; max-width: 48rem; margin: 0 0 0.75rem; font-size: 0.9rem; }
+.pay-legend { display: flex; flex-wrap: wrap; gap: 0 1.25rem; font-size: 0.85rem; }
 .pay-key .pay-pace, .pay-key .pay-stop { position: static; display: inline-block; height: 14px; margin-right: 0.4rem; vertical-align: -2px; }
 
 /* The look every page wears — the HQ look: a near-black page, desk cards
@@ -1045,12 +1060,17 @@ a.stat:hover { color: var(--accent); text-decoration: none; }
 /* A service's models, under the rest of its card (S-245): one line each. */
 .card-models { border-top: 1px solid var(--line); margin-top: 0.75rem; padding-top: 0.5rem; }
 p.card-models { padding-top: 0.75rem; }
-.card-models .offer-list { border: 0; background: none; }
+/* Two columns, read across; a row with more to say keeps to its own height. */
+.pay-card .offer-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; column-gap: 2rem; border: 0; background: none; }
+@container (max-width: 34rem) {
+  .pay-card .offer-list { grid-template-columns: minmax(0, 1fr); }
+}
 .card-models .offer-row, .pay-card > .offer-list .offer-row { padding: 0; border-top: 1px solid var(--line); }
 .card-models .offer-row .model-note { padding-bottom: 0.35rem; }
-.pay-card > .offer-list { border: 0; background: none; }
 .more-models summary { cursor: pointer; min-height: 44px; line-height: 44px; border-top: 1px solid var(--line); color: var(--accent); }
-/* A press comes back to its switch: leave some of the card above it. */
+/* A press comes back to its switch: leave some of the card above it, where a
+   refusal stays in sight. */
+main:has(.sv) > .error { position: sticky; top: 0.5rem; z-index: 1; }
 .model-switch { scroll-margin-top: 8rem; }
 /* A model's switch (S-243): a button, so a press sends the form with no
    script. The words are one width, so the switches line up. What is said of
@@ -1083,4 +1103,12 @@ p.card-models { padding-top: 0.75rem; }
   .score-model { grid-column: 1; }
   .score-when { grid-column: 2; justify-self: end; }
   .score-row > .score-hit, .score-row > .score-rest, .score-row > .score-away, .score-row > .score-away-link, .score-row > .score-why { grid-row: auto; grid-column: 1 / -1; }
+}
+/* On a phone the list comes first; a tap opens the service, with a link back. */
+@media (max-width: 760px) {
+  .sv-grid { grid-template-columns: minmax(0, 1fr); }
+  .sv:not(.named) .sv-detail, .sv.named > :not(.sv-grid), .sv.named .sv-side { display: none; }
+  .sv:not(.named) .sv-list a.sv-row[aria-current] { background: none; border-left-color: transparent; }
+  .sv-back { display: inline-flex; align-items: center; min-height: 44px; }
+  .service-choose { width: 100%; margin-left: 0; }
 }

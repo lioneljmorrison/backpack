@@ -49,7 +49,6 @@ type modelsProgram struct {
 // with no list from the program, and Scored one with models on the scorecard.
 type offerService struct {
 	board.CatalogueService
-	Anchor           string
 	Listless, Scored bool
 	CheckedAgo       string
 	Rows, Rest       []offerRow
@@ -177,7 +176,7 @@ func offerServices(o programModels, now time.Time) []offerService {
 		if !listless {
 			own = o.lists[i].Models
 		}
-		view := offerService{CatalogueService: s, Anchor: anchor("svc", o.program, s.Name), Listless: listless}
+		view := offerService{CatalogueService: s, Listless: listless}
 		view.CatalogueService.Models = own
 		// A time that is empty leaves the zero time, and no model new.
 		checked, err := time.Parse(time.RFC3339, s.CheckedAt)
@@ -336,11 +335,11 @@ func (r *modelsRow) markAway(src board.Source, now time.Time) {
 
 // markAway marks each row in use from the source of its name among those the
 // same program reports. A source nobody reported marks nothing.
-func markAway(jobs []modelsJob, services string, sources []board.Source, now time.Time) {
+func markAway(jobs []modelsJob, program string, sources []board.Source, now time.Time) {
 	for i := range jobs {
 		for j := range jobs[i].Used {
 			row := &jobs[i].Used[j]
-			row.Services = services
+			row.Services = serviceURL(program, row.Source)
 			if at := slices.IndexFunc(sources, func(s board.Source) bool { return s.Name == row.Source }); at >= 0 {
 				row.markAway(sources[at], now)
 			}
@@ -493,7 +492,7 @@ func (s *site) models(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		m := modelsProgram{Actor: p.Actor, SentAt: p.SentAt, Jobs: modelJobBlocks(p.Scores)}
-		markAway(m.Jobs, runnerURL("/services", p.Actor), sources[p.Actor], now)
+		markAway(m.Jobs, p.Actor, sources[p.Actor], now)
 		if t, err := time.Parse(time.RFC3339, p.SentAt); err == nil {
 			m.SentAgo = heardAgo(now.Sub(t))
 		}

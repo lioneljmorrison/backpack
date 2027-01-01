@@ -1,6 +1,7 @@
 {{define "head"}}{{if .Data.CanAdd}}<script src="{{static "services.js"}}" defer></script>{{end}}{{end}}
 {{define "content"}}
-<p class="muted"><a href="/">← The floor</a> · <a href="{{.Data.Bar.Other}}">Models</a></p>
+<div class="sv{{if .Data.Named}} named{{end}}">
+<p class="muted sv-up"><a href="/">← The floor</a> · <a href="{{.Data.Bar.Other}}">Models</a></p>
 <div class="services-top" id="add-service">
   <h1>Services</h1>
   {{template "runners" .Data.Bar}}
@@ -23,18 +24,48 @@
   </ul>
   {{end}}
 </div>
-{{if .Data.Legend}}
-<p class="pay-legend muted">
-  <span class="pay-key"><span class="pay-pace" aria-hidden="true"></span>White line: how much of the time has passed.</span>
-  <span class="pay-key"><span class="pay-stop" aria-hidden="true"></span>Red line: no new work starts past here.</span>
-</p>
+{{if not .Data.Cards}}
+<p class="muted sv-empty">{{if .Data.Removed}}No service is in use.{{else if .Data.Reported}}{{.Data.Bar.Picked.Name}} has reported no services.{{else}}No program has reported its sources yet.{{end}}</p>
 {{end}}
-{{range .Data.Cards}}
+{{if or .Data.Cards .Data.Loose}}
+<div class="sv-grid">
+  <div class="sv-side">
+    <nav class="sv-list" aria-label="Services">
+      {{range .Data.Cards}}{{template "service-row" .}}{{end}}
+      {{range .Data.Loose}}{{template "loose-row" .}}{{end}}
+    </nav>
+    {{template "removed" .Data.Removed}}
+  </div>
+  <div class="sv-detail">
+    <a class="sv-back" href="{{.Data.Back}}">← All services</a>
+    {{with .Data.Card}}{{template "service-card" .}}{{end}}
+    {{with .Data.Other}}{{template "loose-card" .}}{{end}}
+  </div>
+</div>
+{{else}}{{template "removed" .Data.Removed}}{{end}}
+</div>
+{{end}}
+{{define "service-row"}}
+<a class="sv-row" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}>
+  <span class="sv-dot{{with .Tone}} {{.}}{{end}}" aria-hidden="true"></span>
+  <strong>{{.Name}}</strong>
+  <span class="sv-count">{{with .Models}}{{if .Total}}{{.On}} of {{.Total}} on{{end}}{{end}}</span>
+  <small><span class="sv-health{{with .Tone}} {{.}}{{end}}">{{.Health}}</span> · {{if .Free}}free{{else}}paid{{end}}</small>
+  {{with .Fullest}}<span class="sv-mini" role="img" aria-label="{{.}}% of its fullest limit used"><span style="width: {{.}}%"></span></span>{{end}}
+</a>
+{{end}}
+{{define "loose-row"}}
+<a class="sv-row" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}>
+  <span class="sv-dot" aria-hidden="true"></span>
+  <strong>{{.Name}}</strong>
+  <small>Not reported</small>
+</a>
+{{end}}
+{{define "service-card"}}
 <article class="pay-card">
   <header class="pay-head">
+    <h2>{{.Name}}</h2>
     <span class="service-health"><span class="tag{{with .Tone}} {{.}}{{end}}">{{.Health}}</span></span>
-    <strong>{{.Name}}</strong>
-    <span class="muted service-program">{{.Actor}}</span>
     {{if .Free}}<span class="tag">free</span>{{else}}<span class="tag">paid</span>{{end}}
     <div class="service-choose">
       {{if and .Choice .Choice.Paused}}
@@ -67,6 +98,15 @@
     {{- else}}. {{.Actor}} is not connected: this is its reading from {{with .ReadAgo}}{{.}}{{else}}an unknown time{{end}}.{{end}}</p>
   {{with .Agents}}<p class="muted">Used by {{range $i, $a := .}}{{if $i}}, {{end}}{{$a}}{{end}}</p>{{end}}
   {{if .Windows}}
+  <div class="sv-limits">
+    <h3>Limits</h3>
+    {{if .Legend}}
+    <p class="pay-legend muted">
+      <span class="pay-key"><span class="pay-pace" aria-hidden="true"></span>White line: how much of the time has passed.</span>
+      <span class="pay-key"><span class="pay-stop" aria-hidden="true"></span>Red line: no new work starts past here.</span>
+    </p>
+    {{end}}
+  </div>
   <ul class="pay-windows">
     {{$ago := .ReadAgo}}{{$card := .}}
     {{range .Windows}}
@@ -81,7 +121,6 @@
         <span class="pay-stop" style="left: {{printf "%.1f" .Stop}}%"></span>
         {{if .HasPace}}<span class="pay-pace" style="left: {{printf "%.1f" .Pace}}%"></span>{{end}}
       </span>
-      <span class="muted pay-reset">resets <time datetime="{{.ResetAt}}">{{when .ResetAt}}</time></span>
       {{end}}
       {{if .Limit}}
       <form class="pay-limit" method="post" action="/programs/limit-source">
@@ -91,6 +130,9 @@
         <label>Stop at <input type="number" name="stop" min="1" max="100" step="1" required autocomplete="off" value="{{.Limit.Value}}" aria-label="Stop at, percent: {{$card.Name}} {{.Name}}"> %</label>
         <button type="submit" class="quiet" aria-label="Save the {{.Name}} limit for {{$card.Name}}">Save</button>
       </form>
+      {{end}}
+      {{if and .Read (not .Stale)}}<span class="muted pay-reset">resets <time datetime="{{.ResetAt}}">{{when .ResetAt}}</time></span>{{end}}
+      {{if .Limit}}
       <p class="pay-limit-state"><span class="muted">In use: stop at {{.Limit.InUse}}%.</span>
         {{- with .Limit}}
         {{- if eq .State "set"}} Set by {{.Choice.By}} on <time datetime="{{.Choice.At}}">{{when .Choice.At}}</time>.
@@ -113,17 +155,16 @@
   {{end}}
   {{if .Models}}{{template "card-models" .Models}}{{else}}<p class="muted card-models">Models: no list sent.</p>{{end}}
 </article>
-{{else}}
-<p class="muted">{{if .Data.Removed}}No service is in use.{{else if .Data.Reported}}{{.Data.Bar.Picked.Name}} has reported no services.{{else}}No program has reported its sources yet.{{end}}</p>
 {{end}}
-{{range .Data.Loose}}
+{{define "loose-card"}}
 <article class="pay-card">
-  <header class="pay-head"><strong>{{.Name}}</strong> <span class="muted service-program">{{.Actor}}</span></header>
+  <header class="pay-head"><h2>{{.Name}}</h2></header>
   <p class="muted">{{.Actor}} does not report this service. Your choice is kept.</p>
   <ul class="offer-list">{{range .Rows}}{{template "offer-row" .}}{{end}}</ul>
 </article>
 {{end}}
-{{with .Data.Removed}}
+{{define "removed"}}
+{{with .}}
 <details class="removed-services">
   <summary>Removed ({{len .}})</summary>
   <ul>
@@ -184,7 +225,7 @@
 </form>
 {{end}}
 {{define "card-models"}}
-<section class="card-models" id="{{.Anchor}}" aria-label="{{.Name}} models">
+<section class="card-models" aria-label="{{.Name}} models">
   <p class="models-head"><strong>Models{{if .Total}}:{{end}}</strong>
     {{- if .Total}} {{.On}} of {{.Total}} on{{end}}
     {{- if .CheckedAgo}} <span class="muted">· {{if eq .State "failed"}}asked{{else}}checked{{end}} {{.CheckedAgo}}, <time datetime="{{.CheckedAt}}">{{when .CheckedAt}}</time></span>{{end}}</p>

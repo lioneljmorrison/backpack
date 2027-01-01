@@ -301,19 +301,28 @@ reported last, and the page says it is not connected. A lone runner is only
 named. The floor's link opens a runner with a service that needs attention,
 when there is one.
 
-The Services page is one card per source the runner picked reports, with its health
-in words and colour: "Needs you", "Not reachable", "Allowance used up",
-"Closed", "Paused", "Working", "On standby" or "Not checked yet" (no reading yet). Those
-that need you come first, then by name, each naming its program. "Working"
-means the source is reported open and its program is connected now; if the
-program is not connected an open source says "Last read" with the age instead,
-and every card says how old its reading is. A card also has the source's
-reason, when the program last reported (one time for all its sources), free or
-paid, the agents that use it, and a bar per window with the share used, the
-stop, the pace (the share of the window already gone) and when it resets. A
-window that has already reset shows the reading's age instead of a bar that
-could mislead. The page reloads for the latest readings; they change only when
-a program sends them.
+The Services page is a short list of the sources the runner picked reports, with
+one of them beside it, the one you choose. A row has a dot and the health in
+words, the name, free or paid, how much of the fullest limit is used (no bar
+when no limit has been read, or every one has reset) and how many models are on.
+Health is one of "Needs you", "Not reachable", "Allowance used up", "Closed",
+"Paused", "Working", "On standby" or "Not checked yet" (no reading yet). Those
+that need you come first, then by name. The choice is in the address
+(`?service=`), so a reload and a press keep it; with none, or a name the runner
+does not have, the first is shown. On a screen 760 px wide or less the list
+comes first, and tapping a row shows that service alone, with **All services**
+to go back. The floor's link, an alarm and the Models page open the service
+they are about.
+
+"Working" means the source is reported open and its program is connected now; if
+the program is not connected an open source says "Last read" with the age
+instead, and every card says how old its reading is. The card of the service
+shown also has the source's reason, when the program last reported (one time for
+all its sources), free or paid, the agents that use it, and under **Limits** a
+bar per window with the share used, the stop, the pace (the share of the window
+already gone) and when it resets. A window that has already reset shows the
+reading's age instead of a bar that could mislead. The page reloads for the
+latest readings; they change only when a program sends them.
 
 A source marked "Needs you" is one the program reports the service turned away
 (`refused` in `PUT /v1/programs/sources`: signed out, key rejected, use not
@@ -327,7 +336,7 @@ button and one new message. The request is kept until then, so an engine that
 is not running gets it when it connects. It needs an engine that answers it
 (see `try_sources` in `api/openapi.yaml`).
 
-Every card has a **Pause** button, to keep the engine from giving that service
+Every service has a **Pause** button, to keep the engine from giving that service
 new work until you press **Start**; work already running on it finishes. Only a
 signed-in browser can press either. The card says the engine was asked, by whom
 and when, until the engine confirms; only then is it marked "Paused" (also on
@@ -340,9 +349,9 @@ be started until it is listed again; it stays paused meanwhile. It needs an
 engine that answers it (see `paused_sources` in `api/openapi.yaml`).
 
 A card also has a **Remove** button, for a service you don't want. It pauses
-the service the same way and moves its card to a folded **Removed** list under
-the others, where it is not counted as needing attention and offers no limit
-boxes. **Add back and start** there returns the card and lets the service take
+the service the same way and moves it to a folded **Removed** list under the
+list of services, where it is not counted as needing attention and offers no
+limit boxes. **Add back and start** there returns the card and lets the service take
 work again, even if it was paused before you removed it. Its limits and other
 records are kept. A removed service the engine stops listing is not shown, and
 cannot be added back until it is listed again.
@@ -353,12 +362,13 @@ signed-in browser only. The card shows the limit in use; after a save it says
 the engine was asked, until the engine confirms (the bar's red line moves only
 then) or says why it would not. An engine that is not running is told when it
 connects. An engine that sends no limits leaves the bars with no boxes. A limit
-once saved can be changed but not cleared. A legend above the cards names the
+once saved can be changed but not cleared. A legend over the limits names the
 bars' two lines: the white one is how much of the time has passed, and no new
 work starts past the red one. It needs an engine that answers it (see
 `source_limits` in `api/openapi.yaml`).
 
-Each card ends with its service's models: how many are on, when the program
+Each card ends with its service's models, in two columns where there is room:
+how many are on, when the program
 last asked the service for them, and an **On/Off** switch for each. The models
 that are on come first, then those you turned off, then the rest. A card shows
 12 and folds the others under **Show all**; a model that is on, or that you
@@ -372,15 +382,15 @@ models are not shown. A program sends the lists with `PUT /v1/programs/models`.
 A switch says whether the engine may use the model at all, for any job. It is
 for a signed-in browser only; there is no API route or agent tool. A model
 nobody has switched is on if the engine uses it and off if it is only listed.
-After a press you come back to the switch, with its whole list open, and it
-reads "Asked off" or "Asked on", with who and when, until the engine's own
+After a press, refused or not, you come back to the switch on its service, with
+the whole list open, and it reads "Asked off" or "Asked on", with who and when, until the engine's own
 report agrees; an engine that is not connected is sent the choice when it
 connects, and one that does not know the switch leaves it saying asked. Work
 already running finishes. Before you turn off the last model in use for a job,
 the row says which job. A model sold by two services has a switch at each, and
 the row says where else it is on. A switched model that leaves its service's
 list is marked gone and can still be changed. A choice for a service the
-program no longer reports is shown under the cards. The switches need an engine
+program no longer reports has a row at the end of the list. The switches need an engine
 that answers them (see `models_off` and `models_on` in `api/openapi.yaml`);
 turning on a model the engine does not already use also waits for the engine to
 learn to do so.

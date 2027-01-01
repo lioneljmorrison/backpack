@@ -23,7 +23,7 @@ const (
 func pressChoice(t *testing.T, h http.Handler, path, source string) string {
 	t.Helper()
 	w := post(h, "example.com", path, "bp_good", url.Values{"program": {"prog"}, "source": {source}})
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/services?runner=prog" {
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/services?runner=prog&service="+source {
 		t.Fatalf("status %d to %q", w.Code, w.Header().Get("Location"))
 	}
 	for _, c := range w.Result().Cookies() {
@@ -128,7 +128,7 @@ func TestPausedWinsOverOtherMarksAndNeedsNoAttention(t *testing.T) {
 	cut.Paused = true
 	h, b, _, _ := payrollSite(t)
 	setSources(t, b.SetSources("prog", []board.Source{refused, cut}))
-	page := servicesBody(h)
+	page := everyService(t, h, "/services", time.Now())
 	wantAll(t, page, pausedTag, "Signed out.", "Not answering.", tryForm)
 	wantNone(t, page, needsYou, notReachable)
 	cards, err := (&site{board: b}).serviceCards(time.Now())
@@ -165,13 +165,11 @@ func TestPausingTheLastServiceForAJobOrAgentWarns(t *testing.T) {
 	}))
 	card := func(name string) string {
 		t.Helper()
-		for _, c := range strings.Split(servicesBody(h), "<article")[1:] {
-			if strings.Contains(c, "<strong>"+name+"</strong>") {
-				return c
-			}
+		_, c, _ := strings.Cut(get(h, "/services?service="+name, "bp_good").Body.String(), "<article")
+		if !strings.Contains(c, "<h2>"+name+"</h2>") {
+			t.Fatalf("no card for %s", name)
 		}
-		t.Fatalf("no card for %s", name)
-		return ""
+		return c
 	}
 	const lead = "Pausing this leaves no unpaused service for "
 	wantAll(t, card("one"), lead+"the Write tests job, the Rescue job or Ada.")

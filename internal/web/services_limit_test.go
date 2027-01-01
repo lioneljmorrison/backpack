@@ -41,7 +41,7 @@ func saveLimit(t *testing.T, h http.Handler, window, stop string) string {
 	t.Helper()
 	w := post(h, "example.com", "/programs/limit-source", "bp_good",
 		url.Values{"program": {"prog"}, "source": {"claude"}, "window": {window}, "stop": {stop}})
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/services?runner=prog" {
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/services?runner=prog&service=claude" {
 		t.Fatalf("status %d to %q", w.Code, w.Header().Get("Location"))
 	}
 	for _, c := range w.Result().Cookies() {
@@ -160,7 +160,7 @@ func TestLimitsShowWithoutAReadingAndWithoutALegend(t *testing.T) {
 	wantNone(t, page, "pay-bar", legend)
 }
 
-func TestTheLegendShowsOnceAboveTheCards(t *testing.T) {
+func TestTheLegendShowsOnceAboveTheLimits(t *testing.T) {
 	h, b, _, _ := payrollSite(t)
 	wantNone(t, servicesBody(h), legend)
 	two := limited()
@@ -171,9 +171,7 @@ func TestTheLegendShowsOnceAboveTheCards(t *testing.T) {
 	if n := strings.Count(page, legend); n != 1 {
 		t.Fatalf("%d legends", n)
 	}
-	if strings.Index(page, legend) > strings.Index(page, "<article") {
-		t.Fatal("the legend is under a card")
-	}
+	wantOrder(t, page, "<h3>Limits</h3>", legend, `class="pay-windows"`)
 }
 
 // A bearer token saves nothing.

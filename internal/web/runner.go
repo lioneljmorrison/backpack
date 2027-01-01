@@ -41,6 +41,15 @@ func runnerURL(path, name string) string {
 	return path + "?" + url.Values{"runner": {name}}.Encode()
 }
 
+// serviceURL is the address of the Services page with one service of a runner
+// chosen (S-248), and of the runner's page where none is named.
+func serviceURL(program, source string) string {
+	if source == "" {
+		return runnerURL("/services", program)
+	}
+	return "/services?" + url.Values{"runner": {program}, "service": {source}}.Encode()
+}
+
 // preferRunner orders runners as the picker lists them, the first being the
 // one picked when the address names none: those connected, by name, and then
 // the rest, the latest heard from first.
@@ -135,9 +144,9 @@ func (s *site) runnerBar(path, asked string, now time.Time) (runnerBar, error) {
 	return bar, nil
 }
 
-// attentionURL is the Services page of a runner with a service that needs a
-// person, the one the picker would take first, and the page as it is when none
-// has one.
+// attentionURL is the Services page with a service that needs a person chosen,
+// of the runner the picker would take first among those with one, and the page
+// as it is when none has one.
 func attentionURL(cards []serviceCard) string {
 	var with []runner
 	for _, c := range cards {
@@ -148,7 +157,9 @@ func attentionURL(cards []serviceCard) string {
 	if len(with) == 0 {
 		return "/services"
 	}
-	return runnerURL("/services", slices.MinFunc(with, preferRunner).Name)
+	name := slices.MinFunc(with, preferRunner).Name
+	at := slices.IndexFunc(cards, func(c serviceCard) bool { return c.Actor == name && c.needsAttention() })
+	return serviceURL(name, cards[at].Name)
 }
 
 // ofRunner keeps what belongs to the runner named.

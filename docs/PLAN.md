@@ -888,10 +888,11 @@ scorecard), for every model of the lists, the scorecard and the choices made,
 so no engine need send lists. The card says how many are on and when the
 service was checked. Models on come first, then those turned off, then the
 rest as listed; past 12 the rest fold under **Show all**, and neither of the
-first two groups is ever folded. A press returns to that switch with the
-card's fold open. A switched model that leaves its service's list is marked
+first two groups is ever folded. A press, refused or not, returns to that switch
+with the card's fold open (S-248). A switched model that leaves its service's list is marked
 gone and can still be changed. A removed service's models are not shown, and a
-choice for a service with no card is shown under the cards. Beside a switch
+choice for a service with no card has a row of its own at the end of the list
+of services (S-248). Beside a switch
 that is on, the row names each job it would leave with no model; where the same
 model name is on at another service, it says which.
 
@@ -1575,6 +1576,22 @@ or not, **Add a service** adds to the runner picked (the form no longer asks
 which), and a link on each page leads to the other for the same runner. The
 floor's count is still of all of them; its link, and an idle alarm's, open a
 runner concerned. No data is deleted.
+
+**A short list, with the chosen service beside it** (2026-12-31, S-248). One
+tall card per service made eight services thousands of pixels of scrolling. The
+Services page now lists every service of the runner picked, one row each: a dot
+and the health in words, name, free or paid, how much of the fullest limit read
+and not yet reset is used, and how many models are on. Only the chosen one's
+card is drawn beside it: limits, models in two columns, **Pause** and
+**Remove**. The choice is `?service=` beside `?runner=`, plain links with no
+script; with none, or a name the runner does not have (a removed one included),
+it is the first, which needs a person when any does. At 760 px and under, CSS
+shows either the list or, when the address names a service, that service with a
+link back. Every form returns to its service, a switch's also with the long list
+open; a refused switch comes back to the switch too, with the message kept in
+sight. The floor's link, the idle alarm and the Models page's "Needs you" lines
+name the service. A choice for a service the runner does not report has a row
+at the end of the list, and the **Removed** fold is under the list.
 
 **The idle-capacity alarm** (2026-12-16, S-145). Free capacity that sits idle
 raises an alarm: a source that is open, free and not paused while none of its agents holds
