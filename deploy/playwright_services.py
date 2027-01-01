@@ -49,6 +49,12 @@ that the red line stays put while asked and moves once confirmed, a refusal's
 reason, a service not read, one that sends no limits, a value the browser
 refuses, and a save with no program connected.
 
+A limit's handle (S-249) is read from the painted pixels: its centre against
+the percentage at 1, 50, 90 and 100, also on the white line, over the used
+part and on an empty bar. It is really dragged with the mouse, with a finger at
+the phone's width (the page must not scroll) and moved by keys; a drag sends
+nothing until Save. With no script there is no handle.
+
 Remove is really pressed: the service leaves those in use for a folded list
 under theirs, which the run opens; the list says the engine was asked until it confirms; a service
 removed while paused is added back and started; a removed service is not
@@ -67,8 +73,10 @@ typed and says why where it can be seen, that "Only in an emergency" follows pai
 adding to its own page, and long text wrapping inside its box. The run
 leaves no request waiting or refused.
 """
+import base64
 import http.client
 import json
+import math
 import os
 import re
 import socket
@@ -527,11 +535,15 @@ def save(page, name, window_name, value):
         fail("after saving, the person is at " + page.url)
 
 
+HANDLE_KEY = "Red handle: no new work starts past here. Drag it, then Save."
+LINE_KEYS = ["White line: how much of the time has passed.", "Red line: no new work starts past here."]
+
+
 def legend(page, width, colors):
-    """The one legend over the limits, its samples in the lines' colours."""
-    keys = page.locator(".pay-legend .pay-key")
-    if page.locator(".pay-legend").count() != 1 or keys.all_inner_texts() != [
-            "White line: how much of the time has passed.", "Red line: no new work starts past here."]:
+    """The one legend over the limits, its samples in the marks' colours."""
+    keys = page.locator(".pay-legend .pay-key:visible")
+    # Where every bar has a handle, the handle's key stands for the red mark.
+    if page.locator(".pay-legend").count() != 1 or keys.all_inner_texts() != [LINE_KEYS[0], HANDLE_KEY]:
         fail("%d px: the legend paints %r" % (width, keys.all_inner_texts()))
     for i, want in enumerate(colors):
         got = keys.nth(i).locator("span").evaluate(
@@ -567,9 +579,10 @@ def check_limits(page, width, engine):
     put("sources", {"sources": [source(unread, "standby", "no reading yet",
                                        limits=[{"window": "weekly", "stop": 85}])]})
     put("sources", {"sources": []}, OTHER)
-    page.goto(SERVICES)
-    if page.locator(".pay-legend").count():
-        fail("%d px: a page with no bar has a legend" % width)
+    page.goto(at(unread))
+    # With no usage to draw, the legend explains the handle alone.
+    if page.locator(".pay-key:visible").all_inner_texts() != [HANDLE_KEY]:
+        fail("%d px: a page with no bar paints the legend %r" % (width, page.locator(".pay-key").all_inner_texts()))
     put("sources", {"sources": fixture(90)})
     engine.wait(lambda: isinstance(engine.limits, list), "source_limits on the stream")
     rows = reload()
@@ -616,6 +629,7 @@ def check_limits(page, width, engine):
     put("sources", {"sources": fixture(90, refused_stop=70, refused_reason="This plan allows no less than 75.")})
     week = reload()["weekly"]
     if (abs(week["line"] - 0.9) > 0.01 or week["refusedColor"] != WARN or "Asked" in week["text"]
+            or week["value"] != "90"
             or "The engine refused 70%: This plan allows no less than 75." not in week["text"]
             or "In use: stop at 90%." not in week["text"]):
         fail("%d px: refused, the week paints %r" % (width, week))
@@ -665,6 +679,357 @@ def check_limits_away(page, width):
                 "the kept limit on a new connection")
     engine.close()
     put("sources", {"sources": MINE})
+
+
+# A limit's row as painted: its track, bar, handle, number, box and words.
+ROW_JS = """(card, name) => {
+    const row = [...card.querySelectorAll('.pay-window')]
+        .find(r => r.querySelector('.pay-window-name').innerText.trim() === name);
+    const q = s => row.querySelector(s);
+    const box = s => { const e = q(s); if (!e || !e.checkVisibility()) return null;
+        const b = e.getBoundingClientRect();
+        return {x: b.left, y: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height}; };
+    return {track: box('.pay-track'), bar: box('.pay-bar'), groove: box('.pay-groove'), fill: box('.pay-fill'),
+        slide: box('.pay-slide'), at: box('.pay-at'), stop: box('.pay-stop'), pace: box('.pay-pace'),
+        input: box('input[type=number]'), row: {x: row.getBoundingClientRect().left, r: row.getBoundingClientRect().right},
+        number: q('.pay-at') ? q('.pay-at').innerText.trim() : '',
+        value: q('input[type=number]') && q('input[type=number]').value,
+        handle: q('.pay-slide') && q('.pay-slide').value,
+        said: q('.pay-slide') && q('.pay-slide').getAttribute('aria-valuetext'),
+        words: q('.pay-limit-state') ? q('.pay-limit-state').innerText.trim() : ''};
+}"""
+
+
+def rgb(css):
+    return [int(n) for n in re.findall(r"\d+", css)[:3]]
+
+
+def close_to(a, b, by=45):
+    return sum(abs(x - y) for x, y in zip(a, b)) <= by
+
+
+class Painted:
+    """Reads the colours the browser painted, by decoding its own screenshot."""
+
+    def __init__(self, page):
+        self.page, self.reader = page, page.context.browser.new_page()
+
+    def line(self, x, y, w):
+        """The colours of one painted row of pixels."""
+        png = self.page.screenshot(clip={"x": x, "y": y, "width": w, "height": 1})
+        return self.reader.evaluate("""async (data) => {
+            const img = new Image(); img.src = 'data:image/png;base64,' + data; await img.decode();
+            const c = document.createElement('canvas'); c.width = img.width; c.height = 1;
+            const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+            const d = g.getImageData(0, 0, img.width, 1).data;
+            return [...Array(img.width).keys()].map(i => [d[4 * i], d[4 * i + 1], d[4 * i + 2]]);
+        }""", base64.b64encode(png).decode())
+
+    def at(self, x, y):
+        return self.line(math.floor(x), math.floor(y), 1)[0]
+
+    def handle(self, r, red):
+        """The painted handle's centre across the page: the widest red on its row."""
+        left = math.floor(r["track"]["x"])
+        groups = []
+        for i, colour in enumerate(self.line(left, math.floor(r["track"]["y"] + 26), math.ceil(r["track"]["w"]))):
+            if close_to(colour, red):
+                if groups and i - groups[-1][-1] <= 7:
+                    groups[-1].append(i)
+                else:
+                    groups.append([i])
+        widest = max(groups, key=len, default=[])
+        if len(widest) < 8:
+            fail("no handle is painted: %r" % groups)
+        return left + (widest[0] + widest[-1] + 1) / 2
+
+    def close(self):
+        self.reader.close()
+
+
+def slide_row(page, name, window_name="weekly", scroll=True):
+    one = one_card(page, name)
+    if scroll:
+        one.locator(".pay-windows").scroll_into_view_if_needed()
+    return one.evaluate(ROW_JS, window_name)
+
+
+def colours(page):
+    knob = page.locator(".pay-knob")
+    return (rgb(knob.evaluate("e => getComputedStyle(e).backgroundColor")),
+            rgb(page.evaluate("() => getComputedStyle(document.body).color")))
+
+
+def bar_of(r):
+    return r["bar"] or r["groove"]
+
+
+def over(r, percent):
+    """Where a percentage is along a row's bar."""
+    b = bar_of(r)
+    return b["x"] + b["w"] * percent / 100
+
+
+def stands_at(page, painted, width, name, percent, what, window_name="weekly"):
+    """The handle, its number and the box all say percent, and the handle is painted there."""
+    r = slide_row(page, name, window_name)
+    red, _ = colours(page)
+    who = "%d px, %s" % (width, what)
+    got = painted.handle(r, red)
+    if abs(got - over(r, percent)) > 1.5:
+        fail("%s: the handle is painted at %.1f, %s%% of the bar is %.1f" % (who, got, percent, over(r, percent)))
+    at, track = r["at"], r["track"]
+    if (r["number"] != "%s%%" % percent or r["said"] != r["number"] or not at
+            or at["x"] < track["x"] - 0.5 or at["r"] > track["r"] + 0.5 or at["y"] < track["y"] - 0.5
+            or at["b"] > bar_of(r)["y"] or abs((at["x"] + at["r"]) / 2 - over(r, percent)) > 2):
+        fail("%s: the number paints %r over %r, %r" % (who, r["number"], track, at))
+    if r["slide"]["h"] < 44 or r["track"]["h"] < 44:
+        fail("%s: the handle is %r high" % (who, r["slide"]))
+    return r
+
+
+def drag(page, name, percent, window_name="weekly"):
+    """Drags the handle with the mouse to a percentage of the bar."""
+    r = slide_row(page, name, window_name)
+    y = r["track"]["y"] + 26
+    page.mouse.move(over(r, int(r["handle"])), y)
+    page.mouse.down()
+    page.mouse.move(over(r, percent), y, steps=8)
+    page.mouse.up()
+    return slide_row(page, name, window_name)
+
+
+def view(page, file):
+    if SHOTS:
+        page.screenshot(path=os.path.join(SHOTS, file + ".png"))
+
+
+def check_slider(page, width, engine):
+    name, unread, old, reset = ("%s-%d" % (n, width) for n in ("slide", "slide-unread", "slide-plain", "slide-reset"))
+
+    def fixture(stop, **refusal):
+        stale = dict(window("weekly", 55, 40), stop=80, reset_at="2020-01-01T00:00:00Z", length="168h")
+        return [
+            source(name, windows=[dict(window("weekly", 40, 40), stop=stop, length="168h")],
+                   limits=[dict({"window": "weekly", "stop": stop}, **refusal)]),
+            source(unread, "standby", "no reading yet", limits=[{"window": "weekly", "stop": 90}]),
+            source(old, windows=[window("weekly", 30, 2)]),
+            source(reset, windows=[stale], limits=[{"window": "weekly", "stop": 80}]),
+        ]
+
+    def sent(source_name):
+        return [l["stop"] for l in engine.limits or [] if l["source"] == source_name]
+
+    put("sources", {"sources": fixture(90)})
+    page.goto(at(name))
+    painted = Painted(page)
+    red, ink = colours(page)
+    r = stands_at(page, painted, width, name, 90, "at rest")
+    if r["words"] != "In use: stop at 90%.":
+        fail("%d px: at rest the words are %r" % (width, r["words"]))
+    card_shot(page, name, "at-rest-%d" % width)
+    view(page, "page-at-rest-%d" % width)
+
+    # Typing moves the handle, also at both ends.
+    box = page.get_by_label("Stop at, percent: %s weekly" % name)
+    for percent in (1, 50, 100):
+        box.fill(str(percent))
+        stands_at(page, painted, width, name, percent, "typed %d" % percent)
+        if percent != 50:
+            card_shot(page, name, "at-%d-%d" % (percent, width))
+    # What the box refuses leaves the handle where it was, and is not sent.
+    box.fill("45")
+    for bad in ("150", "0", ""):
+        box.fill(bad)
+        r = stands_at_number(page, painted, width, name, 45, bad)
+        page.get_by_role("button", name="Save the weekly limit for %s" % name).click()
+        if page.url != at(name) or box.evaluate("e => e.validity.valid"):
+            fail("%d px: %r was sent" % (width, bad))
+
+    # A drag fills the box, says it is not saved, and sends nothing.
+    page.goto(at(name))
+    r = drag(page, name, 60)
+    if r["value"] != "60" or r["words"] != "Not saved. In use: stop at 90%." or abs(
+            (r["stop"]["x"] - r["bar"]["x"] - 1) / (r["bar"]["w"] - 2) - 0.9) > 0.01:
+        fail("%d px: dragged, the row paints %r" % (width, r))
+    stands_at(page, painted, width, name, 60, "dragged")
+    time.sleep(0.3)
+    if sent(name):
+        fail("%d px: a drag was sent: %r" % (width, sent(name)))
+    card_shot(page, name, "dragged-unsaved-%d" % width)
+    r = drag(page, name, 90)
+    if r["value"] != "90" or r["words"] != "In use: stop at 90%.":
+        fail("%d px: dragged back, the row paints %r" % (width, r))
+    # Past the ends it stops at them.
+    if drag(page, name, 130)["value"] != "100" or drag(page, name, -30)["value"] != "1":
+        fail("%d px: a drag past an end paints %r" % (width, slide_row(page, name)))
+
+    # Saved, the handle stays at what was asked.
+    drag(page, name, 70)
+    with page.expect_navigation():
+        page.get_by_role("button", name="Save the weekly limit for %s" % name).click()
+    engine.wait(lambda: sent(name) == [70], "the dragged limit on the stream")
+    r = stands_at(page, painted, width, name, 70, "saved and asked")
+    if "Asked the engine to stop at 70%" not in r["words"] or "In use: stop at 90%." not in r["words"] or "Not saved" in r["words"]:
+        fail("%d px: asked, the words are %r" % (width, r["words"]))
+    # The red line stays on the bar at what is in use.
+    if not close_to(painted.at(over(r, 90), r["track"]["y"] + 26), red):
+        fail("%d px: asked, no red line is painted at 90%%" % width)
+    card_shot(page, name, "saved-asked-%d" % width)
+
+    put("sources", {"sources": fixture(90, refused_stop=70, refused_reason="This plan allows no less than 75.")})
+    page.goto(at(name))
+    r = stands_at(page, painted, width, name, 90, "refused")
+    if r["value"] != "90" or "The engine refused 70%: This plan allows no less than 75." not in r["words"]:
+        fail("%d px: refused, the row paints %r" % (width, r))
+    card_shot(page, name, "refused-%d" % width)
+
+    put("sources", {"sources": fixture(70)})
+    page.goto(at(name))
+    r = stands_at(page, painted, width, name, 70, "confirmed")
+    if "Set by painter on 2" not in r["words"]:
+        fail("%d px: confirmed, the words are %r" % (width, r["words"]))
+    card_shot(page, name, "confirmed-%d" % width)
+
+    # The arrow keys, with a focus ring to see.
+    box = page.get_by_label("Stop at, percent: %s weekly" % name)
+    box.focus()
+    page.keyboard.press("Shift+Tab")
+    slide = page.get_by_label("Stop slider, percent: %s weekly" % name)
+    if not slide.evaluate("e => e === document.activeElement && e.matches(':focus-visible')"):
+        fail("%d px: the handle is not reached by keys" % width)
+    for key, percent in (("ArrowRight", 71), ("ArrowUp", 72), ("ArrowLeft", 71), ("ArrowDown", 70), ("ArrowLeft", 69)):
+        page.keyboard.press(key)
+        r = stands_at(page, painted, width, name, percent, "key " + key)
+        if r["value"] != str(percent):
+            fail("%d px: after %s the box holds %r" % (width, key, r["value"]))
+    x, y = over(r, 69), r["track"]["y"] + 26
+    ring = painted.line(math.floor(x + 9), math.floor(y), 5)  # radius 10.5 to 12.5
+    if not any(close_to(c, ink) for c in ring):
+        fail("%d px: no focus ring is painted: %r" % (width, ring))
+    card_shot(page, name, "focus-%d" % width)
+    page.keyboard.press("End")
+    stands_at(page, painted, width, name, 100, "key End")
+    page.keyboard.press("Home")
+    stands_at(page, painted, width, name, 1, "key Home")
+
+    # On the white line, and over the used part, all three are told apart.
+    page.goto(at(name))
+    r = slide_row(page, name)
+    pace = round((r["pace"]["x"] + 1 - r["bar"]["x"]) / r["bar"]["w"] * 100)
+    page.get_by_label("Stop at, percent: %s weekly" % name).fill(str(pace))
+    r = slide_row(page, name)
+    line, y = r["pace"]["x"] + r["pace"]["w"] / 2, r["track"]["y"] + 26
+    # White through the handle and out above it, red on both sides of it.
+    # Sampled 10 up: clear of the handle, and below the line's rounded tip.
+    got = [painted.at(line, y), painted.at(line, y - 10), painted.at(line - 5, y), painted.at(line + 5, y)]
+    if not (close_to(got[0], ink) and close_to(got[1], ink) and close_to(got[2], red) and close_to(got[3], red)):
+        fail("%d px: on the white line the handle paints %r (white %r, red %r)" % (width, got, ink, red))
+    card_shot(page, name, "on-white-line-%d" % width)
+    page.get_by_label("Stop at, percent: %s weekly" % name).fill("40")
+    r = slide_row(page, name)
+    x, y = over(r, 40), r["track"]["y"] + 26
+    used, empty, knob = painted.at(x - 14, y), painted.at(x + 14, y), painted.at(x, y)
+    if not close_to(knob, red) or close_to(used, red, 100) or close_to(used, empty, 30):
+        fail("%d px: over the used part it paints used %r, handle %r, unused %r" % (width, used, knob, empty))
+    card_shot(page, name, "on-used-part-%d" % width)
+
+    # With no reading, and after a reset: an empty bar with a working handle.
+    for service, stop, what in ((unread, 90, "unread"), (reset, 80, "reset")):
+        page.goto(at(service))
+        r = stands_at(page, painted, width, service, stop, what)
+        if r["bar"] or r["fill"] or not r["groove"] or page.locator(".pay-key:visible").all_inner_texts() != [HANDLE_KEY]:
+            fail("%d px: %s paints %r" % (width, what, r))
+        card_shot(page, service, "%s-%d" % (what, width))
+        view(page, "page-%s-%d" % (what, width))
+        r = drag(page, service, 55)
+        if r["value"] != "55" or not r["words"].startswith("Not saved. In use: stop at %d%%." % stop):
+            fail("%d px: dragged, %s paints %r" % (width, what, r))
+
+    # A runner that takes no limits keeps its plain red mark.
+    page.goto(at(old))
+    if page.locator(".pay-slide").count() or page.locator(".pay-knob").count() or not page.locator(".pay-stop").first.is_visible():
+        fail("%d px: a service with no limits has a handle, or no red mark" % width)
+    if page.locator(".pay-key:visible").all_inner_texts() != LINE_KEYS:
+        fail("%d px: with no limits the legend paints %r" % (width, page.locator(".pay-key:visible").all_inner_texts()))
+    card_shot(page, old, "no-limits-%d" % width)
+
+    # With no scripts: the plain mark, the box and Save, and no dead slider.
+    bare = page.context.browser.new_context(java_script_enabled=False, viewport=page.viewport_size,
+                                            storage_state=page.context.storage_state())
+    plain = bare.new_page()
+    for service, what in ((name, "no-scripts"), (unread, "no-scripts-unread")):
+        plain.goto(at(service))
+        for part in (".pay-slide", ".pay-at", ".pay-groove", ".pay-knob", ".pay-key-handle"):
+            if plain.locator(part + ":visible").count():
+                fail("%d px: with no script %s is painted" % (width, part))
+        marks = plain.locator(".pay-stop:visible").count()
+        if not plain.locator(".pay-limit input[type=number]").is_visible() or (service == name) != bool(marks):
+            fail("%d px: with no script, %s paints %d marks" % (width, service, marks))
+        if (plain.locator(".pay-legend:visible").count() != (service == name)
+                or plain.locator(".pay-key:visible").all_inner_texts() != (LINE_KEYS if service == name else [])):
+            fail("%d px: with no script, the legend of %s is wrong" % (width, service))
+        if SHOTS:
+            plain.locator(".pay-card").screenshot(path=os.path.join(SHOTS, "%s-%d.png" % (what, width)))
+    plain.get_by_label("Stop at, percent: %s weekly" % unread).fill("65")
+    with plain.expect_navigation():
+        plain.get_by_role("button", name="Save the weekly limit for %s" % unread).click()
+    engine.wait(lambda: sent(unread) == [65], "a limit saved with no script")
+    bare.close()
+
+    if width < 760:
+        check_touch(page, width, name)
+    painted.close()
+    put("sources", {"sources": MINE})
+
+
+def stands_at_number(page, painted, width, name, percent, bad):
+    """A refused value: the handle and its number stay, and it is not saved."""
+    r = slide_row(page, name)
+    red, _ = colours(page)
+    if (r["value"] != bad or r["number"] != "%d%%" % percent or r["handle"] != str(percent)
+            or abs(painted.handle(r, red) - over(r, percent)) > 1.5 or not r["words"].startswith("Not saved. ")):
+        fail("%d px: with %r in the box, the row paints %r" % (width, bad, r))
+    return r
+
+
+def check_touch(page, width, name):
+    """A finger drags the handle and the page stays where it is."""
+    phone = page.context.browser.new_context(viewport=page.viewport_size, has_touch=True, is_mobile=True,
+                                             storage_state=page.context.storage_state())
+    one = phone.new_page()
+    one.goto(at(name))
+    cdp = phone.new_cdp_session(one)
+
+    def swipe(x0, y0, x1, y1):
+        point = lambda i: [{"x": x0 + (x1 - x0) * i / 10, "y": y0 + (y1 - y0) * i / 10}]
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": point(0)})
+        for i in range(1, 11):
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": point(i)})
+            time.sleep(0.02)
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        time.sleep(0.5)
+
+    # Room to scroll whatever the card's height, and a swipe that shows it can.
+    one.set_viewport_size({"width": width, "height": 420})
+    one.locator(".pay-windows").evaluate("e => window.scrollTo(0, e.getBoundingClientRect().top - 150)")
+    r = slide_row(one, name, scroll=False)
+    start = one.evaluate("() => scrollY")
+    y = r["track"]["y"] + 26
+    if start < 50:
+        fail("%d px: the page is not scrolled before the drag: %r" % (width, start))
+    # Across, drifting down a little, as a thumb does.
+    swipe(over(r, int(r["handle"])), y, over(r, 40), y + 14)
+    after = slide_row(one, name, scroll=False)
+    if abs(int(after["value"]) - 40) > 2 or not after["words"].startswith("Not saved. ") or one.evaluate("() => scrollY") != start:
+        fail("%d px: a finger's drag paints %r and scrolls %r to %r" % (width, after, start, one.evaluate("() => scrollY")))
+    if SHOTS:
+        one.screenshot(path=os.path.join(SHOTS, "touch-dragged-%d.png" % width))
+    # Down the page, off the handle: the page is scrolled already, so it can go back.
+    swipe(width / 2, 150, width / 2, 350)
+    if one.evaluate("() => scrollY") >= start:
+        fail("%d px: the page did not scroll to a swipe off the handle, so the drag proved nothing" % width)
+    phone.close()
 
 
 def press_remove(page, name):
@@ -1460,6 +1825,7 @@ def check(page, width):
     shot(page, "services-again-%d" % width)
 
     check_limits(page, width, engine)
+    check_slider(page, width, engine)
     check_pause(page, width, engine)
     check_remove(page, width, engine)
     check_add(page, width, engine)

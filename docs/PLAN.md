@@ -1526,6 +1526,21 @@ shows a limit as in use because a person chose it, and a refusal counts only
 for the value it names. The red line and "Allowance used up" stay on the
 window's own stop, so the engine sends the same value in both.
 
+**A handle to set the limit** (2026-12-31, S-249). The stop could only be typed.
+Each limit now has a handle on its bar: a native range input from 1 to 100 with
+no name, laid over the bar, so only the number box is sent and **Save** is still
+the one way to send it. `services.js`, loaded whenever the page has a limit or
+the add form, shows it and keeps handle and box in step; without script none of
+it is painted. Nothing says "saved" that is not: a value that differs from the
+one rendered says "Not saved." beside the limit in use. Asked, box and handle
+hold the value asked for while the red line stays at the one in use; refused,
+they hold the one in use (before, the box kept the refused number). A window with
+no reading, or already reset, has the handle on an empty bar. The white time line
+is drawn over the handle, so the two are told apart where they meet. At rest
+the handle covers the red line, so the legend's red key is the handle's: "no new
+work starts past here". The line's own key is painted only where a red line has
+no handle, as without script or on a window with no limit.
+
 **Asking the engine to add a service** (2026-12-31, S-240). Adding a service
 meant editing a file on the engine's machine. A person's request is now kept
 and passed to one program, from the form on the Services page (S-241, below).

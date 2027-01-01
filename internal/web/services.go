@@ -71,6 +71,17 @@ func (c serviceCard) Legend() bool {
 	return slices.ContainsFunc(c.Windows, func(w payrollWindow) bool { return w.Read && !w.Stale })
 }
 
+// Handles says a window's limit can be set, which its handle does.
+func (c serviceCard) Handles() bool {
+	return slices.ContainsFunc(c.Windows, func(w payrollWindow) bool { return w.Limit != nil })
+}
+
+// BareLine says a bar's red line has no handle: a window read, not reset,
+// with no limit to set.
+func (c serviceCard) BareLine() bool {
+	return slices.ContainsFunc(c.Windows, func(w payrollWindow) bool { return w.Read && !w.Stale && w.Limit == nil })
+}
+
 // Fullest is how much of the fullest limit is used, in percent, counting the
 // windows read that have not reset, and empty when there is none.
 func (c serviceCard) Fullest() string {
@@ -153,7 +164,9 @@ type payrollWindow struct {
 
 // windowLimit is one window's stop as a person may change it: the one the
 // program says it uses, the one last chosen here, nil where nobody chose, and
-// how the two stand. State is "set" once the program uses the choice,
+// how the two stand. Value is what the box and the handle show: the one
+// chosen, or the one in use with no choice or a refused one. State is "set"
+// once the program uses the choice,
 // "refused" where it would not take that value, "asked" until it says either,
 // and empty with no choice. Only the program confirms.
 type windowLimit struct {
@@ -174,7 +187,7 @@ func limitFor(reported board.ReportedLimit, choice board.LimitChoice, chosen boo
 	case reported.Stop == want:
 		l.State = "set"
 	case reported.RefusedStop != nil && *reported.RefusedStop == want:
-		l.State, l.Reason = "refused", reported.RefusedReason
+		l.State, l.Reason, l.Value = "refused", reported.RefusedReason, l.InUse
 	default:
 		l.State = "asked"
 	}
@@ -268,6 +281,10 @@ type servicesData struct {
 	Requests       []addLine
 	Add            addForm
 }
+
+// Script says the page has a control the script works: the form for adding a
+// service, or a limit of the service shown.
+func (d servicesData) Script() bool { return d.CanAdd || d.Card != nil && d.Card.Handles() }
 
 // choose picks the service shown: the one asked for where the list has it, and
 // otherwise the first of the list.

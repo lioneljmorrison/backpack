@@ -358,14 +358,22 @@ cannot be added back until it is listed again.
 
 Where the engine says which stop it uses for an allowance, its card has a box
 for that limit (a whole number from 1 to 100) and a **Save** button, for a
-signed-in browser only. The card shows the limit in use; after a save it says
-the engine was asked, until the engine confirms (the bar's red line moves only
-then) or says why it would not. An engine that is not running is told when it
-connects. An engine that sends no limits leaves the bars with no boxes. A limit
-once saved can be changed but not cleared. A legend over the limits names the
-bars' two lines: the white one is how much of the time has passed, and no new
-work starts past the red one. It needs an engine that answers it (see
-`source_limits` in `api/openapi.yaml`).
+signed-in browser only, and a red handle on the bar with the percentage over it.
+Drag the handle, or move it with the arrow keys, and the box follows; type a
+number and the handle follows. Nothing is sent until **Save**, and the row says
+"Not saved." until then. Without JavaScript there is no handle: the box and
+**Save** work the same, and the limit in use stays a red line. With no reading,
+or a window already reset, the handle stands on an empty bar. The card shows the
+limit in use; after a save it says the engine was asked, until the engine
+confirms (the handle stays at what you asked for, the bar's red line moves only
+then) or says why it would not (box and handle go back to the limit in use). An
+engine that is not running is told when it connects. An engine that sends no
+limits leaves the bars with no boxes or handles. A limit once saved can be
+changed but not cleared. A legend over the limits names the bars' marks: the
+white line is how much of the time has passed, and no new work starts past the
+red mark, which is the handle where there is one (the thin red line shows once
+the handle is moved away from the limit in use). It needs an engine that answers it
+(see `source_limits` in `api/openapi.yaml`).
 
 Each card ends with its service's models, in two columns where there is room:
 how many are on, when the program
