@@ -177,3 +177,19 @@ func TestAnAnsweredIDSentAgainDoesNotSettleANewerRequest(t *testing.T) {
 		t.Fatalf("still waiting: %+v", left)
 	}
 }
+
+// A switch is checked against the kept list's text, which the id is part of.
+func TestModelsCanStillBeSwitchedWhenAServiceKeepsItsID(t *testing.T) {
+	b := newBoard(t)
+	first := modelService("service-a", "listed", "0000000000000000")
+	first.Models = []board.CatalogueModel{{ID: "model-a"}}
+	second := modelService("service-b", "listed", "")
+	second.Models = []board.CatalogueModel{{ID: "model-b"}}
+	sendModels(t, b, first, second)
+	for source, model := range map[string]string{"service-a": "model-a", "service-b": "model-b"} {
+		if err := b.SwitchModel("ann", "prog", source, model, true); err != nil {
+			t.Fatalf("%s of %s: %v", model, source, err)
+		}
+	}
+	wantNotTaken(t, b.SwitchModel("ann", "prog", "service-a", "model-b", true), "has not reported")
+}
