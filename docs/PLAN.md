@@ -1651,7 +1651,8 @@ confirmed by such a row received at or after the choice, **on** by the row in
 use. Until then the cell reads "Asked off" or "Asked on".
 
 A model with a job choice on one of its rows stays on, and so in the grid, even
-when used for no job, unless the model itself is off or gone from its list.
+when used for no job, unless the model itself is off. One gone from its list
+is marked gone on its card and keeps its switches.
 When every one of its rows is off by choice, a whole-model "on" is confirmed by
 any scorecard received since, so its card does not say "Asked on" for ever. The
 last-model warning, in a cell and on a card, leaves out a model off for that

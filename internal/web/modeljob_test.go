@@ -222,3 +222,22 @@ func TestACellThePageNeverOfferedIsRefusedAndStoresNothing(t *testing.T) {
 		t.Fatalf("stored %v", c)
 	}
 }
+
+// A scorecard may name a model its service's list does not. With its job off
+// it is used for nothing, and it must still be there to switch back.
+func TestAnUnlistedModelOffForItsOnlyJobCanStillBeSwitchedBackOn(t *testing.T) {
+	s := newSwitchSite(t)
+	s.lists(listed("service-a", offeredModel("another", "")))
+	s.scores(tried("decide", "service-a", "model-a"))
+	s.cellPress("decide", "service-a", "model-a", "false")
+	s.scores(idle("decide", "service-a", "model-a"))
+	s.stampJobs(chosenAt, sentAfter)
+	page := s.models()
+	if !inGrid(page, "model-a") {
+		t.Fatalf("no row to switch it back on: %s", page)
+	}
+	wantAll(t, cellOf(t, page, "model-a", "Decide"), `aria-checked="false"`, `<span class="switch-word">Off</span>`)
+	wantAll(t, rowOf(t, s.page(), "service-a", "model-a"), "Gone: service-a no longer lists it.")
+	s.cellPress("decide", "service-a", "model-a", "true")
+	wantAll(t, cellOf(t, s.models(), "model-a", "Decide"), `<span class="switch-word">Asked on</span>`)
+}

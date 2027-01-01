@@ -493,7 +493,7 @@ paths:
         change is sent at once. Never use a model for a job listed here,
         including one built into the program or placed by an order set by hand;
         work already running finishes. Every other job keeps the program's own
-        rule, and listing a job again never asks for more than that. Keep the
+        rule, and when a job leaves this list that rule applies to it again. Keep the
         scorecard row of a job switched off, with `in_use` false: that row is
         what confirms it off, and `in_use` true confirms it back on.
 

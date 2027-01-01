@@ -212,8 +212,8 @@ func offerServices(o programModels, now time.Time) []offerService {
 				}
 			}
 			// A model chosen for at a job stays on though it is used for none,
-			// so its switches stay in sight.
-			on := inUse || gone == "" && held[ref] && (!chosen || choice.On)
+			// gone from its list or not, so its switches stay in sight.
+			on := inUse || held[ref] && (!chosen || choice.On)
 			row := offerRow{ID: m.ID, Switch: modelSwitch{Source: s.Name, Model: m.ID, On: on, used: inUse, Gone: gone}}
 			first, firstErr := time.Parse(time.RFC3339, m.FirstListed)
 			row.New = !on && err == nil && firstErr == nil && checked.Sub(first) <= newFor

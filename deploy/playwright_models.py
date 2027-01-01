@@ -32,7 +32,7 @@ Then, on the Services page, each service's whole list of models on its card
 twelve folded away until opened, the new ones marked, a service that couldn't
 be asked with its reason and last list, and one with no list saying its models
 are typed in. It is painted with no scorecard and with one, and the Models page
-has no switches.
+has no whole-model switches.
 
 Then the switches on those cards (S-243): on and off painted beside each name, the warning
 for a job's last model, and each switch really pressed, by mouse, by keyboard
@@ -1157,8 +1157,8 @@ def check_job_switches(page, width, plain):
     cell_switch(page, one, a, "Rescue").scroll_into_view_if_needed()
     view_shot(page, "job-last-model-warning-%d" % width)
 
-    # By the keyboard, with no engine: asked, and the other model is now the
-    # last one for the job.
+    # By the keyboard, with an engine on the job stream: asked, and the other
+    # model is now the last one for the job.
     engine = Engine()
     press_cell(page, one, a, "Decide", "Space")
     ref = {"job": "decide", "source": one, "model": a}
