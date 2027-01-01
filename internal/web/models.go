@@ -208,7 +208,7 @@ func offerServices(o programModels, now time.Time) []offerService {
 	return out
 }
 
-// modelsJob is one job's block: the models in use now, and those tried before.
+// modelsJob is one job's models: those in use now, and those tried before.
 type modelsJob struct {
 	id     string
 	Name   string
@@ -220,8 +220,6 @@ type modelsJob struct {
 // modelsRow is one model from one service at one job.
 type modelsRow struct {
 	board.Score
-	// Short is the model's name without its service's prefix or "free" ending.
-	Short string
 	// When is when the model is asked, empty when the scorecard doesn't say,
 	// and Tone is that tag's colour.
 	When, Tone string
@@ -242,7 +240,7 @@ var askedTag = map[string]struct{ when, tone string }{
 }
 
 func modelRow(s board.Score) modelsRow {
-	r := modelsRow{Score: s, Short: shortModel(s.Model), When: "Not used"}
+	r := modelsRow{Score: s, When: "Not used"}
 	if s.InUse {
 		tag := askedTag[s.Group]
 		r.When, r.Tone, r.Poor = tag.when, tag.tone, s.Group == "unreliable"
@@ -394,14 +392,15 @@ func (s *site) modelOffers(now time.Time, paused map[string]map[string]board.Sou
 
 // modelsData is the models page: the picker and the picked runner's grid.
 // Placed says its scorecard says where a model comes, Builds that it has build
-// rows, and Reported that some runner has sent a scorecard.
+// rows, Offered that it has models at all, and Reported that some runner has
+// sent a scorecard.
 type modelsData struct {
-	Bar                      runnerBar
-	Placed, Builds, Reported bool
-	SentAt, SentAgo          string
-	Columns                  []gridColumn
-	Services                 []gridService
-	Tried                    []gridModel
+	Bar                               runnerBar
+	Placed, Builds, Offered, Reported bool
+	SentAt, SentAgo                   string
+	Columns                           []gridColumn
+	Services                          []gridService
+	Tried                             []gridModel
 }
 
 // Span is how many columns the grid has, the models' own included.
@@ -505,6 +504,7 @@ func (d *modelsData) fill(offers map[[2]string]offerService, scores []board.Scor
 			src = sources[at]
 		}
 		away, tone := awayMark(src, now)
+		d.Offered = d.Offered || len(offers[[2]string{program, name}].Rows) > 0
 		for _, offered := range offers[[2]string{program, name}].Rows {
 			w := offered.Switch
 			// A model turned off stays until the engine agrees.

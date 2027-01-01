@@ -1623,10 +1623,10 @@ says, and a dash where it has none. A model with no row at all (just turned
 on, say) has one cell saying there are no results yet, since seven dashes would
 claim its service can do nothing. A model is on by the same rule as its switch
 on the Services page (S-243), and one asked off stays until the engine agrees.
-Each row's results are folded under it and hold what the old row held; the
-others, and every other row of a scorecard, are folded under "Tried before, not
-used now", once a model. The "can't be asked" marks are as below, once by the
-model's name, with the source's reason in its results. The page is reading
+Each row's results are folded under it and hold what the old row held. A model
+that is not on but has scorecard rows is listed once under "Tried before, not
+used now". The "can't be asked" marks follow the S-194 and S-205 rule above,
+shown by the model's name, with the source's reason in its results. The page is reading
 only; switches per job are S-199.
 
 **The idle-capacity alarm** (2026-12-16, S-145). Free capacity that sits idle

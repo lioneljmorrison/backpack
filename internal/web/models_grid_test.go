@@ -191,3 +191,14 @@ func TestAPageWithNoModelOnSaysSoAndLinksToServices(t *testing.T) {
 		"Tried before, not used now (1)")
 	wantNone(t, page, `<table class="mg">`)
 }
+
+// A runner whose services list models, none of them on, has no model on even
+// when its scorecard holds no rows.
+func TestARunnerWithModelsButNoneOnAndNoScorecardRowsSaysNoneIsOn(t *testing.T) {
+	s := newSwitchSite(t)
+	s.lists(listed("service-a", offeredModel("vendor/idle", "")))
+	s.scores()
+	page := s.models()
+	wantAll(t, page, `No model is on. <a href="/services?runner=prog">Turn one on under Services</a>.`)
+	wantNone(t, page, "sent no scorecard", "No program has sent", `<table class="mg">`)
+}

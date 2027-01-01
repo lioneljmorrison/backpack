@@ -44,7 +44,7 @@
   </tbody>
   {{end}}
 </table>
-{{else if .SentAt}}
+{{else if or .SentAt .Offered}}
 <p class="mg-none-on">No model is on. <a href="/services{{with .Bar.Picked.Name}}?runner={{.}}{{end}}">Turn one on under Services</a>.</p>
 {{else}}
 <p class="muted">{{if .Reported}}{{.Bar.Picked.Name}} has sent no scorecard yet.{{else}}No program has sent its scorecard yet.{{end}}</p>
