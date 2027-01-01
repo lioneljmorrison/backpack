@@ -142,22 +142,24 @@ func TestNoLimitsSentMeansNoBoxes(t *testing.T) {
 }
 
 // A service not read has no bar; its limits still show and can be changed.
-// So does a window already reset. Neither brings the legend.
-func TestLimitsShowWithoutAReadingAndWithoutALegend(t *testing.T) {
+// So does a window already reset. Neither explains the bars' lines: its
+// legend is the handle's alone, and hidden without the script (S-249).
+func TestLimitsShowWithoutAReadingAndWithoutTheLinesLegend(t *testing.T) {
 	h, b, _, _ := payrollSite(t)
 	unread := board.Source{Name: "claude", State: "standby", Reason: "no reading yet",
 		Limits: []board.ReportedLimit{inUse(87.5)}}
 	setSources(t, b.SetSources("prog", []board.Source{unread}))
 	page := servicesBody(h)
 	wantAll(t, page, limitForm, "week", "In use: stop at 87.5%.", `value="87.5"`)
-	wantNone(t, page, "pay-bar", "resets", "already reset", legend)
+	wantAll(t, page, `<p class="pay-legend muted" hidden>`)
+	wantNone(t, page, "pay-bar", "resets", "already reset", "White line", "Red line")
 
 	stale := limited(inUse(90))
 	stale.Windows[0].ResetAt = "2020-01-01T00:00:00Z"
 	setSources(t, b.SetSources("prog", []board.Source{stale}))
 	page = servicesBody(h)
-	wantAll(t, page, "already reset", limitForm)
-	wantNone(t, page, "pay-bar", legend)
+	wantAll(t, page, "already reset", limitForm, `<p class="pay-legend muted" hidden>`)
+	wantNone(t, page, "pay-bar", "White line", "Red line")
 }
 
 func TestTheLegendShowsOnceAboveTheLimits(t *testing.T) {

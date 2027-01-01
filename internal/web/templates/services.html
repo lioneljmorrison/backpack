@@ -1,4 +1,4 @@
-{{define "head"}}{{if .Data.CanAdd}}<script src="{{static "services.js"}}" defer></script>{{end}}{{end}}
+{{define "head"}}{{if .Data.Script}}<script src="{{static "services.js"}}" defer></script>{{end}}{{end}}
 {{define "content"}}
 <div class="sv{{if .Data.Named}} named{{end}}">
 <p class="muted sv-up"><a href="/">← The floor</a> · <a href="{{.Data.Bar.Other}}">Models</a></p>
@@ -100,10 +100,13 @@
   {{if .Windows}}
   <div class="sv-limits">
     <h3>Limits</h3>
-    {{if .Legend}}
-    <p class="pay-legend muted">
+    {{if or .Legend .Handles}}
+    <p class="pay-legend muted"{{if not .Legend}} hidden{{end}}>
+      {{if .Legend}}
       <span class="pay-key"><span class="pay-pace" aria-hidden="true"></span>White line: how much of the time has passed.</span>
       <span class="pay-key"><span class="pay-stop" aria-hidden="true"></span>Red line: no new work starts past here.</span>
+      {{end}}
+      {{if .Handles}}<span class="pay-key pay-key-handle" hidden><span class="pay-knob" aria-hidden="true"></span>Red handle: where new work is to stop. Drag it, then Save.</span>{{end}}
     </p>
     {{end}}
   </div>
@@ -112,15 +115,16 @@
     {{range .Windows}}
     <li class="pay-window">
       <span class="pay-window-name">{{.Name}}</span>
-      {{if not .Read}}
-      {{else if .Stale}}
-      <span class="muted">{{with $ago}}Read {{.}} — {{end}}this window has already reset</span>
-      {{else}}
-      <span class="pay-bar" role="img" aria-label="{{printf "%.0f" .Share}}% used, stop at {{printf "%.0f" .Stop}}%{{if .HasPace}}, pace {{printf "%.0f" .Pace}}%{{end}}">
-        <span class="pay-fill" style="width: {{printf "%.1f" .Share}}%"></span>
-        <span class="pay-stop" style="left: {{printf "%.1f" .Stop}}%"></span>
-        {{if .HasPace}}<span class="pay-pace" style="left: {{printf "%.1f" .Pace}}%"></span>{{end}}
+      {{if and .Read .Stale}}
+      <span class="muted pay-stale">{{with $ago}}Read {{.}} — {{end}}this window has already reset</span>
+      {{end}}
+      {{if .Limit}}
+      <span class="pay-track" style="--at: {{.Limit.Value}}"{{if not (and .Read (not .Stale))}} hidden{{end}}>
+        {{if and .Read (not .Stale)}}{{template "pay-bar" .}}{{else}}<span class="pay-groove" aria-hidden="true"></span>{{end}}
+        <input class="pay-slide" type="range" min="1" max="100" step="1" value="{{.Limit.Value}}" autocomplete="off" aria-label="Stop slider, percent: {{$card.Name}} {{.Name}}" aria-valuetext="{{.Limit.Value}}%" hidden>
+        <span class="pay-at" aria-hidden="true" hidden>{{.Limit.Value}}%</span>
       </span>
+      {{else if and .Read (not .Stale)}}{{template "pay-bar" .}}
       {{end}}
       {{if .Limit}}
       <form class="pay-limit" method="post" action="/programs/limit-source">
@@ -131,9 +135,10 @@
         <button type="submit" class="quiet" aria-label="Save the {{.Name}} limit for {{$card.Name}}">Save</button>
       </form>
       {{end}}
-      {{if and .Read (not .Stale)}}<span class="muted pay-reset">resets <time datetime="{{.ResetAt}}">{{when .ResetAt}}</time></span>{{end}}
+      {{if and .Read (not .Stale)}}<span class="muted pay-reset">resets <time datetime="{{.ResetAt}}">{{when .ResetAt}}</time></span>
+      {{else if not .Read}}<span class="muted pay-none">no reading yet</span>{{end}}
       {{if .Limit}}
-      <p class="pay-limit-state"><span class="muted">In use: stop at {{.Limit.InUse}}%.</span>
+      <p class="pay-limit-state"><span class="pay-unsaved" role="status"></span> <span class="muted">In use: stop at {{.Limit.InUse}}%.</span>
         {{- with .Limit}}
         {{- if eq .State "set"}} Set by {{.Choice.By}} on <time datetime="{{.Choice.At}}">{{when .Choice.At}}</time>.
         {{- else if eq .State "refused"}} <span class="pay-refused">The engine refused {{.Choice.Stop}}%: {{.Reason}}</span>
@@ -156,6 +161,11 @@
   {{if .Models}}{{template "card-models" .Models}}{{else}}<p class="muted card-models">Models: no list sent.</p>{{end}}
 </article>
 {{end}}
+{{define "pay-bar"}}<span class="pay-bar" role="img" aria-label="{{printf "%.0f" .Share}}% used, stop at {{printf "%.0f" .Stop}}%{{if .HasPace}}, pace {{printf "%.0f" .Pace}}%{{end}}">
+        <span class="pay-fill" style="width: {{printf "%.1f" .Share}}%"></span>
+        <span class="pay-stop" style="left: {{printf "%.1f" .Stop}}%"></span>
+        {{if .HasPace}}<span class="pay-pace" style="left: {{printf "%.1f" .Pace}}%"></span>{{end}}
+      </span>{{end}}
 {{define "loose-card"}}
 <article class="pay-card">
   <header class="pay-head"><h2>{{.Name}}</h2></header>
