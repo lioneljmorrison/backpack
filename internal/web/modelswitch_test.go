@@ -446,13 +446,13 @@ func TestOnlyASignedInPersonOnThePageCanSwitchAModel(t *testing.T) {
 	}
 }
 
-func TestTheModelsPageHasNoSwitchesAndNoCardLinksToIt(t *testing.T) {
+func TestTheModelsPageHasNoWholeModelSwitchAndNoCardLinksToIt(t *testing.T) {
 	s := newSwitchSite(t)
 	s.scores(tried("decide", "service-a", "model-a"))
 	s.lists(listed("service-a", offeredModel("model-a", "")))
 	s.press("service-a", "model-a", "false")
 	models := getAt(s.h, "/models", modelsAt).Body.String()
-	wantNone(t, models, `role="switch"`, "Models on offer", "Turn models on or off")
+	wantNone(t, models, `action="/models/switch"`, "Models on offer", "Turn models on or off")
 	wantNone(t, s.page(), "Models of ", `href="/models#`)
 }
 

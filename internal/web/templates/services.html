@@ -262,13 +262,7 @@
 {{define "offer-row"}}<li class="offer-row"><span class="offer-id">{{.ID}}</span>{{if .New}} <span class="tag new">New</span>{{end}}{{template "model-switch" .Switch}}</li>{{end}}
 
 {{define "model-switch" -}}
-<form class="model-switch" id="{{.Anchor}}" method="post" action="/models/switch">
-  <input type="hidden" name="program" value="{{.Program}}">
-  <input type="hidden" name="source" value="{{.Source}}">
-  <input type="hidden" name="model" value="{{.Model}}">
-  <input type="hidden" name="on" value="{{not .On}}">
-  <button type="submit" role="switch" aria-checked="{{.On}}" aria-label="Use {{.Model}} from {{.Source}}"{{if or .Asked .Gone .Leaves .Elsewhere}} aria-describedby="{{.Anchor}}-note"{{end}}{{if .Asked}} class="asked"{{end}}><span class="switch-track" aria-hidden="true"></span><span class="switch-word">{{.Word}}</span></button>
-</form>
+{{template "switch-form" .}}
 {{- if or .Asked .Gone .Leaves .Elsewhere}}
 <span class="model-notes" id="{{.Anchor}}-note">
   {{- if .Asked}}<span class="model-note">Asked by {{.Choice.By}}, <time datetime="{{.Choice.At}}">{{when .Choice.At}}</time>.{{if not .Connected}} Will be sent when the engine connects.{{end}}</span>{{end}}

@@ -1629,8 +1629,34 @@ used now". The "can't be asked" marks follow the S-194 and S-205 rule above,
 shown by the model's name, with the source's reason in its results. A removed
 service's models are in neither the grid nor that fold, as on the Services page
 (this supersedes S-232's "shows it as Paused"); added back, they return. A
-paused service's stay. The page is reading
-only; switches per job are S-199.
+paused service's stay.
+
+**A person switches a model on or off for each job** (2026-12-31, S-199). Each
+cell with a scorecard row is a switch; a dash stays a dash. It says whether the
+model **may** do the job, so a model starts on for every job, and a row the
+engine does not use, which nobody has switched, is on and says "Not used" (this
+supersedes S-247's Off for such a row). A press posts `POST /models/job`
+(program, job, source, model, allowed), a web action only, and comes back to
+the cell. The choice is one node in the system graph, `ModelJobOff` per
+program, job, source and model, with `off`, who and when, written by one query
+as the whole-model switch is: the last choice stands, repeating it keeps the
+first who and when, and only a row of the program's scorecard, or one already
+chosen for, is taken. Allowing the job again keeps the record, so the cell can
+say who asked and that the engine has not agreed.
+
+Every job list carries `models_off_jobs`, each a job, source and model, sorted
+by source, model and job, always present. Only what is off is sent. The engine
+keeps a switched-off row on its scorecard with `in_use` false: **off** is
+confirmed by such a row received at or after the choice, **on** by the row in
+use. Until then the cell reads "Asked off" or "Asked on".
+
+A model with a job choice on one of its rows stays on, and so in the grid, even
+when used for no job, unless the model itself is off. One gone from its list
+is marked gone on its card and keeps its switches.
+When every one of its rows is off by choice, a whole-model "on" is confirmed by
+any scorecard received since, so its card does not say "Asked on" for ever. The
+last-model warning, in a cell and on a card, leaves out a model off for that
+job.
 
 **The idle-capacity alarm** (2026-12-16, S-145). Free capacity that sits idle
 raises an alarm: a source that is open, free and not paused while none of its agents holds

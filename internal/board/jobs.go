@@ -57,6 +57,9 @@ type JobList struct {
 	// program reads their absence as a Backpack that cannot switch models.
 	ModelsOff []ModelRef `json:"models_off"`
 	ModelsOn  []ModelRef `json:"models_on"`
+	// ModelsOffJobs is the jobs a person turned a model off for, by service,
+	// model and job. Always present, empty when none.
+	ModelsOffJobs []ModelJobRef `json:"models_off_jobs"`
 }
 
 // queuedStories is the backlog stories marked for automatic building: those a
@@ -148,6 +151,9 @@ func (b *Board) Jobs(ws, program string) (JobList, error) {
 		return JobList{}, err
 	}
 	if out.ModelsOff, out.ModelsOn, err = b.switchedModels(program); err != nil {
+		return JobList{}, err
+	}
+	if out.ModelsOffJobs, err = b.offModelJobs(program); err != nil {
 		return JobList{}, err
 	}
 	// The waiting questions of the company conversation, for programs that

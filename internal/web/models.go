@@ -14,9 +14,10 @@ import (
 // The models page (S-190) is one grid for the runner picked (runner.go,
 // S-246, S-247): a row per model that is on, grouped by service, and a column
 // per job, with each model's record at its jobs folded under it. Like the
-// Services page it watches nothing: a reload shows the latest lists. Each
-// service's own models, from its whole list (S-192) and the scorecard, are on
-// its card on the Services page, with the switch that turns each on or off
+// Services page it watches nothing: a reload shows the latest lists. Each cell
+// is a switch for that model at that job (S-199). Each service's own models,
+// from its whole list (S-192) and the scorecard, are on its card on the
+// Services page, with the switch that turns each on or off altogether
 // (modelswitch.go).
 
 // modelJobNames is each job the page knows, in the order it shows them. A job
@@ -50,11 +51,13 @@ type offerService struct {
 // Count is how many models the card holds, in sight and folded.
 func (o offerService) Count() int { return len(o.Rows) + len(o.Rest) }
 
-// offerRow is one model of a service, whether it is new, and its switch.
+// offerRow is one model of a service, whether it is new, its switch, and the
+// switches of the jobs the scorecard has it at.
 type offerRow struct {
 	ID     string
 	New    bool
 	Switch modelSwitch
+	Jobs   map[string]modelSwitch
 }
 
 // foldAt is how many models a card shows before it folds the rest away.
@@ -101,6 +104,8 @@ type programModels struct {
 	scores  []board.Score
 	sentAt  string // when the scorecard was received
 	choices map[board.ModelRef]board.ModelChoice
+	// jobChoices is what a person chose of models at jobs.
+	jobChoices map[board.ModelJobRef]board.ModelChoice
 }
 
 // services is every service in the lists, in their order, and then those only
@@ -155,10 +160,16 @@ const newFor = 7 * 24 * time.Hour
 // from that service; an unused one first listed lately is new.
 func offerServices(o programModels, now time.Time) []offerService {
 	used, scored := map[board.ModelRef]bool{}, map[board.ModelRef]bool{}
+	// held is a model a person has chosen for at a job of its scorecard, and
+	// notAllOff one with a job of it they have not turned off.
+	held, notAllOff := map[board.ModelRef]bool{}, map[board.ModelRef]bool{}
 	for _, s := range o.scores {
 		ref := board.ModelRef{Source: s.Source, Model: s.Model}
 		scored[ref] = true
 		used[ref] = used[ref] || s.InUse
+		c, chosen := o.jobChoices[board.ModelJobRef{Job: s.Job, Source: s.Source, Model: s.Model}]
+		held[ref] = held[ref] || chosen
+		notAllOff[ref] = notAllOff[ref] || !chosen || c.On
 	}
 	var out []offerService
 	for i, s := range o.services() {
@@ -184,20 +195,28 @@ func offerServices(o programModels, now time.Time) []offerService {
 			view.Scored = view.Scored || scored[ref]
 			inUse := len(m.Jobs) > 0 || used[ref]
 			choice, chosen := o.choices[ref]
-			asked := chosen && !confirmed(choice, inUse, used[ref], o.sentAt)
+			// With every job off there is no use to wait for: a scorecard
+			// received since the model was chosen is the answer.
+			answered := scored[ref] && !notAllOff[ref] &&
+				confirmed(board.ModelChoice{At: choice.At}, false, false, o.sentAt)
+			asked := chosen && !confirmed(choice, inUse || choice.On && answered, used[ref], o.sentAt)
 			// A confirmed off is not in use, whatever jobs an older list gives it.
 			inUse = inUse && (!chosen || choice.On || asked)
-			row := offerRow{ID: m.ID, Switch: modelSwitch{Source: s.Name, Model: m.ID, On: inUse, used: inUse}}
-			first, firstErr := time.Parse(time.RFC3339, m.FirstListed)
-			row.New = !inUse && err == nil && firstErr == nil && checked.Sub(first) <= newFor
+			var gone string
 			if j >= len(own) && !inUse {
 				switch {
 				case whole:
-					row.Switch.Gone = s.Name + " no longer lists it"
+					gone = s.Name + " no longer lists it"
 				case !unknown && !scored[ref]:
-					row.Switch.Gone = "the engine no longer reports it"
+					gone = "the engine no longer reports it"
 				}
 			}
+			// A model chosen for at a job stays on though it is used for none,
+			// gone from its list or not, so its switches stay in sight.
+			on := inUse || held[ref] && (!chosen || choice.On)
+			row := offerRow{ID: m.ID, Switch: modelSwitch{Source: s.Name, Model: m.ID, On: on, used: inUse, Gone: gone}}
+			first, firstErr := time.Parse(time.RFC3339, m.FirstListed)
+			row.New = !on && err == nil && firstErr == nil && checked.Sub(first) <= newFor
 			if chosen {
 				row.Switch.Choice, row.Switch.On, row.Switch.Asked = &choice, choice.On, asked
 			}
@@ -358,10 +377,14 @@ func (s *site) modelOffers(now time.Time, paused map[string]map[string]board.Sou
 	if err != nil {
 		return nil, err
 	}
+	jobChoices, err := s.board.ModelJobChoices()
+	if err != nil {
+		return nil, err
+	}
 	programs := map[string]*programModels{}
 	of := func(actor string) *programModels {
 		if programs[actor] == nil {
-			programs[actor] = &programModels{program: actor, choices: choices[actor]}
+			programs[actor] = &programModels{program: actor, choices: choices[actor], jobChoices: jobChoices[actor]}
 		}
 		return programs[actor]
 	}
@@ -381,7 +404,8 @@ func (s *site) modelOffers(now time.Time, paused map[string]map[string]board.Sou
 		// All of a program's services at once: a switch's notes look across them.
 		setSwitches(services, switching{
 			program: actor, jobs: modelJobBlocks(o.scores), paused: paused[actor],
-			connected: s.programs != nil && s.programs.Connected(actor),
+			connected:  s.programs != nil && s.programs.Connected(actor),
+			jobChoices: o.jobChoices, sentAt: o.sentAt,
 		})
 		for _, svc := range services {
 			out[[2]string{actor, svc.Name}] = svc
@@ -430,10 +454,10 @@ type gridModel struct {
 	Away, AwayTone, AwayReason string
 }
 
-// gridCell is a model at one job: a nil Row is a job its service can't do.
+// gridCell is a model at one job: a nil Switch is a job its service can't do.
 type gridCell struct {
-	Job string
-	Row *modelsRow
+	Job    string
+	Switch *modelSwitch
 }
 
 // gridResult is a model's record at one job.
@@ -533,7 +557,8 @@ func (d *modelsData) fill(offers map[[2]string]offerService, scores []board.Scor
 					if m.Away != "" && r.InUse && r.Place == nil {
 						r.When, r.Tone = "", ""
 					}
-					cell.Row = &r
+					sw := offered.Jobs[column.id]
+					cell.Switch = &sw
 					m.Results = append(m.Results, gridResult{column.Name, r})
 				}
 				m.Cells = append(m.Cells, cell)

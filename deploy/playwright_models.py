@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The models page, painted at desktop and phone width (S-190, S-191, S-194,
 S-203, S-204,
-S-205, S-192, S-243).
+S-205, S-192, S-243, S-199).
 
 Run against a throwaway stack with a token of its own: the run sends its own
 scorecard, source readings and model lists, which replace that token's whole
@@ -12,7 +12,7 @@ lists, and it expects no other program to have sent one. Every name in the fixtu
 
 It checks what a browser paints. The Models page is one grid (S-247): at
 1280 px a row per model that is on, grouped by service, each cell standing
-under its own job's column header and marked on, off or a dash, with eight
+under its own job's column header, with a switch or a dash, with eight
 services and 13 models over seven jobs in under two screens; at 390 px each
 model a block with its jobs listed under it. Results fold under each model,
 closed at first: when opened, a line per job with its bar filled to its share,
@@ -32,16 +32,21 @@ Then, on the Services page, each service's whole list of models on its card
 twelve folded away until opened, the new ones marked, a service that couldn't
 be asked with its reason and last list, and one with no list saying its models
 are typed in. It is painted with no scorecard and with one, and the Models page
-has no switches.
+has no whole-model switches.
 
-Last, the switches on those cards (S-243): on and off painted beside each name, the warning
+Then the switches on those cards (S-243): on and off painted beside each name, the warning
 for a job's last model, and each switch really pressed, by mouse, by keyboard
 and with scripts off: asked with no engine, sent when one holds the job stream
 open (in a workspace the run makes, "switched"), still asked of an engine that
 ignores it, confirmed by its report, gone from its list, sold by two services,
 with only a scorecard, a choice for a service no longer reported, and a press
 far down a long list. Choices cannot be cleared, so these run after both
-widths, under names of their own. SHOTS, when set, gets the screenshots.
+widths, under names of their own.
+
+Last of all, the switches in the grid's cells (S-199), one per model and job:
+the warning for a job's last model, a press by keyboard, by mouse and with
+scripts off, asked until the scorecard agrees, and a model off for every job.
+SHOTS, when set, gets the screenshots.
 """
 import http.client
 import json
@@ -172,12 +177,14 @@ GRID_JS = """() => {
                     summary: box(more.querySelector('summary')), words: more.querySelector('summary').textContent},
                 cells: [...r.querySelectorAll('td:not(.mg-nothing)')].map(td => {
                     const st = td.querySelector('.mg-state'), job = td.querySelector('.mg-job');
-                    const dot = getComputedStyle(st, '::before');
+                    const sw = st.querySelector('button'), track = sw && sw.querySelector('.switch-track');
+                    const word = sw ? sw.querySelector('.switch-word') : st;
                     return {job: job.textContent, jobBox: box(job), box: box(td), mark: box(st),
                         state: ['on', 'off', 'none'].find(k => st.classList.contains('mg-' + k)),
-                        word: st.innerText.trim(), label: st.getAttribute('aria-label'),
-                        color: getComputedStyle(st).color, fill: dot.backgroundColor,
-                        ring: dot.borderTopStyle, dot: dot.width};
+                        word: word.innerText.trim(), label: (sw || st).getAttribute('aria-label'),
+                        color: getComputedStyle(word).color, button: box(sw), track: box(track),
+                        checked: sw && sw.getAttribute('aria-checked'),
+                        fill: track && getComputedStyle(track).backgroundColor};
                 })};
         })};
 }"""
@@ -229,10 +236,19 @@ def check_grid(page, width, scores, what):
             at = "%s, %s" % (one, c["job"])
             if c["job"] != names[j] or not c["mark"] or c["mark"]["h"] < 12:
                 fail("%s: the cell paints %r" % (at, c))
-            if c["state"] == "on" and (c["word"], c["fill"], c["dot"]) != ("On", GOOD, "8px"):
-                fail("%s: on paints %r" % (at, c))
-            if c["state"] == "off" and (c["word"], c["fill"], c["ring"], c["color"]) != ("Off", NOTHING, "solid", MUTED):
-                fail("%s: off paints %r" % (at, c))
+            # Nobody has switched these: every switch is on, and a model the
+            # engine doesn't use at the job says so.
+            word = {"on": "On", "off": "Not used"}.get(c["state"])
+            if word:
+                if (c["word"], c["checked"], c["fill"]) != (word, "true", GOOD) or \
+                        (c["state"] == "off" and c["color"] != MUTED):
+                    fail("%s: %s paints %r" % (at, c["state"], c))
+                if c["label"] != "Use %s from %s for %s" % (m["id"], m["service"], c["job"]):
+                    fail("%s: the switch is called %r" % (at, c["label"]))
+                b, t = c["button"], c["track"]
+                if not b or b["h"] < 44 or b["w"] < 44 or (t["w"], t["h"]) != (36, 20) \
+                        or b["x"] < c["box"]["x"] - 0.5 or b["r"] > c["box"]["r"] + 0.5:
+                    fail("%s: the switch is painted at %r, track %r, in %r" % (at, b, t, c["box"]))
             if c["state"] == "none" and (c["word"], c["label"], c["color"]) != ("\u2013", "Can\u2019t do this job", MUTED):
                 fail("%s: a dash paints %r" % (at, c))
             if width > 760:
@@ -245,10 +261,12 @@ def check_grid(page, width, scores, what):
             else:
                 if any(h["box"] for h in got["heads"]):
                     fail("%s: the headers still paint on a phone" % who)
-                # The mark is beside its job's name, or under one too long for that.
-                beside = c["jobBox"] and same_line(c["jobBox"], c["mark"]) and c["jobBox"]["r"] <= c["mark"]["x"] + 0.5
-                under = c["jobBox"] and c["mark"]["y"] >= c["jobBox"]["b"] - 0.5
-                if not (beside or under) or c["box"]["y"] < m["head"]["b"] - 0.5 or c["box"]["r"] > width:
+                # The switch or dash is beside its job's name: a switch's track
+                # level with the name's first line, a dash with the name.
+                mark, job = c["track"] or c["mark"], c["jobBox"]
+                level = job and (job["y"] + 10 if c["track"] else (job["y"] + job["b"]) / 2)
+                beside = job and job["r"] <= c["mark"]["x"] + 0.5 and abs(level - (mark["y"] + mark["b"]) / 2) <= 6
+                if not beside or c["box"]["y"] < m["head"]["b"] - 0.5 or c["box"]["r"] > width:
                     fail("%s: the job is not listed under its model: %r" % (at, c))
         if i and m["head"]["y"] < got["models"][i - 1]["head"]["b"] - 0.5:
             fail("%s: the row is not under the one before it" % one)
@@ -748,8 +766,8 @@ def check_lists(page, width, scores, name):
     sources_named(*[s["name"] for s in catalogue()])
     put("models", {"services": catalogue()})
     page.goto(URL + "/models")
-    if page.get_by_role("switch").count() or page.locator(".offer-row").count():
-        fail("%d px: the Models page still has switches" % width)
+    if page.locator("form[action='/models/switch']").count() or page.locator(".offer-row").count():
+        fail("%d px: the Models page has whole-model switches" % width)
     page.goto(URL + "/services")
     check_offer(page, width, False, bool(scores))
     no_sideways_scroll(page, "%d px: %s" % (width, name))
@@ -809,7 +827,7 @@ class Engine:
         except urllib.error.HTTPError as e:
             if e.code != 409:
                 raise
-        self.off, self.on = None, None
+        self.off, self.on, self.jobs = None, None, None
         u = urllib.parse.urlparse(URL)
         self.conn = http.client.HTTPConnection(u.hostname, u.port)
         self.conn.request("GET", "/v1/workspaces/switched/jobs",
@@ -825,6 +843,7 @@ class Engine:
             for line in self.resp:
                 if line.startswith(b"data: "):
                     got = json.loads(line[6:])
+                    self.jobs = got.get("models_off_jobs")
                     self.off, self.on = got.get("models_off"), got.get("models_on")
         except (OSError, ValueError, http.client.HTTPException):
             pass  # closed by the run
@@ -1039,6 +1058,160 @@ def check_switches(page, width, plain):
     shot(page, "switch-no-card-%d" % width)
     check_long_press(page, width)
     print("ok at %d px: the switches" % width)
+
+
+# One cell's switch as painted, with what is said under it.
+CELL_JS = """button => {
+    const box = e => { if (!e || !e.checkVisibility()) return null;
+        const b = e.getBoundingClientRect();
+        return {x: b.left, y: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height}; };
+    const cell = button.closest('td'), track = button.querySelector('.switch-track');
+    const notes = [...cell.querySelectorAll('.model-note')];
+    const warn = cell.querySelector('.model-warning'), by = button.getAttribute('aria-describedby');
+    const time = cell.querySelector('time');
+    return {on: button.getAttribute('aria-checked') === 'true', word: button.innerText.trim(),
+        fill: getComputedStyle(track).backgroundColor, style: getComputedStyle(track).borderTopStyle,
+        knob: parseFloat(getComputedStyle(track, '::after').left),
+        notes: notes.filter(n => n.checkVisibility()).map(n => n.innerText.replace(/\\s+/g, ' ').trim()),
+        noteBoxes: notes.map(box), warnColor: warn && getComputedStyle(warn).color,
+        described: by ? document.getElementById(by).innerText : '',
+        timeLines: time ? time.getClientRects().length : 1,
+        cell: box(cell), button: box(button),
+        clipped: [cell, button, ...notes].some(e => e.scrollWidth > e.clientWidth + 1
+            && getComputedStyle(e).display !== 'inline')};
+}"""
+
+
+def cell_switch(page, source, model, job):
+    return page.get_by_role("switch", name="Use %s from %s for %s" % (model, source, job), exact=True)
+
+
+def painted_cell(page, source, model, job, word, on, asked=False, notes=()):
+    """Checks a cell's switch as painted."""
+    width = page.viewport_size["width"]
+    who = "%d px, %s / %s at %s" % (width, source, model, job)
+    button = cell_switch(page, source, model, job)
+    if button.count() != 1 or not button.is_visible():
+        fail("%s: the switch is not painted" % who)
+    r = button.evaluate(CELL_JS)
+    if (r["word"], r["on"]) != (word, on):
+        fail("%s: the switch says %r, %r, want %r, %r" % (who, r["word"], r["on"], word, on))
+    want_fill = GOOD if on and not asked else NOTHING
+    if r["fill"] != want_fill or r["style"] != ("dashed" if asked else "solid") or r["knob"] != (18 if on else 2):
+        fail("%s: the track paints %r %r knob at %r" % (who, r["fill"], r["style"], r["knob"]))
+    if r["button"]["h"] < 44 or r["button"]["w"] < 44 or r["button"]["x"] < r["cell"]["x"] - 0.5 \
+            or r["button"]["r"] > r["cell"]["r"] + 0.5:
+        fail("%s: the switch is painted at %r in %r" % (who, r["button"], r["cell"]))
+    if len(r["notes"]) != len(notes) or any(not got.startswith(n) for n, got in zip(notes, r["notes"])):
+        fail("%s: says %r, want %r" % (who, r["notes"], notes))
+    for b in r["noteBoxes"]:
+        if not b or b["h"] < 12 or b["y"] < r["button"]["b"] - 0.5 or b["x"] < r["cell"]["x"] - 0.5 \
+                or b["r"] > r["cell"]["r"] + 0.5:
+            fail("%s: a note is painted at %r in %r" % (who, b, r["cell"]))
+    if any(n not in " ".join(r["described"].split()) for n in notes):
+        fail("%s: the switch is described as %r" % (who, r["described"]))
+    if r["clipped"] or r["timeLines"] != 1:
+        fail("%s: something is cut off, or the time is broken over %d lines" % (who, r["timeLines"]))
+    no_sideways_scroll(page, who)
+    return r
+
+
+def press_cell(page, source, model, job, key=None):
+    """Presses a cell's switch and checks the person is left at it."""
+    button = cell_switch(page, source, model, job)
+    with page.expect_navigation():
+        if key:
+            button.focus()
+            page.keyboard.press(key)
+        else:
+            button.click()
+    if not page.url.startswith(URL + "/models?runner=ui-check#mj-"):
+        fail("after pressing, the person is at " + page.url)
+    box = cell_switch(page, source, model, job).bounding_box()
+    if not box or box["y"] < -1 or box["y"] + box["height"] > page.viewport_size["height"] + 1:
+        fail("after pressing, the switch of %s at %s is not on screen: %r" % (model, job, box))
+
+
+def check_job_switches(page, width, plain):
+    one, two = "jobs-one-%d" % width, "jobs-two-%d" % width
+    a, b = "job-a-%d" % width, "job-b-%d" % width
+
+    def report(off=()):
+        """The engine's scorecard: a row kept for a switched-off cell, not in use."""
+        rows = [("decide", one, a), ("decide", two, b), ("rescue", one, a), ("write_tests", two, b)]
+        send([row(*r, recent=(4, 5), in_use=r not in off) for r in rows])
+
+    put("models", {"services": []})
+    sources_named(one, two)
+    report()
+    page.goto(URL + "/models")
+    last = "Only model for Rescue"
+    r = painted_cell(page, one, a, "Rescue", "On", True, notes=[last])
+    if r["warnColor"] != WARN:
+        fail("%d px: the warning is painted %s" % (width, r["warnColor"]))
+    painted_cell(page, one, a, "Decide", "On", True)
+    painted_cell(page, two, b, "Write tests", "On", True, notes=["Only model for Write tests"])
+    if page.locator("table.mg .mg-none:visible").count() != 2 * 7 - 4:
+        fail("%d px: the jobs a model can't do are not dashes" % width)
+    shot(page, "job-grid-%d" % width)
+    cell_switch(page, one, a, "Rescue").scroll_into_view_if_needed()
+    view_shot(page, "job-last-model-warning-%d" % width)
+
+    # By the keyboard, with an engine on the job stream: asked, and the other
+    # model is now the last one for the job.
+    engine = Engine()
+    press_cell(page, one, a, "Decide", "Space")
+    ref = {"job": "decide", "source": one, "model": a}
+    engine.wait(lambda: ref in engine.jobs, "the job switched off on the stream")
+    asked = "by ui-check, "
+    painted_cell(page, one, a, "Decide", "Asked off", False, True, [asked])
+    painted_cell(page, two, b, "Decide", "On", True, notes=["Only model for Decide"])
+    view_shot(page, "job-asked-off-%d" % width)
+    shot(page, "job-asked-off-full-%d" % width)
+    report()  # an engine that ignores the choice
+    page.goto(URL + "/models")
+    painted_cell(page, one, a, "Decide", "Asked off", False, True, [asked])
+    time.sleep(CLOCK)
+    off = [("decide", one, a)]
+    report(off)
+    page.goto(URL + "/models")
+    painted_cell(page, one, a, "Decide", "Off", False)
+    shot(page, "job-confirmed-off-%d" % width)
+
+    # Off for every job: still in the grid, and its card does not wait.
+    press_cell(page, one, a, "Rescue")
+    time.sleep(CLOCK)
+    off.append(("rescue", one, a))
+    report(off)
+    page.goto(URL + "/models")
+    painted_cell(page, one, a, "Decide", "Off", False)
+    painted_cell(page, one, a, "Rescue", "Off", False)
+    shot(page, "job-all-off-%d" % width)
+    page.goto(URL + "/services")
+    painted(page, one, a, "On", True)
+    shot(page, "job-all-off-services-%d" % width)
+
+    # Back on, with scripts off: asked until the scorecard uses it.
+    time.sleep(CLOCK)
+    plain.goto(URL + "/models")
+    press_cell(plain, one, a, "Rescue")
+    painted_cell(plain, one, a, "Rescue", "Asked on", True, True, [asked])
+    engine.wait(lambda: {"job": "rescue", "source": one, "model": a} not in engine.jobs, "the job back on")
+    shot(plain, "job-asked-on-%d" % width)
+    report(off[:1])
+    page.goto(URL + "/models")
+    painted_cell(page, one, a, "Rescue", "On", True, notes=[last])
+    engine.close()
+
+    # Refused: back at the same cell, the refusal in sight.
+    cell_switch(page, one, a, "Rescue").evaluate("e => { e.form.elements.allowed.value = 'sideways'; }")
+    press_cell(page, one, a, "Rescue")
+    error = page.locator("main > .error")
+    box, sw = error.bounding_box(), cell_switch(page, one, a, "Rescue").bounding_box()
+    if not box or "may do the job" not in error.inner_text() or box["y"] < 0 or box["y"] + box["height"] > sw["y"]:
+        fail("%d px: a refused press paints the refusal at %r, the switch at %r" % (width, box, sw))
+    view_shot(page, "job-refused-%d" % width)
+    print("ok at %d px: the job switches" % width)
 
 
 EIGHT = ["amber", "birch", "cedar", "dune", "ember", "fjord", "grove", "heath"]
@@ -1384,6 +1557,14 @@ def main():
             page.close()
             plain.close()
         check_choices(browser)
+        for width, height in ((1280, 900), (390, 844)):
+            page = browser.new_page(viewport={"width": width, "height": height})
+            plain = browser.new_page(viewport={"width": width, "height": height}, java_script_enabled=False)
+            sign_in(page)
+            sign_in(plain)
+            check_job_switches(page, width, plain)
+            page.close()
+            plain.close()
         browser.close()
     print("PASS")
 

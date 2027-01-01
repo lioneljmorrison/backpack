@@ -487,6 +487,15 @@ paths:
         is the answer the Services page reads: off once no row of the model is
         `in_use`; on once some row is, or `PUT /v1/programs/models` gives the
         model a job.
+        `models_off_jobs` is the jobs a person has turned a model off for, each
+        a job, a source and a model, sorted by source, model and job. Always
+        present, empty when none, the same in every workspace's list, and a
+        change is sent at once. Never use a model for a job listed here,
+        including one built into the program or placed by an order set by hand;
+        work already running finishes. Every other job keeps the program's own
+        rule, and when a job leaves this list that rule applies to it again. Keep the
+        scorecard row of a job switched off, with `in_use` false: that row is
+        what confirms it off, and `in_use` true confirms it back on.
 
         **The list is the state, not an event.** Never act on "a job arrived":
         read the list, and take a story with
@@ -547,7 +556,7 @@ paths:
             text/event-stream:
               schema:
                 $ref: "#/components/schemas/JobList"
-              example: { build: [{ story: S-12, repo: backpack }], taken: [S-9], review: [{ story: S-4 }], source_limits: [{ source: claude, window: week, stop: 85 }], models_off: [{ source: acme, model: vendor/large-1 }], models_on: [], add_sources: [{ id: 9f2a1c4b7d0e8a31, name: acme, url: 'https://api.example.com/v1', type: openai, models: [large-1], free: false, emergency: true }], instructions: [{ story: S-9, id: 9f2a1c, kind: nudge, text: wrap up, by: Jev, at: '2026-12-16T10:00:00Z' }], chat: [{ seq: 7, conversation: [{ seq: 7, actor: Jev, text: what is next, at: '2026-12-16T10:00:00Z', answered: false }] }] }
+              example: { build: [{ story: S-12, repo: backpack }], taken: [S-9], review: [{ story: S-4 }], source_limits: [{ source: claude, window: week, stop: 85 }], models_off: [{ source: acme, model: vendor/large-1 }], models_on: [], models_off_jobs: [{ job: decide, source: acme, model: vendor/small-1 }], add_sources: [{ id: 9f2a1c4b7d0e8a31, name: acme, url: 'https://api.example.com/v1', type: openai, models: [large-1], free: false, emergency: true }], instructions: [{ story: S-9, id: 9f2a1c, kind: nudge, text: wrap up, by: Jev, at: '2026-12-16T10:00:00Z' }], chat: [{ seq: 7, conversation: [{ seq: 7, actor: Jev, text: what is next, at: '2026-12-16T10:00:00Z', answered: false }] }] }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -2661,7 +2670,7 @@ components:
     JobList:
       type: object
       description: A program's build jobs, held stories, stories in review, the instructions on its held stories, and the chat questions waiting for it. Each list is always present, with an empty array when it has no entries.
-      required: [build, taken, review, instructions, chat, source_limits, add_sources, models_off, models_on]
+      required: [build, taken, review, instructions, chat, source_limits, add_sources, models_off, models_on, models_off_jobs]
       properties:
         build:
           type: array
@@ -2725,6 +2734,10 @@ components:
           type: array
           description: "Every model a person has turned on for this program, sorted by source then model. Always present, empty when none"
           items: { $ref: "#/components/schemas/ModelRef" }
+        models_off_jobs:
+          type: array
+          description: "Every job a person has turned a model off for, for this program, sorted by source, model and job; a choice stays even if the program no longer reports the row. Always present, empty when none"
+          items: { $ref: "#/components/schemas/ModelJobRef" }
         chat:
           type: array
           description: >-
@@ -2737,6 +2750,14 @@ components:
       description: One service's model, as the program named them
       required: [source, model]
       properties:
+        source: { type: string, description: "The source's name, as the program sent it" }
+        model: { type: string, description: "The model's name, as the program sent it" }
+    ModelJobRef:
+      type: object
+      description: One service's model at one job, as the program named them
+      required: [job, source, model]
+      properties:
+        job: { type: string, description: "The job's name, as the program's scorecard sent it" }
         source: { type: string, description: "The source's name, as the program sent it" }
         model: { type: string, description: "The model's name, as the program sent it" }
     ChatJob:
