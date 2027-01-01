@@ -254,11 +254,10 @@ func TestAStaffChangeCarriesAnUpdatePerAgent(t *testing.T) {
 	}
 }
 
-// An agent whose story is in a workspace the connection does not carry is
-// shown without naming the story. (Tokens are not scoped to workspaces
-// today, so the closest real case is a workspace the feed never watches:
-// one created after the page connected.)
-func TestAnAgentsStoryInTheFeedDoesNotCarryIsNotNamed(t *testing.T) {
+// An agent at work in a workspace created after the page connected ends the
+// stream, so the page reconnects and its desk shows the story, rather than a
+// free agent until somebody refreshes.
+func TestAnAgentAtWorkInANewWorkspaceMakesThePageReconnect(t *testing.T) {
 	h, b := withDemo(t)
 	feedStaff(t, b)
 	srv := httptest.NewServer(h)
@@ -272,19 +271,29 @@ func TestAnAgentsStoryInTheFeedDoesNotCarryIsNotNamed(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ev, data := nextEvent(t, lines)
-	if ev != "agent" {
-		t.Fatalf("event %q, want agent", ev)
+	deadline := time.After(5 * time.Second)
+	for open := true; open; {
+		select {
+		case l, ok := <-lines:
+			if strings.HasPrefix(l, "data:") {
+				t.Fatalf("the agent was shown without its story: %s", l)
+			}
+			open = ok
+		case <-deadline:
+			t.Fatal("the stream did not end")
+		}
 	}
-	var st board.AgentState
-	if err := json.Unmarshal([]byte(data), &st); err != nil {
+
+	ev, data := nextEvent(t, watch(t, srv, "/events", "bp_good")) // reconnecting
+	if ev != "agents" {
+		t.Fatalf("event %q, want agents", ev)
+	}
+	var states []deskState
+	if err := json.Unmarshal([]byte(data), &states); err != nil {
 		t.Fatal(err)
 	}
-	if st.Actor != "prog" || st.AgentID != "a1" || st.Name != "Alice" || st.Text != "Read the plan" {
-		t.Fatalf("the agent was not shown: %+v", st)
-	}
-	if st.Story != "" {
-		t.Fatalf("the update named a story of a workspace the feed does not carry: %+v", st)
+	if len(states) == 0 || states[0].AgentID != "a1" || states[0].Story != id || states[0].WorkspaceName != "Late" {
+		t.Fatalf("the reconnected page does not show the story: %+v", states)
 	}
 }
 
